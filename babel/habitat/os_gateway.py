@@ -272,6 +272,8 @@ async def execute_agent_os_command(
         raise ValueError(f"Unknown agent_id: {agent_id}")
 
     cmd = (command or "").strip()
+    if cmd.startswith("$ "):
+        cmd = cmd[2:].lstrip()
     if not cmd:
         return {
             "executed": False,

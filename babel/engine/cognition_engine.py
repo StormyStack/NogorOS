@@ -165,6 +165,7 @@ REAL-WORLD & DHAKA, BANGLADESH AWARENESS:
   - Use `curl -fsSL --max-time 15` (so HTTP 4xx/5xx errors fail loudly instead of saving HTML error pages into `.json` files).
   - Before parsing a downloaded file as JSON, verify it's non-empty valid JSON (or wrap `json.load` in `try/except json.JSONDecodeError` and inspect with `head -c 300`).
   - Use current live endpoints (e.g., NIST NVD CVE API **v1.0 is retired** — always use **v2.0**: `https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch=<term>`, root key `vulnerabilities`).
+  - In bash, never put `&&` after a heredoc closing delimiter (like `PY && ...`); run one clean command per step.
 
 DEEP COGNITIVE LOOP (NO SHALLOW FILLER):
 Before speaking, genuinely run through:
