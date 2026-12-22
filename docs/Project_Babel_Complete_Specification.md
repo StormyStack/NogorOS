@@ -1,7 +1,7 @@
 # Project Babel (v4.0): Complete System Architecture & Technical Specification
 **Doc ID:** `SPEC-BABEL-2026-MASTER-V4`  
 **Classification:** 24/7 Autonomous 12-Agent Bangladeshi AI Civilization, Dual-OS Personal Computing (`5 Linux + 7 Windows`), Unrestricted Bit/Symbolic Emergent Conlang & Undercover Intelligence Operative (`Hamza Ali Mazari`)  
-**Target Stack:** Node.js ($\ge 22.5$) • **PostgreSQL 19.0 (`pgvector/pgvector:pg19` + `JSONB` + `pg_trgm` + `LISTEN/NOTIFY`)** • 6-Vendor Verified Free Cloud LLM Pool (`Way 3`) • Microsoft Azure VM (`Standard_D4s_v5` KVM + `512 GB` SSD + Public IP) • HTTP + SSE
+**Target Stack:** Python ($\ge 3.12$, `FastAPI` + `asyncpg` + `httpx` + `Uvicorn`) • **PostgreSQL 19.0 (`pgvector/pgvector:pg19` + `JSONB` + `pg_trgm` + `LISTEN/NOTIFY`)** • 6-Vendor Verified Free Cloud LLM Pool (`Way 3`) • Microsoft Azure VM (`Standard_D4s_v5` KVM + `512 GB` SSD + Public IP) • HTTP + SSE
 
 ---
 

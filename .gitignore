@@ -3,8 +3,15 @@
 .env.*
 !.env.example
 
-# Dependencies
-node_modules/
+# Python Bytecode & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
 
 # Persistent Habitat Storage, Virtual Disks & Local Data
 storage/
@@ -17,7 +24,6 @@ data/
 # Logs & OS Artifacts
 logs/
 *.log
-npm-debug.log*
 .DS_Store
 Thumbs.db
 *.metadata.json

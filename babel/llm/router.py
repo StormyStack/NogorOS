@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from babel.config import settings
+from babel.llm.providers import PROVIDER_ADAPTERS, ProviderHttpError, embed_text_768
+
+_THINK_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
+_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+
+
+def extract_json_object(raw_text: str) -> Dict[str, Any]:
+    if not raw_text:
+        raise ValueError("Empty LLM response")
+    cleaned = _THINK_RE.sub("", str(raw_text)).strip()
+
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return parsed
+    except Exception:
+        pass
+
+    fenced = _FENCE_RE.search(cleaned)
+    if fenced:
+        try:
+            parsed = json.loads(fenced.group(1).strip())
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end > start:
+        parsed = json.loads(cleaned[start : end + 1])
+        if isinstance(parsed, dict):
+            return parsed
+
+    raise ValueError(f"Unable to parse JSON object from output: {cleaned[:180]}")
+
+
+@dataclass(slots=True)
+class ProviderTelemetry:
+    configured: bool
+    cooldown_until: float = 0.0
+    model_cursor: int = 0
+    calls_today: int = 0
+    success_count: int = 0
+    error_count: int = 0
+    last_latency_ms: int = 0
+    last_error: str = ""
+
+
+class MultiLlmRouter:
+    """Quota-Weighted 6-Provider Cloud LLM Pool with <50ms Circuit-Breaker Failover."""
+
+    WEIGHTED_RING: List[str] = [
+        "gemini",
+        "cloudflare",
+        "zai",
+        "groq",
+        "gemini",
+        "cloudflare",
+        "zai",
+        "cohere",
+        "groq",
+        "openrouter",
+    ]
+
+    def __init__(self) -> None:
+        self._turn_counter = 0
+        self._day_stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        self._state: Dict[str, ProviderTelemetry] = {
+            name: ProviderTelemetry(configured=settings.providers[name].is_configured)
+            for name in PROVIDER_ADAPTERS
+        }
+
+    def _rollover_daily(self) -> None:
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if today != self._day_stamp:
+            self._day_stamp = today
+            for st in self._state.values():
+                st.calls_today = 0
+
+    def _ordered_providers(self, preferred: Optional[List[str]] = None) -> List[str]:
+        self._rollover_daily()
+        now = time.monotonic()
+
+        offset = self._turn_counter % len(self.WEIGHTED_RING)
+        self._turn_counter += 1
+
+        rotated: List[str] = []
+        for idx in range(len(self.WEIGHTED_RING)):
+            cand = self.WEIGHTED_RING[(offset + idx) % len(self.WEIGHTED_RING)]
+            if cand not in rotated:
+                rotated.append(cand)
+
+        merged: List[str] = []
+        for item in [*(preferred or []), *rotated]:
+            if item in self._state and self._state[item].configured and item not in merged:
+                merged.append(item)
+
+        healthy = [
+            name
+            for name in merged
+            if self._state[name].cooldown_until <= now
+            and self._state[name].calls_today < settings.providers[name].daily_budget
+        ]
+        cooling = [name for name in merged if name not in healthy]
+        return [*healthy, *cooling]
+
+    async def generate_json(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        preferred_providers: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        order = self._ordered_providers(preferred_providers)
+        if not order:
+            raise RuntimeError("No LLM API keys configured in .env")
+
+        errors: List[str] = []
+        for provider_name in order:
+            cfg = settings.providers[provider_name]
+            st = self._state[provider_name]
+            if not cfg.models:
+                continue
+
+            model = cfg.models[st.model_cursor % len(cfg.models)]
+            st.model_cursor = (st.model_cursor + 1) % len(cfg.models)
+
+            t0 = time.monotonic()
+            try:
+                raw = await PROVIDER_ADAPTERS[provider_name](
+                    system_prompt, user_prompt, model
+                )
+                parsed = extract_json_object(raw)
+                st.calls_today += 1
+                st.success_count += 1
+                st.last_latency_ms = int((time.monotonic() - t0) * 1000)
+                st.cooldown_until = 0.0
+                return {
+                    "data": parsed,
+                    "provider": provider_name,
+                    "model": model,
+                    "latency_ms": st.last_latency_ms,
+                }
+            except Exception as exc:
+                st.error_count += 1
+                st.last_error = str(exc)[:240]
+                cooldown_sec = (
+                    90.0
+                    if isinstance(exc, ProviderHttpError) and exc.status_code == 429
+                    else 45.0
+                )
+                st.cooldown_until = time.monotonic() + cooldown_sec
+                errors.append(f"{provider_name}({model}): {st.last_error}")
+
+        raise RuntimeError("All configured LLM providers failed -> " + " | ".join(errors))
+
+    async def embed(self, text: str) -> Optional[List[float]]:
+        return await embed_text_768(text)
+
+    def get_telemetry(self) -> Dict[str, Any]:
+        self._rollover_daily()
+        now = time.monotonic()
+        out: Dict[str, Any] = {}
+        for name, st in self._state.items():
+            rem = max(0, int(round(st.cooldown_until - now))) if st.cooldown_until > now else 0
+            out[name] = {
+                "configured": st.configured,
+                "healthy": st.configured and rem == 0,
+                "cooldown_remaining_sec": rem,
+                "calls_today": st.calls_today,
+                "daily_budget": settings.providers[name].daily_budget,
+                "success_count": st.success_count,
+                "error_count": st.error_count,
+                "last_latency_ms": st.last_latency_ms,
+                "last_error": st.last_error,
+            }
+        return out
+
+
+llm_router = MultiLlmRouter()

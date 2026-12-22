@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List
+
+from dotenv import load_dotenv
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+ENV_FILE = ROOT_DIR / ".env"
+
+load_dotenv(dotenv_path=ENV_FILE, override=False)
+
+
+def _split_csv(value: str | None, default: List[str]) -> List[str]:
+    raw = (value or "").strip()
+    if not raw:
+        return list(default)
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+@dataclass(slots=True)
+class ProviderSetting:
+    name: str
+    api_key: str = ""
+    account_id: str = ""
+    base_url: str = ""
+    models: List[str] = field(default_factory=list)
+    embedding_model: str = ""
+    daily_budget: int = 500
+
+    @property
+    def is_configured(self) -> bool:
+        if self.name == "cloudflare":
+            return bool(self.account_id and self.api_key)
+        return bool(self.api_key)
+
+
+@dataclass(slots=True)
+class AppConfig:
+    root_dir: Path = ROOT_DIR
+    deployment_mode: str = os.getenv("DEPLOYMENT_MODE", "way3_azure_cloud_pool")
+    host: str = os.getenv("HOST", "0.0.0.0")
+    port: int = int(os.getenv("PORT", "3456"))
+    admin_token: str = os.getenv("ADMIN_DASHBOARD_TOKEN", "").strip()
+    auto_start_loop: bool = os.getenv("AUTO_START_LOOP", "true").lower() != "false"
+
+    pg_user: str = os.getenv("POSTGRES_USER", "babel_admin")
+    pg_password: str = os.getenv("POSTGRES_PASSWORD", "change_me_pg19_strong_password")
+    pg_db: str = os.getenv("POSTGRES_DB", "babel_colony")
+    database_url: str = os.getenv(
+        "DATABASE_URL",
+        f"postgresql://{os.getenv('POSTGRES_USER', 'babel_admin')}:"
+        f"{os.getenv('POSTGRES_PASSWORD', 'change_me_pg19_strong_password')}"
+        f"@127.0.0.1:5432/{os.getenv('POSTGRES_DB', 'babel_colony')}",
+    )
+    pg_pool_max: int = int(os.getenv("PG_POOL_MAX", "12"))
+
+    pregen_buffer: bool = os.getenv("PREGEN_LOOKAHEAD_BUFFER", "true").lower() != "false"
+    tick_active_ms: int = int(os.getenv("TICK_INTERVAL_ACTIVE_MS", "28000"))
+    tick_idle_ms: int = int(os.getenv("TICK_INTERVAL_IDLE_MS", "40000"))
+    sse_heartbeat_sec: int = max(5, int(os.getenv("SSE_HEARTBEAT_MS", "20000")) // 1000)
+    hamza_sweep_every_ticks: int = int(os.getenv("HAMZA_SWEEP_EVERY_TICKS", "10"))
+    hamza_report_lang: str = os.getenv("HAMZA_REPORT_LANG", "bn")
+
+    habitat_mode: str = os.getenv("HABITAT_EXECUTION_MODE", "local_sandbox")
+    habitat_storage_root: Path = (
+        ROOT_DIR / os.getenv("HABITAT_STORAGE_ROOT", "./storage/habitat")
+    ).resolve()
+    agent_storage_quota_gb: int = int(os.getenv("AGENT_STORAGE_QUOTA_GB", "30"))
+    shared_storage_quota_gb: int = int(os.getenv("SHARED_STORAGE_QUOTA_GB", "20"))
+    windows_worker_url: str = os.getenv("WINDOWS_WORKER_URL", "http://127.0.0.1:4567").rstrip("/")
+    windows_worker_token: str = os.getenv("WINDOWS_WORKER_TOKEN", "babel_internal_win_worker")
+    linux_gateway_mode: str = os.getenv("LINUX_GATEWAY_MODE", "docker_exec")
+
+    providers: Dict[str, ProviderSetting] = field(default_factory=dict)
+
+
+def load_config() -> AppConfig:
+    cfg = AppConfig()
+    cfg.providers = {
+        "gemini": ProviderSetting(
+            name="gemini",
+            api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+            models=_split_csv(
+                os.getenv("GEMINI_MODELS"),
+                ["gemini-3.5-flash-lite", "gemma-4-31b-it", "gemma-4-26b-a4b-it"],
+            ),
+            embedding_model=os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
+            daily_budget=750,
+        ),
+        "cloudflare": ProviderSetting(
+            name="cloudflare",
+            account_id=os.getenv("CF_ACCOUNT_ID", "").strip(),
+            api_key=os.getenv("CF_API_TOKEN", "").strip(),
+            models=_split_csv(
+                os.getenv("CF_MODELS"),
+                [
+                    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+                    "@cf/meta/llama-3.1-8b-instruct-fast",
+                ],
+            ),
+            embedding_model=os.getenv("CF_EMBEDDING_MODEL", "@cf/baai/bge-base-en-v1.5"),
+            daily_budget=600,
+        ),
+        "zai": ProviderSetting(
+            name="zai",
+            api_key=os.getenv("ZAI_API_KEY", "").strip(),
+            base_url=os.getenv("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4").rstrip("/"),
+            models=_split_csv(os.getenv("ZAI_MODELS"), ["glm-4.5-flash"]),
+            daily_budget=550,
+        ),
+        "groq": ProviderSetting(
+            name="groq",
+            api_key=os.getenv("GROQ_API_KEY", "").strip(),
+            models=_split_csv(
+                os.getenv("GROQ_MODELS"),
+                ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+            ),
+            daily_budget=350,
+        ),
+        "cohere": ProviderSetting(
+            name="cohere",
+            api_key=os.getenv("COHERE_API_KEY", "").strip(),
+            models=_split_csv(
+                os.getenv("COHERE_MODELS"),
+                ["command-a-plus-05-2026", "c4ai-aya-expanse-32b"],
+            ),
+            daily_budget=100,
+        ),
+        "openrouter": ProviderSetting(
+            name="openrouter",
+            api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
+            models=_split_csv(
+                os.getenv("OPENROUTER_MODELS"),
+                ["recursive/flint-v1.1:free"],
+            ),
+            daily_budget=50,
+        ),
+    }
+    return cfg
+
+
+settings = load_config()
