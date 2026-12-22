@@ -99,9 +99,10 @@ async function loadBootstrap() {
   state.engine = data.engine || { running: true };
   state.counts = data.counts || { messages: 0, lexicon: 0, os_actions: 0 };
 
-  document.getElementById('dbBadge').textContent =
-    data.db_backend === 'postgresql_19' ? 'DB: PostgreSQL 19' : 'DB: Local Mirror';
-  document.getElementById('stageBadge').textContent = data.stage?.name || 'Phase I';
+  // Always keep the world running 24/7
+  if (!state.engine.running) {
+    apiFetch('/api/engine/start', { method: 'POST' }).then((e) => (state.engine = e)).catch(() => {});
+  }
 
   renderHeaderCounts();
   renderEngineControls();
@@ -153,7 +154,7 @@ function connectSse() {
   es.addEventListener('agent_typing', (e) => {
     const d = JSON.parse(e.data);
     const pill = document.getElementById('typingIndicator');
-    pill.textContent = `${d.agent_name} is typing in ${channelDisplayName(d.channel_id)}...`;
+    pill.textContent = `${d.agent_name} is typing…`;
     pill.classList.remove('hidden');
   });
 
@@ -190,6 +191,7 @@ function connectSse() {
     const d = JSON.parse(e.data);
     document.getElementById('hamzaStatusDot').className =
       `status-dot ${d.working ? 'working' : 'idle'}`;
+    // keep header tidy
   });
 
   es.addEventListener('hamza_report', (e) => {
@@ -218,38 +220,78 @@ function connectSse() {
 }
 
 function renderHeaderCounts() {
-  document.getElementById('countsBadge').textContent =
-    `${state.counts.messages} msgs · ${state.counts.lexicon} codes · ${state.counts.os_actions} cmds`;
 }
 
 function renderEngineControls() {
-  const btn = document.getElementById('toggleEngineBtn');
-  btn.textContent = state.engine.running ? '⏸ Pause' : '▶ Resume';
   if (state.engine.current_spark) {
     document.getElementById('activeSceneSpark').textContent = state.engine.current_spark;
   }
 }
 
+function lastMessageFor(channelId) {
+  const own = state.messagesByChannel[channelId];
+  if (own && own.length) return own[own.length - 1];
+  for (let i = state.allMessages.length - 1; i >= 0; i--) {
+    if (state.allMessages[i].channel_id === channelId) return state.allMessages[i];
+  }
+  return null;
+}
+
+function shortTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function channelAvatarHtml(ch) {
+  if (ch.type === 'group') return `<div class="ch-avatar">👥</div>`;
+  const ids = (ch.members || ch.member_ids || ch.id.replace(/^dm:/, '').split(/[:|_-]/))
+    .map((id) => state.agentsById[id])
+    .filter(Boolean);
+  if (ids.length >= 2) {
+    return `<div class="ch-avatar pair"><span>${esc(ids[0].avatar)}</span><span>${esc(ids[1].avatar)}</span></div>`;
+  }
+  return `<div class="ch-avatar">💬</div>`;
+}
+
+function channelItemHtml(id, name, avatarHtml, last, count) {
+  const preview = last
+    ? `${esc(last.sender_name)}: ${esc(last.content)}`
+    : 'No messages yet';
+  return `
+    <div class="channel-item ${state.selectedChannelId === id ? 'active' : ''}" data-channel="${esc(id)}">
+      ${avatarHtml}
+      <div class="ch-body">
+        <div class="ch-top">
+          <span class="ch-name">${esc(name)}</span>
+          <span class="ch-time">${last ? shortTime(last.created_at) : ''}</span>
+        </div>
+        <div class="ch-bottom">
+          <span class="ch-preview">${preview}</span>
+          ${count ? `<span class="ch-badge">${count}</span>` : ''}
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderChannels() {
   document.getElementById('channelCount').textContent = state.channels.length;
   const el = document.getElementById('channelList');
+  const q = (document.getElementById('channelSearch').value || '').toLowerCase();
 
-  const allItem = `
-    <div class="channel-item ${state.selectedChannelId === '__all__' ? 'active' : ''}" data-channel="__all__">
-      <span>👁️ All Live Activity</span>
-      <span class="ch-badge">${state.counts.messages}</span>
-    </div>`;
+  const allLast = state.allMessages[state.allMessages.length - 1] || null;
+  const allItem = !q || 'all chats'.includes(q)
+    ? channelItemHtml('__all__', 'All chats', `<div class="ch-avatar">🏠</div>`, allLast, state.counts.messages)
+    : '';
 
   const chItems = state.channels
-    .map((ch) => {
-      const displayName = ch.name.replace('(সবাই)', '(Public)');
-      const icon = ch.type === 'group' ? '🌐' : '🔒';
-      return `
-        <div class="channel-item ${ch.id === state.selectedChannelId ? 'active' : ''}" data-channel="${esc(ch.id)}">
-          <span>${icon} ${esc(displayName)}</span>
-          <span class="ch-badge">${ch.message_count || 0}</span>
-        </div>`;
-    })
+    .map((ch) => ({ ch, last: lastMessageFor(ch.id) }))
+    .filter(({ ch }) => !q || channelDisplayName(ch.id).toLowerCase().includes(q))
+    .sort((a, b) => new Date(b.last?.created_at || 0) - new Date(a.last?.created_at || 0))
+    .map(({ ch, last }) =>
+      channelItemHtml(ch.id, channelDisplayName(ch.id), channelAvatarHtml(ch), last, ch.message_count || 0)
+    )
     .join('');
 
   el.innerHTML = allItem + chItems;
@@ -261,7 +303,7 @@ function renderChannels() {
 async function selectChannel(channelId) {
   state.selectedChannelId = channelId;
   document.getElementById('activeChannelTitle').textContent =
-    channelId === '__all__' ? '👁️ All Live Activity' : channelDisplayName(channelId);
+    channelId === '__all__' ? 'All chats' : channelDisplayName(channelId);
   renderChannels();
 
   if (channelId !== '__all__' && !state.messagesByChannel[channelId]) {
@@ -277,16 +319,11 @@ function renderAgents() {
     .map((a) => {
       const coupleTag = a.partner_id ? ' ❤️' : '';
       return `
-        <div class="agent-card" data-agent="${esc(a.id)}">
-          <div class="agent-row">
-            <div class="avatar-circle" style="border-color:${esc(a.color)}">${esc(a.avatar)}</div>
-            <div class="agent-info">
-              <div class="agent-top">
-                <span class="agent-name" style="color:${esc(a.color)}">${esc(a.name)}${coupleTag} <small style="color:#64748b">${a.age}${a.gender[0].toUpperCase()}</small></span>
-                ${osBadgeHtml(a)}
-              </div>
-              <div class="agent-sub">${esc(a.archetype)}</div>
-            </div>
+        <div class="person-card" data-agent="${esc(a.id)}">
+          <div class="avatar-circle">${esc(a.avatar)}</div>
+          <div style="min-width:0">
+            <div class="person-name" style="color:${esc(a.color)}">${esc(a.name)}${coupleTag}<small>${a.age}${(a.gender || ' ')[0].toUpperCase()}</small></div>
+            <div class="person-sub">${esc(a.archetype)}</div>
           </div>
         </div>`;
     })
@@ -304,49 +341,50 @@ function renderMessages() {
     feed.innerHTML = `
       <div class="empty-state">
         No messages here yet.<br/>
-        Click <strong>⚡ Step</strong> at the top or wait for the 24/7 loop to generate the next turn.
+        The conversation will start in a moment.
       </div>`;
     return;
   }
 
   feed.innerHTML = list
-    .map((m) => {
+    .map((m, i) => {
+      const prev = list[i - 1];
+      const isCont = prev && !prev.is_event && !m.is_event &&
+        prev.sender_id === m.sender_id && prev.channel_id === m.channel_id;
       const ag = state.agentsById[m.sender_id];
       const color = ag ? ag.color : '#22d3ee';
       const avatar = ag ? ag.avatar : '📡';
       const isDm = m.channel_id && m.channel_id.startsWith('dm:');
       const isEvent = Boolean(m.is_event);
-      const routeLabel = isDm
-        ? `🔒 Private DM · ${channelDisplayName(m.channel_id)}`
-        : '🌐 #commons';
+      const routeLabel = state.selectedChannelId === '__all__'
+        ? `in ${channelDisplayName(m.channel_id)}`
+        : '';
 
       const coinedHtml = m.coined_token
-        ? `<div class="coined-pill">🧬 New Code: ${esc(m.coined_token)}</div>`
+        ? `<div class="coined-pill">New word: ${esc(m.coined_token)}</div>`
         : '';
 
       const decodeHtml =
         state.showGloss && (m.english_gloss || m.subtext)
           ? `<div class="msg-decode">
-               ${m.english_gloss ? `<div><strong>Meaning:</strong> ${esc(m.english_gloss)}</div>` : ''}
-               ${m.subtext ? `<div class="subtext-line">Intent: ${esc(m.subtext)}</div>` : ''}
+               ${m.english_gloss ? `<div>${esc(m.english_gloss)}</div>` : ''}
+               ${m.subtext ? `<div class="subtext-line">${esc(m.subtext)}</div>` : ''}
              </div>`
           : '';
 
       return `
-        <div class="msg-row ${isDm ? 'is-dm' : ''} ${isEvent ? 'is-event' : ''}">
-          <div class="avatar-circle" style="border-color:${esc(color)}">${avatar}</div>
-          <div class="msg-bubble" style="border-left-color:${esc(color)}">
+        <div class="msg-row ${isDm ? 'is-dm' : ''} ${isEvent ? 'is-event' : ''} ${isCont ? 'cont' : ''}">
+          <div class="avatar-circle">${avatar}</div>
+          <div class="msg-col">
             <div class="msg-header">
-              <div class="msg-author-group">
-                <span class="msg-author" style="color:${esc(color)}">${esc(m.sender_name)}</span>
-                ${osBadgeHtml(ag)}
-                <span class="msg-route-pill ${isDm ? 'dm' : ''}">${esc(routeLabel)}</span>
-              </div>
-              <span class="msg-meta-right">${fmtTime(m.created_at)} · ${esc(m.provider_used)}</span>
+              <span class="msg-author" style="color:${esc(color)}">${esc(m.sender_name)}</span>
+              ${routeLabel ? `<span class="msg-route">${esc(routeLabel)}</span>` : ''}
             </div>
-            <div class="msg-content">${esc(m.content)}</div>
-            ${coinedHtml}
-            ${decodeHtml}
+            <div class="msg-bubble" title="${esc(fmtTime(m.created_at))} · ${esc(m.provider_used)}">
+              <span class="msg-content">${esc(m.content)}</span><span class="msg-time">${shortTime(m.created_at)}</span>
+              ${coinedHtml}
+              ${decodeHtml}
+            </div>
           </div>
         </div>`;
     })
@@ -356,6 +394,7 @@ function renderMessages() {
 }
 
 function renderDrivesAndOs() {
+  if (!document.getElementById('osLogsList')) return;
   if (state.drives?.shared_lan) {
     const sh = state.drives.shared_lan;
     const filesTxt = (sh.files || []).map((f) => f.path).join(', ') || 'No shared files yet';
@@ -405,6 +444,7 @@ function renderDrivesAndOs() {
 }
 
 function renderPoolAndBonds() {
+  if (!document.getElementById('llmPoolGrid')) return;
   const bCard = document.getElementById('backupStatusCard');
   if (bCard && state.backup) {
     const b = state.backup;
@@ -469,7 +509,7 @@ function renderPoolAndBonds() {
 function renderHamzaReports() {
   const el = document.getElementById('hamzaReportsList');
   if (!state.hamzaReports.length) {
-    el.innerHTML = `<div class="empty-state">Hamza is silently monitoring all channels.<br/>Click <strong>🔍 Generate Report</strong> for an instant briefing.</div>`;
+    el.innerHTML = `<div class="empty-state">Hamza is silently monitoring all channels.<br/>Click <strong>New report</strong> for a summary.</div>`;
     return;
   }
   el.innerHTML = state.hamzaReports
@@ -484,7 +524,7 @@ function renderHamzaReports() {
             : ''
         }
         <div class="report-foot">
-          Language Drift: <strong>${r.language_drift_percent}%</strong> · Analyzed ${r.messages_analyzed} messages
+          ${fmtTime(r.created_at)}
         </div>
       </div>`
     )
@@ -547,7 +587,7 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.classList.add('active');
     const target = btn.dataset.centerTab;
     document.getElementById(`centerTab-${target}`).classList.add('active');
-    if (target === 'os' || target === 'pool') {
+    if (false) {
       const [fresh, bStatus] = await Promise.all([
         apiFetch('/api/habitat/drives'),
         apiFetch('/api/backup/status')
@@ -576,32 +616,6 @@ document.getElementById('showGlossToggle').addEventListener('change', (e) => {
   renderMessages();
 });
 
-document.getElementById('toggleEngineBtn').addEventListener('click', async () => {
-  const endpoint = state.engine.running ? '/api/engine/pause' : '/api/engine/start';
-  state.engine = await apiFetch(endpoint, { method: 'POST' });
-  renderEngineControls();
-});
-
-document.getElementById('stepBtn').addEventListener('click', async () => {
-  const btn = document.getElementById('stepBtn');
-  btn.disabled = true;
-  btn.textContent = '⏳ Running...';
-  try {
-    await apiFetch('/api/engine/step', { method: 'POST' });
-  } finally {
-    btn.disabled = false;
-    btn.textContent = '⚡ Step';
-  }
-});
-
-document.getElementById('stageSelect').addEventListener('change', async (e) => {
-  const val = e.target.value ? Number(e.target.value) : null;
-  const res = await apiFetch('/api/engine/stage', {
-    method: 'POST',
-    body: JSON.stringify({ stage: val })
-  });
-  document.getElementById('stageBadge').textContent = res.stage?.name || 'Auto';
-});
 
 document.getElementById('anomalyForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -619,12 +633,12 @@ document.getElementById('anomalyForm').addEventListener('submit', async (e) => {
 document.getElementById('forceSweepBtn').addEventListener('click', async () => {
   const btn = document.getElementById('forceSweepBtn');
   btn.disabled = true;
-  btn.textContent = '⏳ Analyzing...';
+  btn.textContent = 'Working…';
   try {
     await apiFetch('/api/hamza/sweep', { method: 'POST' });
   } finally {
     btn.disabled = false;
-    btn.textContent = '🔍 Generate Report';
+    btn.textContent = 'New report';
   }
 });
 
@@ -641,6 +655,7 @@ document.getElementById('hamzaAskForm').addEventListener('submit', async (e) => 
 });
 
 document.getElementById('lexiconSearch').addEventListener('input', renderLexicon);
+document.getElementById('channelSearch').addEventListener('input', renderChannels);
 
 document.getElementById('tokenSubmitBtn').addEventListener('click', () => {
   const val = document.getElementById('tokenInput').value.trim();

@@ -3,181 +3,117 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Project Babel — Autonomous AI Civilization & Hamza Console</title>
+  <title>Babel — Chats</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Auth Gate Modal (shown only when ADMIN_DASHBOARD_TOKEN is set) -->
   <div id="authModal" class="modal hidden">
     <div class="modal-card">
       <div class="modal-icon">🔐</div>
-      <h2>Project Babel Access</h2>
-      <p>Enter your <code>ADMIN_DASHBOARD_TOKEN</code> to open the live surveillance console.</p>
-      <input id="tokenInput" type="password" placeholder="Dashboard password / token..." />
-      <button id="tokenSubmitBtn" class="btn btn-primary">Unlock Console</button>
+      <h2>Sign in</h2>
+      <p>Enter your dashboard password to continue.</p>
+      <input id="tokenInput" type="password" placeholder="Password" />
+      <button id="tokenSubmitBtn" class="btn btn-primary">Continue</button>
     </div>
   </div>
 
-  <!-- Top Navigation Header -->
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-logo">🌐</div>
-      <div>
-        <h1>PROJECT BABEL <span class="badge-ver">v4.0</span></h1>
-        <p class="subtitle">12 AI Agents (2 Kali · 10 Ubuntu Linux) &nbsp;·&nbsp; Undercover Observer: <strong>Hamza Ali Mazari</strong></p>
+  <div class="app">
+    <!-- Nav rail -->
+    <nav class="rail">
+      <div class="rail-logo">B</div>
+      <button class="tab-btn active" data-center-tab="chat" title="Chats"><span>💬</span><small>Chats</small></button>
+      <button class="tab-btn" data-center-tab="people" title="People"><span>👥</span><small>People</small></button>
+    </nav>
+
+    <!-- Conversation list -->
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <h1>Chats</h1>
+        <span id="channelCount" class="count-chip">0</span>
       </div>
-    </div>
-
-    <div class="topbar-controls">
-      <div class="stat-pill" id="dbBadge">DB: PG19</div>
-      <div class="stat-pill" id="stageBadge">Phase I</div>
-      <div class="stat-pill" id="countsBadge">0 msgs · 0 codes · 0 cmds</div>
-
-      <select id="stageSelect" class="ctrl-select" title="Language Evolution Stage">
-        <option value="">Auto Evolution</option>
-        <option value="1">Phase I (English + Codes)</option>
-        <option value="2">Phase II (Hybrid Symbols)</option>
-        <option value="3">Phase III (Protocol Creole)</option>
-        <option value="4">Phase IV (90% Cipher)</option>
-      </select>
-
-      <button id="stepBtn" class="btn btn-ghost" title="Trigger one turn immediately">⚡ Step</button>
-      <button id="toggleEngineBtn" class="btn btn-primary">⏸ Pause</button>
-    </div>
-  </header>
-
-  <!-- Main 3-Pane Dashboard -->
-  <main class="layout-grid">
-    <!-- LEFT SIDEBAR: Channels & 12 Agents -->
-    <aside class="pane pane-left">
-      <div class="pane-section">
-        <div class="section-header">
-          <span>CHANNELS</span>
-          <span id="channelCount" class="mini-count">0</span>
-        </div>
-        <div id="channelList" class="scroll-list channel-list"></div>
+      <div class="search-wrap">
+        <input id="channelSearch" type="text" placeholder="Search chats" />
       </div>
-
-      <div class="pane-section pane-agents">
-        <div class="section-header">
-          <span>RESIDENTS (12 AI)</span>
-          <span class="mini-count">STRANGERS + 1 COUPLE</span>
-        </div>
-        <div id="agentList" class="scroll-list agent-list"></div>
-      </div>
+      <div id="channelList" class="channel-list"></div>
     </aside>
 
-    <!-- CENTER PANE: Organized Live Conversation Feed / OS / Pool -->
-    <section class="pane pane-center">
-      <nav class="center-tabs">
-        <div class="tab-group">
-          <button class="tab-btn active" data-center-tab="chat">💬 Live Chat</button>
-          <button class="tab-btn" data-center-tab="os">🖥️ Workstations (30 GB)</button>
-          <button class="tab-btn" data-center-tab="pool">⚡ APIs, Backup & Bonds</button>
-        </div>
-
-        <label class="decode-toggle" title="Toggle inline English decoding under each message">
-          <input type="checkbox" id="showGlossToggle" checked />
-          <span>Show Translations</span>
-        </label>
-      </nav>
-
-      <!-- TAB 1: Live Chat -->
+    <!-- Main -->
+    <section class="main">
+      <!-- Chat -->
       <div id="centerTab-chat" class="center-view active">
-        <div class="chat-header">
-          <div>
-            <h2 id="activeChannelTitle">👁️ All Live Activity</h2>
-            <p id="activeSceneSpark" class="spark-text">Waiting for the first message...</p>
+        <header class="chat-header">
+          <div class="chat-title">
+            <h2 id="activeChannelTitle">All chats</h2>
+            <p id="activeSceneSpark" class="spark-text">Waiting for the first message…</p>
           </div>
-          <div id="typingIndicator" class="typing-pill hidden">Typing...</div>
-        </div>
+          <div class="chat-actions">
+            <span id="typingIndicator" class="typing-pill hidden">typing…</span>
+            <label class="switch" title="Show English meaning under each message">
+              <input type="checkbox" id="showGlossToggle" checked />
+              <span>Translate</span>
+            </label>
+          </div>
+        </header>
 
         <div id="messageFeed" class="message-feed"></div>
 
-        <form id="anomalyForm" class="input-bar">
-          <input
-            id="anomalyInput"
-            type="text"
-            placeholder="Inject a silent network signal into the active channel (no observer leak)..."
-          />
-          <button type="submit" class="btn btn-ghost">📡 Send Signal</button>
+        <form id="anomalyForm" class="composer">
+          <input id="anomalyInput" type="text" placeholder="Drop a hint into this chat…" autocomplete="off" />
+          <button type="submit" class="send-btn" title="Send">➤</button>
         </form>
       </div>
 
-      <!-- TAB 2: 12 Personal OS Machines & 30GB Drives -->
-      <div id="centerTab-os" class="center-view">
-        <div class="scroll-pane">
-          <div class="info-banner" id="sharedDriveCard"></div>
-          <h3 class="sub-heading">Personal Workstations (30 GB Quota Each)</h3>
-          <div id="drivesGrid" class="drives-grid"></div>
-          <h3 class="sub-heading">Recent Terminal Activity (Wiretapped)</h3>
-          <div id="osLogsList" class="os-logs-list"></div>
-        </div>
-      </div>
-
-      <!-- TAB 3: APIs, Backup & Relationships -->
-      <div id="centerTab-pool" class="center-view">
-        <div class="scroll-pane">
-          <div class="info-banner" id="backupStatusCard"></div>
-          <h3 class="sub-heading">6-Provider Free Cloud LLM Router ($0 Spend)</h3>
-          <div id="llmPoolGrid" class="pool-grid"></div>
-          <h3 class="sub-heading">Relationships & Social Bonds (66 Pairs Total)</h3>
-          <div id="bondsList" class="bonds-list"></div>
-        </div>
+      <!-- People -->
+      <div id="centerTab-people" class="center-view">
+        <header class="chat-header"><div class="chat-title"><h2>People</h2><p class="spark-text">Everyone living here</p></div></header>
+        <div class="scroll-pane"><div id="agentList" class="people-grid"></div></div>
       </div>
     </section>
 
-    <!-- RIGHT PANE: Undercover Observer Hamza -->
-    <aside class="pane pane-right">
+    <!-- Hamza -->
+    <aside class="side-panel">
       <div class="hamza-banner">
         <div class="hamza-avatar">🦅</div>
         <div class="hamza-meta">
-          <h2>Hamza Ali Mazari <span class="callsign">"Hamza"</span></h2>
-          <p>Undercover Observer · Air-Gapped</p>
+          <h2>Hamza</h2>
+          <p>Your observer</p>
         </div>
-        <span id="hamzaStatusDot" class="status-dot idle" title="Monitoring"></span>
+        <span id="hamzaStatusDot" class="status-dot idle" title="Online"></span>
       </div>
 
       <div class="right-tabs">
-        <button class="rtab-btn active" data-right-tab="reports">📋 Briefings</button>
-        <button class="rtab-btn" data-right-tab="ask">🕵️ Ask Hamza</button>
-        <button class="rtab-btn" data-right-tab="lexicon">🧬 Lexicon</button>
+        <button class="rtab-btn active" data-right-tab="reports">Reports</button>
+        <button class="rtab-btn" data-right-tab="ask">Ask</button>
+        <button class="rtab-btn" data-right-tab="lexicon">Words</button>
       </div>
 
-      <!-- Briefings -->
       <div id="rightTab-reports" class="right-view active">
         <div class="right-toolbar">
-          <span>Intelligence Reports</span>
-          <button id="forceSweepBtn" class="btn btn-sm btn-primary">🔍 Generate Report</button>
+          <span>Summaries</span>
+          <button id="forceSweepBtn" class="btn btn-sm btn-primary">New report</button>
         </div>
         <div id="hamzaReportsList" class="scroll-area"></div>
       </div>
 
-      <!-- Ask Hamza -->
       <div id="rightTab-ask" class="right-view">
         <div id="hamzaChatFeed" class="scroll-area"></div>
-        <form id="hamzaAskForm" class="input-bar compact">
-          <input
-            id="hamzaQuestionInput"
-            type="text"
-            placeholder="Ask Hamza anything (e.g. Who is talking to whom?)..."
-          />
-          <button type="submit" class="btn btn-primary">Ask</button>
+        <form id="hamzaAskForm" class="composer compact">
+          <input id="hamzaQuestionInput" type="text" placeholder="Ask Hamza…" autocomplete="off" />
+          <button type="submit" class="send-btn">➤</button>
         </form>
       </div>
 
-      <!-- Lexicon -->
       <div id="rightTab-lexicon" class="right-view">
         <div class="right-toolbar">
-          <input id="lexiconSearch" type="text" placeholder="Search coined words, bits, hex, symbols..." />
+          <input id="lexiconSearch" type="text" placeholder="Search words" />
         </div>
         <div id="lexiconList" class="scroll-area"></div>
       </div>
     </aside>
-  </main>
+  </div>
 
   <script src="/static/app.js"></script>
 </body>
