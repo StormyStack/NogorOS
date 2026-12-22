@@ -67,7 +67,10 @@ async def main() -> None:
         wipe_local_storage()
         await init_pg_pool()
         await drop_legacy_tables_if_pg()
-        res = await reset_repository_state()
+        if get_db_backend() == "postgresql_19":
+            res = await initialize_repository()
+        else:
+            res = await reset_repository_state()
         print(f"[db:reset] Clean Day-0 slate ready! Backend: {get_db_backend()} -> {res}")
     else:
         res = await initialize_repository()
