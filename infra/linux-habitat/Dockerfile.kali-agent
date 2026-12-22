@@ -1,0 +1,27 @@
+FROM kalilinux/kali-rolling
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    ca-certificates \
+    curl \
+    wget \
+    git \
+    jq \
+    openssl \
+    xxd \
+    bsdmainutils \
+    python3 \
+    python3-pip \
+    python3-venv \
+    sqlite3 \
+    netcat-openbsd \
+    vim-tiny \
+    procps \
+    iproute2 \
+    dnsutils \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /root
+CMD ["sleep", "infinity"]

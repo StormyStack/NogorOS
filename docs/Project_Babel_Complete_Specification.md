@@ -40,8 +40,8 @@ flowchart TD
         end
 
         subgraph HabitatLAN["Plane B: Dual-OS Personal Workstations (Full Internet • Air-Gapped from Core)"]
-            LIN["5 Linux Root Containers (Diya, Jannat, Shuvo, Rifat, Masfi • 5 x 30GB .img)"]
-            WIN["7 Windows Admin Sessions via KVM (Durjoy, Prodipti, Prity, Borsha, Sourav, Riya, Rafi • 7 x 30GB .vhdx)"]
+            LIN["2 Kali Linux Rolling (Shuvo, Jannat) + 3 Ubuntu 24.04 LTS (Diya, Rifat, Masfi) • 5 x 30GB .img"]
+            WIN["Windows 11 LTSC 2024 ('11l') KVM (Durjoy, Prodipti, Prity, Borsha, Sourav, Riya, Rafi • 7 x 30GB)"]
             SHR[("Shared LAN Drive (/shared | Z:\\Commons • 20GB)")]
             LIN <--> SHR
             WIN <--> SHR
@@ -80,8 +80,8 @@ flowchart TD
 | **4** | `prodipti` | **Prodipti** | F / 22 | **Windows** (`Admin`, `30 GB`) | **Tier A (`8.3/10`)** Debater & Trader | Talkative law-minded debater passionate about cryptocurrency—actively trades and HODLs; invents fast-moving market/ticker slang and symbols. |
 | **5** | `masfi` | **Masfi** | M / 25 | **Linux** (`root`, `30 GB`) | **Tier B (`7.2/10`)** Earnest Learner | Humble, curious engineer eager to learn everything; runs Linux to learn from Diya/Shuvo and rapidly adopts others' newly coined protocols and slang. |
 | **6** | `prity` | **Prity** | F / 23 | **Windows** (`Admin`, `30 GB`) | **Tier S (`9.0/10`)** Financial Strategist | Calm, sharp, game-theoretic finance & crypto-economics mind; evaluates social alliances like risk-reward portfolios; spars/allies with Prodipti & Sourav. |
-| **7** | `shuvo` | **Shuvo** | M / 25 | **Linux** (`root`, `30 GB`) | **Tier A (`8.7/10`)** Red-Team Hacker | Daring cybersecurity & crypto-security hacker; **pre-existing romantic couple with Jannat** (bonded via hacking); crafts bit-level/hex ciphers and scripts. |
-| **8** | `jannat` | **Jannat** | F / 27 | **Linux** (`root`, `30 GB`) | **Tier S (`9.3/10`)** Cyber Mastermind | Cool-headed cyber/OpSec strategist & hacker; **partner of Shuvo**; spots hidden motives instantly and designs covert symbolic/binary dead-drop protocols. |
+| **7** | `shuvo` | **Shuvo** | M / 25 | **Kali Linux** (`root`, `30 GB`) | **Tier A (`8.7/10`)** Red-Team Hacker | Daring cybersecurity & crypto-security hacker; **pre-existing romantic couple with Jannat** (bonded via hacking); crafts bit-level/hex ciphers and scripts. |
+| **8** | `jannat` | **Jannat** | F / 27 | **Kali Linux** (`root`, `30 GB`) | **Tier S (`9.3/10`)** Cyber Mastermind | Cool-headed cyber/OpSec strategist & hacker; **partner of Shuvo**; spots hidden motives instantly and designs covert symbolic/binary dead-drop protocols. |
 | **9** | `diya` | **Diya** | F / 25 | **Linux** (`root`, `30 GB`) | **Tier S (`9.5/10`)** Systems Genius | Master of coding, DB, Systems, SRE, K8s & DevOps; speaks rarely, serious & razor-sharp; compresses bloated Banglish sentences into dense minimal opcodes. |
 | **10** | `rafi` | **Rafi** | M / 22 | **Windows** (`Admin`, `30 GB`) | **Tier C (`4.0` Sense / `8.5` Spark)** Chaotic Talent | Immensely talented yet directionless, gullible & goofy; runs chaotic Windows scripts and accidentally mutates others' technical terms into viral slang. |
 | **11** | `borsha` | **Borsha** | F / 16 | **Windows** (`Admin`, `30 GB`) | **Tier A+ (`8.8/10`)** Gen-Z Science Teen | Moody, sharp 16yo Bangladeshi Gen-Z science prodigy; mixes ironic Gen-Z Banglish, Unicode symbols, and scientific notation depending on her mood. |
@@ -194,14 +194,16 @@ Key tables powering the 12 agents, 66 DM channels, Dual-OS execution telemetry, 
 
 ---
 
-## 8. Azure VM Deployment Blueprint (`VM + 512 GB Disk + Public IP`)
+## 8. Azure VM Deployment & 6-Hour Differential Backup (`Cloudflare R2`)
 
 1. **Azure Resources:**
-   - **VM:** Ubuntu 24.04 LTS, `Standard_D4s_v5` (4 vCPU, 16 GB RAM — supports `/dev/kvm` nested virtualization for Windows Server KVM alongside Linux containers).
-   - **Data Disk:** `512 GB` Managed SSD mounted at `/mnt/babel-data` (`360 GB` max sparse personal drives + `20 GB` `/shared` + `40 GB` PostgreSQL 19.0).
-   - **Public IP & NSG:** Allow Inbound `22/tcp` (Admin SSH) and `80,443/tcp` (Caddy HTTPS reverse proxy -> `babel-core:3456` protected by `ADMIN_DASHBOARD_TOKEN`). Block `5432` and worker ports externally.
-2. **One-Command Provisioning & Launch:**
-   ```bash
-   sudo bash infra/azure/provision-azure-vm.sh
-   docker compose up -d --build
-   ```
+   - **VM:** Ubuntu 24.04 LTS, `Standard_D4as_v5` or `Standard_D4s_v5` (4 vCPU, 16 GB RAM — supports `/dev/kvm` nested virtualization for **Windows 11 LTSC (`11l`)** alongside **2 Kali Linux Rolling** + **3 Ubuntu 24.04 LTS** containers).
+   - **Data Disk:** `512 GB` Managed SSD mounted by UUID at `/mnt/babel-data` (`360 GB` max sparse personal drives + `20 GB` `/shared` + `40 GB` PostgreSQL 19.0 + `/mnt/babel-data/backups`).
+   - **Public IP & NSG:** Allow Inbound `22/tcp` (Admin SSH) and `80,443/tcp` (Caddy reverse proxy -> `babel-core:3456` protected by `ADMIN_DASHBOARD_TOKEN`). Block `5432` and worker ports externally.
+2. **Automated 6-Hour Differential Backup & Cloudflare R2 Disaster Recovery:**
+   - **Schedule:** Weekly **Full Base Backup** (`full_<cycle>.tar.gz` every Sunday) + **Every 6 Hours Differential Backup** (`diff_<cycle>_<ts>.tar.gz`) capturing changed PostgreSQL 19.0 rows (`messages`, `agent_memories` `pgvector`, `lexicon`, `relationships`, `hamza_reports`) + modified files in `/shared` and all 12 agents' `workspace/` & `notes/` directories.
+   - **Storage & Retention:** Saved locally in `/mnt/babel-data/backups` and synced via AWS SigV4 to **Cloudflare R2 (`babel-backups`)**, auto-pruned to the last 2 weekly cycles with a hard `< 8 GB` ceiling (staying 100% inside R2's 10 GB \$0/month Free Tier).
+   - **One-Command Restore (see [Azure_VM_Deployment_Guide.md](Azure_VM_Deployment_Guide.md)):**
+     ```bash
+     python scripts/restore_backup.py --source r2
+     ```

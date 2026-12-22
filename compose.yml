@@ -22,7 +22,7 @@ services:
       retries: 6
 
   # ==========================================================================
-  # 2. PROJECT BABEL PYTHON CORE (FastAPI + Scene Director + Hamza Spy)
+  # 2. PROJECT BABEL PYTHON CORE (FastAPI + Scene Director + Hamza + 6h R2 Backup)
   # ==========================================================================
   babel-core:
     build: .
@@ -37,8 +37,11 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-babel_admin}:${POSTGRES_PASSWORD:-change_me_pg19_strong_password}@postgres19:5432/${POSTGRES_DB:-babel_colony}
       HABITAT_EXECUTION_MODE: azure_cluster
       HABITAT_STORAGE_ROOT: /mnt/babel-data/habitat
+      BACKUP_LOCAL_DIR: /mnt/babel-data/backups
+      WINDOWS_WORKER_URL: http://windows-habitat:4567
     volumes:
       - /mnt/babel-data/habitat:/mnt/babel-data/habitat
+      - /mnt/babel-data/backups:/mnt/babel-data/backups
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - control_plane_net
@@ -64,17 +67,17 @@ services:
       - control_plane_net
 
   # ==========================================================================
-  # 4. FIVE DEDICATED LINUX ROOT WORKSTATIONS (30 GB Sparse Drives + Internet)
+  # 4A. KALI LINUX ROLLING WORKSTATIONS — Hacker Couple (Shuvo & Jannat)
   # ==========================================================================
-  linux-diya:
+  linux-shuvo:
     build:
       context: ./infra/linux-habitat
-      dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_diya
-    hostname: diya-arch-box
+      dockerfile: Dockerfile.kali-agent
+    container_name: babel_linux_shuvo
+    hostname: shuvo-kali-box
     restart: unless-stopped
     volumes:
-      - /mnt/babel-data/habitat/agents/diya:/home/diya
+      - /mnt/babel-data/habitat/agents/shuvo:/home/shuvo
       - /mnt/babel-data/habitat/shared:/shared
     networks:
       - habitat_lan_net
@@ -82,9 +85,9 @@ services:
   linux-jannat:
     build:
       context: ./infra/linux-habitat
-      dockerfile: Dockerfile.linux-agent
+      dockerfile: Dockerfile.kali-agent
     container_name: babel_linux_jannat
-    hostname: jannat-sec-box
+    hostname: jannat-kali-box
     restart: unless-stopped
     volumes:
       - /mnt/babel-data/habitat/agents/jannat:/home/jannat
@@ -92,15 +95,18 @@ services:
     networks:
       - habitat_lan_net
 
-  linux-shuvo:
+  # ==========================================================================
+  # 4B. UBUNTU 24.04 LTS WORKSTATIONS — Engineers & Polymath (Diya, Rifat, Masfi)
+  # ==========================================================================
+  linux-diya:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_shuvo
-    hostname: shuvo-redteam-box
+    container_name: babel_linux_diya
+    hostname: diya-ubuntu-box
     restart: unless-stopped
     volumes:
-      - /mnt/babel-data/habitat/agents/shuvo:/home/shuvo
+      - /mnt/babel-data/habitat/agents/diya:/home/diya
       - /mnt/babel-data/habitat/shared:/shared
     networks:
       - habitat_lan_net
@@ -110,7 +116,7 @@ services:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
     container_name: babel_linux_rifat
-    hostname: rifat-lab-box
+    hostname: rifat-ubuntu-box
     restart: unless-stopped
     volumes:
       - /mnt/babel-data/habitat/agents/rifat:/home/rifat
@@ -123,7 +129,7 @@ services:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
     container_name: babel_linux_masfi
-    hostname: masfi-dev-box
+    hostname: masfi-ubuntu-box
     restart: unless-stopped
     volumes:
       - /mnt/babel-data/habitat/agents/masfi:/home/masfi
@@ -132,24 +138,28 @@ services:
       - habitat_lan_net
 
   # ==========================================================================
-  # 5. WINDOWS SERVER KVM MULTI-USER NODE (7 Windows Agents x 30 GB VHDX)
-  # Requires Azure Dv5 / Ev5 VM with /dev/kvm nested virtualization
+  # 5. WINDOWS 11 LTSC 2024 KVM NODE — 7 Windows Agents x 30 GB Workspaces
+  #    (Durjoy, Prodipti, Prity, Borsha, Sourav, Riya, Rafi)
+  #    Requires Azure Dv5 / Das_v5 VM with /dev/kvm nested virtualization
   # ==========================================================================
   windows-habitat:
     image: dockurr/windows:latest
-    container_name: babel_windows_kvm
+    container_name: babel_win11_ltsc_kvm
     profiles: ["windows-kvm"]
     restart: unless-stopped
     environment:
-      VERSION: "2022"
-      RAM_SIZE: "6G"
+      VERSION: "11l"
+      RAM_SIZE: "5G"
       CPU_CORES: "2"
-      DISK_SIZE: "240G"
+      DISK_SIZE: "220G"
     devices:
       - /dev/kvm
       - /dev/net/tun
     cap_add:
       - NET_ADMIN
+    ports:
+      # Bound strictly to 127.0.0.1 so only Admin via SSH tunnel (-L 8006:127.0.0.1:8006) can view NoVNC setup
+      - "127.0.0.1:8006:8006"
     volumes:
       - /mnt/babel-data/windows_kvm:/storage
       - /mnt/babel-data/habitat/shared:/data
