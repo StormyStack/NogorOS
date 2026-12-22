@@ -54,6 +54,68 @@ function toast(msg) {
   setTimeout(() => el.remove(), 2800);
 }
 
+function renderAvatarHtml(avatar, altName = 'Agent') {
+  if (avatar && (avatar.startsWith('/static/') || avatar.startsWith('http') || avatar.startsWith('data:'))) {
+    return `<img class="avatar-img" src="${esc(avatar)}" alt="${esc(altName)}" loading="lazy" />`;
+  }
+  return `<img class="avatar-img" src="/static/avatars/rifat.svg" alt="${esc(altName)}" loading="lazy" />`;
+}
+
+function applyTheme(theme) {
+  const mode = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', mode);
+  localStorage.setItem('nogoros_theme', mode);
+  const sun = document.getElementById('themeIconSun');
+  const moon = document.getElementById('themeIconMoon');
+  if (sun && moon) {
+    sun.classList.toggle('hidden', mode !== 'dark');
+    moon.classList.toggle('hidden', mode !== 'light');
+  }
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  toast(next === 'dark' ? 'Dark (Sci-Fi) theme' : 'Light theme');
+}
+
+function applySidebarStates() {
+  const appEl = document.querySelector('.app');
+  const leftOpen = localStorage.getItem('nogoros_left_sidebar') !== 'closed';
+  const rightOpen = localStorage.getItem('nogoros_right_sidebar') !== 'closed';
+  appEl.classList.toggle('left-collapsed', !leftOpen);
+  appEl.classList.toggle('right-collapsed', !rightOpen);
+  document.querySelectorAll('#toggleLeftSidebarBtn, .js-toggle-left').forEach((b) => {
+    b.classList.toggle('active', leftOpen);
+  });
+  document.querySelectorAll('#toggleRightSidebarBtn, .js-toggle-right').forEach((b) => {
+    b.classList.toggle('active', rightOpen);
+  });
+}
+
+function toggleLeftSidebar() {
+  const appEl = document.querySelector('.app');
+  if (window.innerWidth <= 760) {
+    appEl.classList.toggle('in-chat');
+    return;
+  }
+  const nowClosed = !appEl.classList.contains('left-collapsed');
+  localStorage.setItem('nogoros_left_sidebar', nowClosed ? 'closed' : 'open');
+  applySidebarStates();
+}
+
+function toggleRightSidebar() {
+  const appEl = document.querySelector('.app');
+  if (window.innerWidth <= 1020) {
+    appEl.classList.toggle('show-hamza');
+    return;
+  }
+  const nowClosed = !appEl.classList.contains('right-collapsed');
+  localStorage.setItem('nogoros_right_sidebar', nowClosed ? 'closed' : 'open');
+  applySidebarStates();
+}
+
 function osBadgeHtml(agent) {
   if (!agent) return '';
   const lbl = (agent.os_label || '').toLowerCase();
@@ -304,9 +366,9 @@ function channelAvatarHtml(ch) {
     .map((id) => state.agentsById[id])
     .filter(Boolean);
   if (ids.length >= 2) {
-    return `<div class="ch-avatar pair"><span>${esc(ids[0].avatar)}</span><span>${esc(ids[1].avatar)}</span></div>`;
+    return `<div class="ch-avatar pair"><img class="pair-img" src="${esc(ids[0].avatar)}" alt="${esc(ids[0].name)}" /><img class="pair-img" src="${esc(ids[1].avatar)}" alt="${esc(ids[1].name)}" /></div>`;
   }
-  return `<div class="ch-avatar">💬</div>`;
+  return `<div class="ch-avatar">#</div>`;
 }
 
 function channelItemHtml(id, name, avatarHtml, last, count) {
@@ -382,7 +444,7 @@ function renderAgents() {
         : '';
       return `
         <div class="person-card" data-agent="${esc(a.id)}">
-          <div class="avatar-circle">${esc(a.avatar)}</div>
+          <div class="avatar-circle">${renderAvatarHtml(a.avatar, a.name)}</div>
           <div style="min-width:0;flex:1">
             <div class="person-name" style="color:${esc(a.color)}">${esc(a.name)}${partnerBadge}<small>${a.age}${(a.gender || ' ')[0].toUpperCase()}${genBadge}</small></div>
             <div class="person-sub">${esc(a.archetype)}</div>
@@ -414,7 +476,7 @@ function renderMessages() {
         prev.sender_id === m.sender_id && prev.channel_id === m.channel_id;
       const ag = state.agentsById[m.sender_id];
       const color = ag ? ag.color : '#38bdf8';
-      const avatar = ag ? ag.avatar : '📡';
+      const avatarHtml = ag ? renderAvatarHtml(ag.avatar, ag.name) : '◈';
       const isDm = m.channel_id && m.channel_id.startsWith('dm:');
       const isEvent = Boolean(m.is_event);
       const routeLabel = state.selectedChannelId === '__all__' ? channelDisplayName(m.channel_id) : '';
@@ -430,7 +492,7 @@ function renderMessages() {
 
       return `
         <div class="msg-row ${isDm ? 'is-dm' : ''} ${isEvent ? 'is-event' : ''} ${isCont ? 'cont' : ''}">
-          <div class="avatar-circle">${avatar}</div>
+          <div class="avatar-circle">${avatarHtml}</div>
           <div class="msg-col">
             <div class="msg-header">
               <span class="msg-author" style="color:${esc(color)}">${esc(m.sender_name)}</span>
@@ -492,9 +554,9 @@ function renderDrivesAndOs() {
             <span><strong>${esc(l.agent_name)}</strong> <span class="muted-meta">· step ${l.step_number || 1} · ${esc(l.purpose || 'cmd')}</span></span>
             <span class="${l.exit_code === 0 ? 'exit-ok' : 'exit-err'}">exit ${l.exit_code}</span>
           </div>
-          <div style="color:#fde68a">$ ${esc(l.command)}</div>
-          ${l.stdout_snippet ? `<pre style="color:#d4d4d8;margin-top:5px;white-space:pre-wrap">${esc(l.stdout_snippet)}</pre>` : ''}
-          ${l.stderr_snippet ? `<pre style="color:#fda4af;margin-top:5px;white-space:pre-wrap">${esc(l.stderr_snippet)}</pre>` : ''}
+          <div style="color:var(--code-cmd)">$ ${esc(l.command)}</div>
+          ${l.stdout_snippet ? `<pre style="color:var(--code-out);margin-top:5px;white-space:pre-wrap">${esc(l.stdout_snippet)}</pre>` : ''}
+          ${l.stderr_snippet ? `<pre style="color:var(--code-err);margin-top:5px;white-space:pre-wrap">${esc(l.stderr_snippet)}</pre>` : ''}
         </div>`).join('')
     : `<div class="empty-state">No terminal commands executed yet.</div>`;
 }
@@ -604,8 +666,8 @@ function renderLifeEvents() {
         <span class="event-type">${esc(ev.event_type)}</span>
         <span class="ch-time">${fmtTime(ev.created_at)}</span>
       </div>
-      <div style="font-weight:600;color:#f4f4f5">${esc(ev.title)}</div>
-      ${ev.description ? `<div style="color:#a1a1aa;font-size:11.5px;margin-top:3px">${esc(ev.description)}</div>` : ''}
+      <div style="font-weight:600;color:var(--text)">${esc(ev.title)}</div>
+      ${ev.description ? `<div style="color:var(--text-2);font-size:11.5px;margin-top:3px">${esc(ev.description)}</div>` : ''}
     </div>`).join('');
 }
 
@@ -622,8 +684,8 @@ function renderSharedEvents() {
         <span class="shared-action action-${esc(ev.action)}">${esc(ev.action)}</span>
         <span class="ch-time">${fmtTime(ev.created_at)}</span>
       </div>
-      <div style="font-family:'JetBrains Mono',monospace;font-size:11.5px;color:#f4f4f5">/shared/${esc(ev.file_path)}</div>
-      <div style="color:#71717a;font-size:11px;margin-top:3px">${esc(ev.author_name || 'Colony')} · ${ev.size_bytes} B</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--text)">/shared/${esc(ev.file_path)}</div>
+      <div style="color:var(--text-3);font-size:11px;margin-top:3px">${esc(ev.author_name || 'Colony')} · ${ev.size_bytes} B</div>
     </div>`).join('');
 }
 
@@ -664,6 +726,9 @@ function getCommandActions() {
     { label: 'Open All chats', hint: 'Chat', run: () => selectChannel('__all__') },
     { label: state.engine.running ? 'Pause Simulation' : 'Resume Simulation', hint: 'Engine', run: () => toggleEngine() },
     { label: 'Advance One Turn (Step)', hint: 'Engine', run: () => stepEngine() },
+    { label: 'Switch Theme (Dark Sci-Fi / Light)', hint: 'UI', run: () => toggleTheme() },
+    { label: 'Toggle Left Sidebar (Ctrl+B)', hint: 'UI', run: () => toggleLeftSidebar() },
+    { label: 'Toggle Right Sidebar (Ctrl+J)', hint: 'UI', run: () => toggleRightSidebar() },
     { label: 'Generate Hamza Briefing', hint: 'Observer', run: () => document.getElementById('forceSweepBtn').click() },
     { label: 'Run Fixed-Layout Backup', hint: 'Backup', run: () => runManualBackup() },
     ...state.channels.filter((c) => c.type === 'dm').map((c) => ({
@@ -796,6 +861,13 @@ document.getElementById('hamzaClose').addEventListener('click', () => {
   document.querySelector('.app').classList.remove('show-hamza');
 });
 
+document.getElementById('themeToggleBtn').addEventListener('click', toggleTheme);
+document.querySelectorAll('#toggleLeftSidebarBtn, .js-toggle-left').forEach((b) => {
+  b.addEventListener('click', toggleLeftSidebar);
+});
+document.querySelectorAll('#toggleRightSidebarBtn, .js-toggle-right').forEach((b) => {
+  b.addEventListener('click', toggleRightSidebar);
+});
 document.getElementById('cmdTriggerBtn').addEventListener('click', openCmdPalette);
 document.getElementById('cmdInlineBtn').addEventListener('click', openCmdPalette);
 document.getElementById('cmdInput').addEventListener('input', (e) => renderCmdList(e.target.value));
@@ -808,6 +880,12 @@ document.addEventListener('keydown', (e) => {
     const modal = document.getElementById('cmdModal');
     if (modal.classList.contains('hidden')) openCmdPalette();
     else closeCmdPalette();
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+    e.preventDefault();
+    toggleLeftSidebar();
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+    e.preventDefault();
+    toggleRightSidebar();
   } else if (e.key === 'Escape') {
     closeCmdPalette();
   }
@@ -820,4 +898,6 @@ document.getElementById('tokenSubmitBtn').addEventListener('click', () => {
   initApp();
 });
 
+applyTheme(localStorage.getItem('nogoros_theme') || 'dark');
+applySidebarStates();
 initApp();

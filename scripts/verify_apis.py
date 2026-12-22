@@ -12,7 +12,7 @@ from babel.llm.router import extract_json_object
 
 
 async def main() -> None:
-    print("=== PROJECT BABEL (PYTHON) — LIVE 6-PROVIDER API CHECK ===")
+    print("=== NogorOS (নগর) — LIVE 7-PROVIDER API CHECK ===")
     for name, adapter in PROVIDER_ADAPTERS.items():
         cfg = settings.providers[name]
         if not cfg.is_configured:
@@ -30,7 +30,7 @@ async def main() -> None:
         except Exception as exc:
             print(f"[{name.upper():10s}] FAIL ({model}) -> {exc}")
 
-    vec = await embed_text_768("Project Babel vector check")
+    vec = await embed_text_768("NogorOS vector check")
     print(f"[EMBED 768 ] {'PASS' if vec and len(vec) == 768 else 'FAIL'} (len={len(vec) if vec else 0})")
     await close_http_client()
 

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="g_jannat" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#065f46"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="24" fill="url(#g_jannat)"/>
+  <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.5"/>
+  <path d="M20 100 C22 78 34 70 50 70 C66 70 78 78 80 100 Z" fill="#111827"/>
+  <rect x="43" y="60" width="14" height="14" rx="6" fill="#d0966c"/>
+  <ellipse cx="50" cy="46" rx="21" ry="23" fill="#d0966c"/>
+  <circle cx="41" cy="46" r="2.4" fill="#18181b"/>
+  <circle cx="59" cy="46" r="2.4" fill="#18181b"/>
+  <path d="M44 55 Q50 59 56 55" fill="none" stroke="#7c2d12" stroke-width="2" stroke-linecap="round"/>
+  <path d="M24 44 C23 22 36 15 50 15 C65 15 77 23 76 45 L78 72 L67 72 L67 41 C63 32 54 28 43 30 C35 32 32 37 30 46 L29 70 L22 70 Z" fill="#0f172a"/>
+  <path d="M28 84 L38 72 L50 78 L62 72 L72 84" fill="none" stroke="#10b981" stroke-width="2.2" opacity="0.85"/><rect x="34" y="43" width="32" height="6" rx="3" fill="#10b981" opacity="0.28"/>
+</svg>

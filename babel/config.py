@@ -163,7 +163,7 @@ def load_config() -> AppConfig:
                 os.getenv("CEREBRAS_MODELS"),
                 ["gpt-oss-120b", "qwen-3.8-27b"],
             ),
-            daily_budget=500,
+            daily_budget=100,
         ),
     }
     return cfg
