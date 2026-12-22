@@ -30,11 +30,17 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         self.assertEqual(len(windows_users), 7)
         self.assertTrue(all(a.storage_quota_gb == 30 for a in AGENTS))
 
-        # Verify Shuvo & Jannat couple link
+        # Verify Shuvo & Jannat couple link & Kali Linux Rolling assignment
         shuvo = get_agent("shuvo")
         jannat = get_agent("jannat")
+        diya = get_agent("diya")
+        prodipti = get_agent("prodipti")
         self.assertIsNotNone(shuvo)
         self.assertIsNotNone(jannat)
+        self.assertIn("Kali Linux", shuvo.os_label)
+        self.assertIn("Kali Linux", jannat.os_label)
+        self.assertIn("Ubuntu 24.04", diya.os_label)
+        self.assertIn("Windows 11 LTSC", prodipti.os_label)
         self.assertEqual(shuvo.partner_id, "jannat")
         self.assertEqual(jannat.partner_id, "shuvo")
         self.assertEqual(make_dm_channel_id("shuvo", "jannat"), "dm:jannat_shuvo")
@@ -132,17 +138,85 @@ class TestProjectBabelArchitecture(unittest.TestCase):
                     self.assertEqual(h.status_code, 200)
                     self.assertEqual(h.json()["status"], "ok")
 
-                    b = await client.get("/api/bootstrap")
+                    auth_headers = (
+                        {"Authorization": f"Bearer {settings.admin_token}"}
+                        if settings.admin_token
+                        else {}
+                    )
+                    b = await client.get("/api/bootstrap", headers=auth_headers)
                     self.assertEqual(b.status_code, 200)
                     payload = b.json()
                     self.assertEqual(len(payload["agents"]), 12)
                     self.assertEqual(payload["hamza"]["full_name"], "Hamza Ali Mazari")
+                    self.assertIn("backup", payload)
 
                     ui = await client.get("/")
                     self.assertEqual(ui.status_code, 200)
                     self.assertIn("Hamza Ali Mazari", ui.text)
 
         asyncio.run(_probe())
+
+    def test_full_and_differential_backup_restore_roundtrip(self) -> None:
+        from babel.backup.manager import backup_manager
+        from babel.backup.r2_client import r2_client
+        from babel.db.repository import (
+            get_channel_messages,
+            initialize_repository,
+            insert_message,
+        )
+        from babel.habitat.os_gateway import get_shared_drive_path
+
+        # Temporarily disable live R2 network upload inside offline unit test
+        orig_bucket = r2_client.bucket
+        r2_client.bucket = ""
+
+        async def _roundtrip() -> None:
+            try:
+                await initialize_repository()
+                await insert_message(
+                    channel_id="commons",
+                    sender_id="diya",
+                    sender_name="Diya",
+                    content="base full msg :: 0x01",
+                    bangla_gloss="প্রথম মেসেজ",
+                )
+                full_res = await backup_manager.run_backup(mode="full")
+                self.assertEqual(full_res["mode"], "full")
+
+                # Add differential DB message + /shared file AFTER full backup
+                await insert_message(
+                    channel_id="commons",
+                    sender_id="shuvo",
+                    sender_name="Shuvo",
+                    content="diff cipher msg :: 010110",
+                    bangla_gloss="ডিফারেনশিয়াল কোড মেসেজ",
+                )
+                secret_file = get_shared_drive_path() / "cipher_key_test.txt"
+                secret_file.write_text("0x9F_SHUVO_JANNAT", encoding="utf-8")
+
+                diff_res = await backup_manager.run_backup(mode="diff")
+                self.assertEqual(diff_res["mode"], "diff")
+                self.assertGreaterEqual(diff_res["row_counts"]["messages"], 1)
+
+                # Simulate disaster: delete the shared file and restore from Full + Diff chain
+                secret_file.unlink()
+                self.assertFalse(secret_file.exists())
+
+                restored = await backup_manager.restore_latest(source="local")
+                self.assertIsNotNone(restored["full_restored"])
+                self.assertIsNotNone(restored["diff_overlaid"])
+                self.assertTrue(secret_file.exists())
+                self.assertEqual(secret_file.read_text(encoding="utf-8"), "0x9F_SHUVO_JANNAT")
+
+                msgs = await get_channel_messages("commons", limit=50)
+                texts = [m["content"] for m in msgs]
+                self.assertIn("base full msg :: 0x01", texts)
+                self.assertIn("diff cipher msg :: 010110", texts)
+                secret_file.unlink(missing_ok=True)
+            finally:
+                r2_client.bucket = orig_bucket
+
+        asyncio.run(_roundtrip())
 
 
 if __name__ == "__main__":

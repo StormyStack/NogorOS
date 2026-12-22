@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from babel.api.sse import sse_hub
+from babel.backup.manager import backup_manager
 from babel.config import settings
 from babel.db.pool import close_db, get_db_backend
 from babel.db.repository import (
@@ -57,9 +58,12 @@ async def lifespan(app: FastAPI):
     await initialize_repository()
     sse_hub.set_count_listener(scene_director.set_ui_client_count)
     scene_director.bind_broadcaster(sse_hub.broadcast)
+    backup_manager.bind_broadcaster(sse_hub.broadcast)
     if settings.auto_start_loop:
         scene_director.start()
+    backup_manager.start_scheduler()
     yield
+    backup_manager.stop_scheduler()
     scene_director.pause()
     await close_http_client()
     await close_db()
@@ -88,6 +92,14 @@ class HamzaAskReq(BaseModel):
 class OpenDmReq(BaseModel):
     agent_a: str
     agent_b: str
+
+
+class BackupRunReq(BaseModel):
+    mode: str = "auto"
+
+
+class BackupRestoreReq(BaseModel):
+    source: str = "r2"
 
 
 @app.get("/api/health")
@@ -138,6 +150,7 @@ async def bootstrap() -> dict:
         "drives": drives,
         "hamza_reports": reports,
         "hamza_chats": chats,
+        "backup": await backup_manager.get_status(),
     }
 
 
@@ -216,6 +229,33 @@ async def ask_hamza(req: HamzaAskReq) -> dict:
         raise HTTPException(status_code=400, detail="Question required")
     reply = await hamza_spy.interrogate(req.question)
     return {"reply": reply}
+
+
+@app.get("/api/backup/status", dependencies=[Depends(verify_admin_auth)])
+async def get_backup_status() -> dict:
+    return await backup_manager.get_status()
+
+
+@app.post("/api/backup/run", dependencies=[Depends(verify_admin_auth)])
+async def trigger_backup(req: BackupRunReq) -> dict:
+    if req.mode not in ("auto", "full", "diff"):
+        raise HTTPException(status_code=400, detail="mode must be auto, full, or diff")
+    res = await backup_manager.run_backup(mode=req.mode)
+    return {"result": res, "status": await backup_manager.get_status()}
+
+
+@app.post("/api/backup/restore", dependencies=[Depends(verify_admin_auth)])
+async def trigger_restore(req: BackupRestoreReq) -> dict:
+    if req.source not in ("r2", "local"):
+        raise HTTPException(status_code=400, detail="source must be r2 or local")
+    was_running = scene_director.running
+    scene_director.pause()
+    try:
+        res = await backup_manager.restore_latest(source=req.source)
+        return {"restored": res}
+    finally:
+        if was_running:
+            scene_director.start()
 
 
 @app.get("/api/events", dependencies=[Depends(verify_admin_auth)])

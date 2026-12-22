@@ -74,6 +74,25 @@ class AppConfig:
     windows_worker_token: str = os.getenv("WINDOWS_WORKER_TOKEN", "babel_internal_win_worker")
     linux_gateway_mode: str = os.getenv("LINUX_GATEWAY_MODE", "docker_exec")
 
+    # 6-Hour Differential Backup & Cloudflare R2 Settings
+    backup_enabled: bool = os.getenv("BACKUP_ENABLED", "true").lower() != "false"
+    backup_local_dir: Path = (
+        ROOT_DIR / os.getenv("BACKUP_LOCAL_DIR", "./storage/backups")
+    ).resolve()
+    backup_diff_interval_hours: int = max(1, int(os.getenv("BACKUP_DIFF_INTERVAL_HOURS", "6")))
+    backup_full_day_of_week: str = os.getenv("BACKUP_FULL_DAY_OF_WEEK", "sun").strip().lower()
+    backup_retention_full_cycles: int = max(1, int(os.getenv("BACKUP_RETENTION_FULL_CYCLES", "2")))
+    r2_bucket_name: str = os.getenv("R2_BUCKET_NAME", "").strip()
+    r2_access_key_id: str = os.getenv("R2_ACCESS_KEY_ID", "").strip()
+    r2_secret_access_key: str = os.getenv("R2_SECRET_ACCESS_KEY", "").strip()
+    r2_endpoint_url: str = os.getenv(
+        "R2_ENDPOINT_URL",
+        f"https://{os.getenv('CF_ACCOUNT_ID', '').strip()}.r2.cloudflarestorage.com"
+        if os.getenv("CF_ACCOUNT_ID", "").strip()
+        else "",
+    ).rstrip("/")
+    r2_max_total_size_gb: float = float(os.getenv("R2_MAX_TOTAL_SIZE_GB", "8"))
+
     providers: Dict[str, ProviderSetting] = field(default_factory=dict)
 
 

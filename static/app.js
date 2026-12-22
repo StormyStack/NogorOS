@@ -12,6 +12,7 @@ const state = {
   relationships: [],
   hamzaReports: [],
   hamzaChats: [],
+  backup: null,
   engine: { running: true },
   counts: { messages: 0, lexicon: 0, os_actions: 0 },
   showGloss: true,
@@ -71,6 +72,7 @@ async function loadBootstrap() {
   state.relationships = data.relationships || [];
   state.hamzaReports = data.hamza_reports || [];
   state.hamzaChats = data.hamza_chats || [];
+  state.backup = data.backup || null;
   state.engine = data.engine || { running: true };
   state.counts = data.counts || { messages: 0, lexicon: 0, os_actions: 0 };
 
@@ -182,6 +184,11 @@ function connectSse() {
   es.addEventListener('engine_status', (e) => {
     state.engine = JSON.parse(e.data);
     renderEngineControls();
+  });
+
+  es.addEventListener('backup_completed', async () => {
+    state.backup = await apiFetch('/api/backup/status');
+    renderPoolAndBonds();
   });
 }
 
@@ -340,6 +347,29 @@ function renderDrivesAndOs() {
 }
 
 function renderPoolAndBonds() {
+  const bCard = document.getElementById('backupStatusCard');
+  if (bCard && state.backup) {
+    const b = state.backup;
+    const fullTxt = b.active_full ? `${b.active_full.archive_name} (${Math.round(b.active_full.size_bytes/1024)} KB)` : 'None yet';
+    const diffTxt = b.latest_diff ? `${b.latest_diff.archive_name} (${Math.round(b.latest_diff.size_bytes/1024)} KB)` : 'None yet';
+    bCard.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <div>
+          <strong>☁️ 6-Hour Differential Backup & Cloudflare R2 (${esc(b.r2_bucket || 'local')})</strong>
+          <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px">
+            R2 Storage: <b>${b.r2_used_mb} MB</b> / ${b.r2_cap_gb} GB Free Cap (${b.r2_object_count} archives) • Every ${b.diff_interval_hours}h Diff + Weekly Full
+          </div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px">
+            Active Full: <code>${esc(fullTxt)}</code> • Latest Diff: <code>${esc(diffTxt)}</code>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm btn-primary" onclick="runManualBackup('diff')">💾 Run Diff Now</button>
+          <button class="btn btn-sm btn-ghost" onclick="runManualBackup('full')">📦 New Full Base</button>
+        </div>
+      </div>`;
+  }
+
   const poolEl = document.getElementById('llmPoolGrid');
   poolEl.innerHTML = Object.entries(state.llmPool)
     .map(
@@ -458,10 +488,14 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
     const target = btn.dataset.centerTab;
     document.getElementById(`centerTab-${target}`).classList.add('active');
     if (target === 'os' || target === 'pool') {
-      const fresh = await apiFetch('/api/habitat/drives');
+      const [fresh, bStatus] = await Promise.all([
+        apiFetch('/api/habitat/drives'),
+        apiFetch('/api/backup/status')
+      ]);
       state.drives = fresh.drives;
       state.osLogs = fresh.os_logs;
       state.llmPool = fresh.llm_pool;
+      state.backup = bStatus;
       renderDrivesAndOs();
       renderPoolAndBonds();
     }
@@ -551,7 +585,25 @@ document.getElementById('tokenSubmitBtn').addEventListener('click', () => {
   const val = document.getElementById('tokenInput').value.trim();
   state.token = val;
   localStorage.setItem('babel_admin_token', val);
-  initApp();
+  async function runManualBackup(mode) {
+  const res = await apiFetch('/api/backup/run', {
+    method: 'POST',
+    body: JSON.stringify({ mode })
+  });
+  state.backup = res.status;
+  renderPoolAndBonds();
+}
+
+initApp();
 });
+
+async function runManualBackup(mode) {
+  const res = await apiFetch('/api/backup/run', {
+    method: 'POST',
+    body: JSON.stringify({ mode })
+  });
+  state.backup = res.status;
+  renderPoolAndBonds();
+}
 
 initApp();
