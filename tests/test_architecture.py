@@ -76,6 +76,34 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         self.assertNotIn("mazari", combined)
         self.assertNotIn("lapdog", combined)
 
+        # Invariant 3: 60% English / 20% Banglish / 20% Bengali Stage 1 mix
+        self.assertIn("60% natural english", combined)
+        self.assertIn("20% banglish", combined)
+        self.assertIn("20% bengali", combined)
+
+        # Invariant 4: Strangers don't know each other's hidden backgrounds at start
+        self.assertIn("stranger", combined)
+        self.assertNotIn("encyclopedic polymath", combined)
+
+        # Couple exception: Shuvo KNOWS Jannat as his partner from day one
+        shuvo = get_agent("shuvo")
+        assert shuvo is not None
+        shuvo_prompts = build_resident_prompts(
+            speaker=shuvo,
+            channel={"id": "dm:jannat_shuvo", "type": "dm", "participants": ["jannat", "shuvo"]},
+            stage_info=stage,
+            scene_spark="Couple check-in",
+            recent_messages=[],
+            commons_digest=[],
+            known_lexicon=[],
+            grammar_rules=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[],
+        )
+        self.assertIn("romantic partner", shuvo_prompts["system_prompt"].lower())
+        self.assertIn("stranger", shuvo_prompts["system_prompt"].lower())
+
     def test_airgap_and_azure_imds_command_blocker(self) -> None:
         shuvo = get_agent("shuvo")
         rafi = get_agent("rafi")

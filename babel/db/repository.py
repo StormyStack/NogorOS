@@ -56,14 +56,8 @@ def _cosine_sim(a: Optional[List[float]], b: Optional[List[float]]) -> float:
 def _initial_relationship_seed(a: AgentPersona, b: AgentPersona) -> Tuple[int, str]:
     pair = {a.id, b.id}
     if pair == {"shuvo", "jannat"}:
-        return 95, "Cyber Hacker Couple (Bonded via Hacking)"
-    if pair.issubset({"prodipti", "prity", "sourav"}):
-        return 66, "Crypto & Market Sparring Buddies"
-    if a.is_teen and b.is_teen:
-        return 72, "Bangladeshi Gen-Z Teen Duo"
-    if a.os == "linux" and b.os == "linux":
-        return 64, "Linux Root Terminal Crew"
-    return 52, "Bangladeshi AI Housemates"
+        return 95, "Pre-existing Hacker Couple (Bonded via Hacking)"
+    return 25, "Stranger (Never Met)"
 
 
 class _MemoryMirror:

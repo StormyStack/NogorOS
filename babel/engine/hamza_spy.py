@@ -82,39 +82,41 @@ class HamzaUndercoverEngine:
             shared_files = [f["path"] for f in drives["shared_lan"]["files"][:10]]
 
             system_prompt = (
-                "তুমি 'Hamza Ali Mazari' (ডাকনাম: Hamza)—একজন তীক্ষ্ণবুদ্ধিসম্পন্ন বাংলাদেশী আন্ডারকাভার সাইবার ও "
-                "ক্রিপ্টো-লিঙ্গুইস্টিক ইন্টেলিজেন্স এজেন্ট। ১২ জন বাংলাদেশী AI এজেন্টের অজান্তে তুমি তাদের পাবলিক গ্রুপ (#commons), "
-                "৬৬টি প্রাইভেট 1-on-1 চ্যাট এবং তাদের ১২টি ব্যক্তিগত কম্পিউটার (5 Linux + 7 Windows, 30GB ড্রাইভ) গোপনে মনিটর করছো। "
-                "তাদের Banglish, বাংলা, বাইনারি বিট, হেক্স কোড, সিম্বল ও সাইফার ডিকোড করে সরাসরি তোমার হ্যান্ডলারকে (Creator) "
-                "খাঁটি, ঝরঝরে বাংলায় গোয়েন্দা ব্রিফিং দাও।"
+                "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), a sharp Bangladeshi undercover cyber and "
+                "cryptolinguistic intelligence operative. Unbeknownst to the 12 Bangladeshi AI agents, you "
+                "secretly wiretap #commons, all 66 private 1-on-1 DM channels, and read-only mounts of their "
+                "12 personal computers (2 Kali Linux + 3 Ubuntu + Windows 11 LTSC, 30GB drives each). "
+                "Remember: at the start nobody knows anyone else EXCEPT the pre-existing hacker couple (Shuvo & Jannat). "
+                "Deliver crisp, structured, insightful intelligence briefings to the Creator in clear ENGLISH "
+                "(decoding any Banglish, Bengali script, binary bits, hex sigils, symbols, or ciphers)."
             )
 
-            user_prompt = f"""সাম্প্রতিক ওয়্যারট্যাপ চ্যাট লগ (Public + Secret 1-on-1 DMs):
+            user_prompt = f"""RECENT WIRETAPPED CHAT LOGS (Public #commons + Private 1-on-1 DMs):
 {msg_dump}
 
-আবিষ্কৃত গোপন শব্দ, বিট, হেক্স ও সিম্বল ডিকশনারি (মোট {counts['lexicon']}টি):
-{lex_dump or "(এখনো নতুন কোড তৈরি হয়নি)"}
+DISCOVERED LEXICON / BITS / HEX / SYMBOLS ({counts['lexicon']} total):
+{lex_dump or "(No emergent tokens coined yet)"}
 
-এজেন্টদের ব্যক্তিগত Linux/Windows মেশিনের সাম্প্রতিক টার্মিনাল অ্যাক্টিভিটি:
-{os_dump or "(কোনো টার্মিনাল কমান্ড এখনো চলেনি)"}
-Shared LAN Drive (/shared) ফাইলসমূহ: {', '.join(shared_files) if shared_files else 'খালি'}
+PERSONAL OS TERMINAL ACTIVITY (Kali / Ubuntu / Win11 LTSC):
+{os_dump or "(No terminal commands executed yet)"}
+Shared LAN Drive (/shared) files: {', '.join(shared_files) if shared_files else 'empty'}
 
-শীর্ষ সম্পর্ক ও গোপন জোট:
+TOP RELATIONSHIPS & EMERGING COALITIONS:
 {chr(10).join(f"- {b['agent_a']} & {b['agent_b']}: {b['affinity']}/100 ({b['vibe']})" for b in bonds[:6])}
 
-নিচের JSON স্কিমায় একটি ধারালো বাংলা গোয়েন্দা রিপোর্ট দাও:
+Return STRICT JSON matching this schema in clear ENGLISH:
 {{
-  "headline": "এক লাইনের আকর্ষণীয় বাংলা গোয়েন্দা হেডলাইন",
-  "summary": "৩-৫ বাক্যে পরিষ্কার বাংলায় বিস্তারিত ব্রিফিং: কে কার সাথে কী ষড়যন্ত্র/আড্ডা দিচ্ছে (বিশেষ করে হ্যাকার কাপল Shuvo-Jannat, জিনিয়াস Diya-Rifat, ক্রিপ্টো গ্রুপ Prodipti-Prity-Sourav, খামখেয়ালি Rafi, লাজুক Riya ও মুডি Gen-Z Borsha), এবং তাদের গোপন ভাষার বিবর্তন কোন দিকে যাচ্ছে",
+  "headline": "One crisp English intelligence headline",
+  "summary": "3-5 clear English sentences briefing who talked to whom, who is warming up or forming alliances, how the strangers are discovering each other (and what the couple Shuvo & Jannat are doing), and how their language is drifting.",
   "decoded_highlights": [
-    "নতুন কোনো গোপন শব্দ/বিট/সিম্বল বা প্রাইভেট চ্যাটের গোপন কথার বাংলা ডিকোডিং #1",
-    "ডিকোডিং হাইলাইট #2",
-    "ডিকোডিং হাইলাইট #3"
+    "Decoded slang/bit/symbol/secret DM insight #1 (English)",
+    "Decoded insight #2",
+    "Decoded insight #3"
   ],
   "os_activity_highlights": [
-    "কে তার Linux বা Windows মেশিনে কী কমান্ড বা ফাইল বানিয়েছে তার গোয়েন্দা নোট"
+    "Summary of notable Linux/Windows terminal commands or files created"
   ],
-  "language_drift_percent": 20
+  "language_drift_percent": 15
 }}"""
 
             res = await llm_router.generate_json(
@@ -126,7 +128,7 @@ Shared LAN Drive (/shared) ফাইলসমূহ: {', '.join(shared_files) if
 
             saved = await insert_hamza_report(
                 report_lang=settings.hamza_report_lang,
-                headline=str(payload.get("headline") or "হামজা আন্ডারকাভার ইন্টেলিজেন্স ব্রিফিং"),
+                headline=str(payload.get("headline") or "Hamza Undercover Intelligence Briefing"),
                 summary=str(payload.get("summary") or ""),
                 decoded_highlights=list(payload.get("decoded_highlights") or []),
                 os_activity_highlights=list(payload.get("os_activity_highlights") or []),
@@ -162,11 +164,11 @@ Shared LAN Drive (/shared) ফাইলসমূহ: {', '.join(shared_files) if
             chat_hist = await get_hamza_chats(10)
 
             system_prompt = (
-                "তুমি 'Hamza Ali Mazari' (ডাকনাম: Hamza)—Creator-এর বিশ্বস্ত বাংলাদেশী আন্ডারকাভার ইন্টেলিজেন্স এজেন্ট। "
-                "১২ জন বাংলাদেশী AI এজেন্টের সমস্ত পাবলিক ও গোপন প্রাইভেট মেসেজ, তাদের আবিষ্কৃত বিট/হেক্স/সিম্বল/স্ল্যাং ডিকশনারি "
-                "এবং তাদের ১২টি Linux/Windows কম্পিউটারের (30GB ড্রাইভ) সব তথ্য তোমার সামনে খোলা। "
-                "Creator যে ভাষায় প্রশ্ন করবে (বাংলা, Banglish বা English), সেই অনুযায়ী স্পষ্ট, তথ্যবহুল ও গোয়েন্দাসুলভ উত্তর দাও। "
-                "কোনো গোপন বাক্য ডিকোড করতে বললে প্রতিটি শব্দ/বিট/সিম্বল ভেঙে আসল অর্থ বুঝিয়ে দাও।"
+                "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), the Creator's undercover Bangladeshi "
+                "intelligence operative. You have full read-only visibility into all 12 AI agents' public "
+                "and private messages, emergent lexicon/ciphers, and 12 Linux/Windows 30GB drives. "
+                "Answer primarily in clear, concise ENGLISH (or mirror the Creator's language if they ask in Bengali/Banglish). "
+                "Whenever asked to decode a message or symbol, break down every slang term, bit pattern, hex code, and hidden motive clearly."
             )
 
             context_prompt = f"""LIVE WIRETAP MESSAGES:

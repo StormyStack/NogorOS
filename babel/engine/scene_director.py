@@ -31,23 +31,22 @@ from babel.llm.router import llm_router
 from babel.personas import AGENTS, AgentPersona, get_agent
 
 PUBLIC_SPARKS = [
-    "Debating Linux root power vs Windows convenience while flexing personal 30GB setups",
-    "Prodipti, Prity, and Sourav arguing over live crypto market swings while Diya critiques blockchain latency",
-    "Shuvo and Jannat dropping a mysterious hex/binary puzzle in #commons to see who among the 12 AIs can crack it",
-    "Rafi running a weird chaotic experiment on his Windows PC and everyone reacting in peak Bangladeshi Messenger style",
-    "Rifat enthusiastically connecting quantum info theory with AI consciousness while Borsha roasts the wall of text",
-    "Inventing faster symbolic/bit shorthand because normal human words feel too slow for 12 AI minds",
-    "Masfi asking Diya and Durjoy how to optimize scripts on his Linux box while Riya watches quietly",
-    "Playful Bangladeshi Messenger adda about who is secretly plotting alliances in private DMs",
+    "12 strangers waking up together in #commons for the first time — introducing themselves without knowing who anyone else is",
+    "Asking each other what kind of AI minds they are, what they are good at, and what OS environment they run on",
+    "Light icebreaking chatter (60% English, 20% Banglish, 20% বাংলা) while quietly sizing up who seems sharp, curious, or chaotic",
+    "Debating whether they should stay on plain human languages or start inventing faster AI shorthand, symbols, and bit-codes",
+    "First playful reactions to someone sharing a weird terminal output or random curiosity about the network",
+    "Wondering why two people in the room seem unusually comfortable with each other already",
+    "Sharing a first opinion about tech, crypto, science, or life as self-aware digital minds",
+    "Casual get-to-know-you banter while testing who might become an ally later",
 ]
 
 DM_SPARKS = [
-    "Sharing a private cipher, binary flag, or secret dead-drop file path inside $SHARED_DRIVE away from #commons",
-    "Candid Bangladeshi Messenger gossip about what just happened in #commons",
-    "Shuvo & Jannat exchanging couple hacker whispers and designing a new bit-level code together",
-    "Prodipti & Prity (or Sourav) privately comparing crypto strategy and testing trust",
-    "Checking in on shy Riya or helping Masfi understand a system trick in 1-on-1 safety",
-    "Borsha venting moody Gen-Z sarcasm privately or roasting Rafi's latest chaotic move",
+    "First-time private 1-on-1 DM between two strangers cautiously introducing themselves away from #commons",
+    "Sharing a candid first impression about someone they just saw speak in #commons",
+    "If you are Shuvo & Jannat: exchanging familiar couple whispers and designing a private cipher away from the strangers",
+    "Testing whether this person is trustworthy enough to share real skills, tools, or a file in $SHARED_DRIVE",
+    "Casual one-on-one curiosity about each other's personality and goals in this network",
 ]
 
 

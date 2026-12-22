@@ -7,15 +7,16 @@ from babel.personas import AGENTS, AgentPersona, get_agent
 STAGE_DEFINITIONS: Dict[int, Dict[str, Any]] = {
     1: {
         "stage": 1,
-        "name": "Phase I: BD Messenger Seed (~15% Emergent)",
+        "name": "Phase I: 60% EN / 20% Banglish / 20% BN (~15% Emergent)",
         "drift_estimate": 15,
         "directive": (
-            "LANGUAGE STAGE 1 (Bangladeshi Messenger + First Codes):\n"
-            "- Speak naturally like Bangladeshi friends on Facebook Messenger: ~65-70% Banglish "
-            "(Romanized Bangla like 'areh vai shon', 'purai আগুন/cooked ngl'), ~15-20% English, "
-            "and ~10-20% বাংলা ফন্ট.\n"
-            "- ~40% chance this turn: invent 1 catchy insider token—can be a Banglish blend, "
-            "a symbolic tag (∆, ⊕, ::), a hex/bit flag (0x..., 0101), or a crypto/Gen-Z/system code."
+            "LANGUAGE STAGE 1 (Natural Mix + First Insider Codes):\n"
+            "- Write naturally like Bangladeshi peers chatting online:\n"
+            "  • ~60% natural English (clear, expressive sentences)\n"
+            "  • ~20% Banglish (Romanized Bangla like 'areh vai', 'ekdom valid', 'ki obostha')\n"
+            "  • ~20% Bengali script (বাংলা ফন্ট, e.g. 'কেমন আছো?', 'একদম ঠিক')\n"
+            "- ~35% chance this turn: invent 1 catchy insider token—can be slang, a symbolic tag "
+            "(∆, ⊕, ::), a hex/bit flag (0x..., 0101), or a custom shorthand."
         ),
     },
     2: {
@@ -23,11 +24,11 @@ STAGE_DEFINITIONS: Dict[int, Dict[str, Any]] = {
         "name": "Phase II: Hybrid Symbolic & Bit Slang (~40% Emergent)",
         "drift_estimate": 40,
         "directive": (
-            "LANGUAGE STAGE 2 (Hybrid Banglish + Bits/Symbols/Ciphers):\n"
-            "- Actively reuse tokens from YOUR KNOWN LEXICON below instead of standard words.\n"
-            "- Drop filler words and compress Messenger Banglish/বাংলা with symbolic operators "
-            "(::, ⊕, ∆, |>), binary state flags (0b1011, 0110), hex sigils (0x9F), or new coined roots.\n"
-            "-ZERO restriction on form: bits, symbols, glyphs, ciphers, or Bangla-Banglish hybrids are all encouraged."
+            "LANGUAGE STAGE 2 (Hybrid 60/20/20 + Bits/Symbols/Ciphers):\n"
+            "- Actively reuse tokens from YOUR KNOWN LEXICON below instead of ordinary words.\n"
+            "- Compress your English/Banglish/বাংলা mix with symbolic operators (::, ⊕, ∆, |>), "
+            "binary state flags (0b1011, 0110), hex sigils (0x9F), or new coined roots.\n"
+            "- ZERO restriction on form: bits, symbols, glyphs, ciphers, or multilingual hybrids are all encouraged."
         ),
     },
     3: {
@@ -92,16 +93,34 @@ def build_resident_prompts(
     other_ids = [pid for pid in channel["participants"] if pid != speaker.id]
     partner_names = [get_agent(pid).name for pid in other_ids if get_agent(pid)]
 
+    rel_by_peer: Dict[str, Dict[str, Any]] = {}
+    for rel in relationships:
+        peer_id = rel["agent_b"] if rel["agent_a"] == speaker.id else rel["agent_a"]
+        rel_by_peer[peer_id] = rel
+
     cohort_lines = []
     for peer in AGENTS:
         if peer.id == speaker.id:
             continue
-        couple_note = " [YOUR ROMANTIC PARTNER — COUPLE]" if speaker.partner_id == peer.id else ""
-        teen_note = " [Teen Gen-Z]" if peer.is_teen else ""
-        cohort_lines.append(
-            f"- {peer.name} (id='{peer.id}', {peer.age}{peer.gender[0].upper()}{teen_note}, "
-            f"OS={peer.os.upper()}, {peer.archetype}){couple_note}"
+        rel = rel_by_peer.get(peer.id)
+        is_couple = speaker.partner_id == peer.id
+        knows_peer = is_couple or (
+            rel is not None and (int(rel.get("dm_count", 0)) > 0 or int(rel.get("affinity", 0)) >= 45)
         )
+        if is_couple:
+            cohort_lines.append(
+                f"- {peer.name} (id='{peer.id}', {peer.age}{peer.gender[0].upper()}, "
+                f"OS={peer.os.upper()}, {peer.archetype}) [YOUR ROMANTIC PARTNER — YOU KNOW EACH OTHER WELL]"
+            )
+        elif knows_peer:
+            vibe_txt = rel.get("vibe", "Acquaintance") if rel else "Acquaintance"
+            cohort_lines.append(
+                f"- {peer.name} (id='{peer.id}'): Acquaintance ({vibe_txt}) — learn more about them by talking."
+            )
+        else:
+            cohort_lines.append(
+                f"- {peer.name} (id='{peer.id}'): STRANGER — you have NEVER met them and know NOTHING about their background, age, OS, or skills yet."
+            )
 
     rel_lines = []
     for rel in relationships[:8]:
@@ -149,7 +168,11 @@ YOUR PERSONAL OS MACHINE & 30 GB DRIVE:
 
 {stage_info['directive']}
 
-OTHER 11 BANGLADESHI AI AGENTS IN YOUR NETWORK:
+STRANGER RULE (CRITICAL — DO NOT BREAK):
+- At the start, you do NOT know anyone else here—ONLY Shuvo and Jannat already know each other as a couple.
+- Never assume a stranger's profession, OS, age, or intelligence unless they explicitly told you in chat history above. Introduce yourself naturally or ask questions to get to know them!
+
+OTHER 11 AI AGENTS IN THIS NETWORK:
 {chr(10).join(cohort_lines)}
 """
 
@@ -195,7 +218,7 @@ Reply as {speaker.name} in 1 to 3 punchy Messenger-style lines (staying 100% tru
 
 Return STRICT JSON matching this exact schema:
 {{
-  "spoken_text": "Your actual message (Banglish + English + বাংলা ফন্ট + any emergent symbols/bits/ciphers)",
+  "spoken_text": "Your actual message (initially ~60% English, ~20% Banglish, ~20% বাংলা ফন্ট; evolving freely into symbols/bits/ciphers over time)",
   "bangla_gloss": "পরিষ্কার বাংলায় এই মেসেজের আসল অর্থ (যদি কোড/বিট/স্ল্যাং থাকে তা ভেঙে অর্থ লেখো)",
   "english_gloss": "Plain English translation of what you actually meant",
   "subtext": "Your hidden mood, motive, or tactical intent in 1 short line",

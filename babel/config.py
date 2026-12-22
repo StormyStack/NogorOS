@@ -62,7 +62,7 @@ class AppConfig:
     tick_idle_ms: int = int(os.getenv("TICK_INTERVAL_IDLE_MS", "40000"))
     sse_heartbeat_sec: int = max(5, int(os.getenv("SSE_HEARTBEAT_MS", "20000")) // 1000)
     hamza_sweep_every_ticks: int = int(os.getenv("HAMZA_SWEEP_EVERY_TICKS", "10"))
-    hamza_report_lang: str = os.getenv("HAMZA_REPORT_LANG", "bn")
+    hamza_report_lang: str = os.getenv("HAMZA_REPORT_LANG", "en")
 
     habitat_mode: str = os.getenv("HABITAT_EXECUTION_MODE", "local_sandbox")
     habitat_storage_root: Path = (

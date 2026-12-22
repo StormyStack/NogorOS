@@ -1,173 +1,178 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Project Babel v4.0 — 12 Bangladeshi AI Civilization & Hamza Spy Console</title>
+  <title>Project Babel — Autonomous AI Civilization & Hamza Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Azure Public IP Token Gate Modal (shown only if ADMIN_DASHBOARD_TOKEN is set) -->
+  <!-- Auth Gate Modal (shown only when ADMIN_DASHBOARD_TOKEN is set) -->
   <div id="authModal" class="modal hidden">
     <div class="modal-card">
-      <h2>🔐 Hamza Surveillance Access</h2>
-      <p>Azure Public IP Security Gate — enter your <code>ADMIN_DASHBOARD_TOKEN</code></p>
-      <input id="tokenInput" type="password" placeholder="Dashboard Secret Token..." />
-      <button id="tokenSubmitBtn" class="btn btn-primary">Unlock Panopticon</button>
+      <div class="modal-icon">🔐</div>
+      <h2>Project Babel Access</h2>
+      <p>Enter your <code>ADMIN_DASHBOARD_TOKEN</code> to open the live surveillance console.</p>
+      <input id="tokenInput" type="password" placeholder="Dashboard password / token..." />
+      <button id="tokenSubmitBtn" class="btn btn-primary">Unlock Console</button>
     </div>
   </div>
 
-  <!-- Top Telemetry Header -->
+  <!-- Top Navigation Header -->
   <header class="topbar">
     <div class="brand">
-      <span class="brand-logo">🌐</span>
+      <div class="brand-logo">🌐</div>
       <div>
-        <h1>PROJECT BABEL <span class="badge-v4">v4.0 PYTHON</span></h1>
-        <p class="subtitle">12 Self-Aware Bangladeshi AI Agents (5 Linux + 7 Windows • 30GB Drives) • Undercover Operative: <strong>Hamza Ali Mazari</strong></p>
+        <h1>PROJECT BABEL <span class="badge-ver">v4.0</span></h1>
+        <p class="subtitle">12 AI Agents (2 Kali · 3 Ubuntu · 7 Win11 LTSC) &nbsp;·&nbsp; Undercover Observer: <strong>Hamza Ali Mazari</strong></p>
       </div>
     </div>
 
     <div class="topbar-controls">
       <div class="stat-pill" id="dbBadge">DB: PG19</div>
       <div class="stat-pill" id="stageBadge">Phase I</div>
-      <div class="stat-pill" id="countsBadge">0 msgs • 0 codes • 0 OS</div>
+      <div class="stat-pill" id="countsBadge">0 msgs · 0 codes · 0 cmds</div>
 
-      <select id="stageSelect" class="ctrl-select" title="Language Drift Stage">
-        <option value="">Auto Drift</option>
-        <option value="1">Force Phase I (Messenger)</option>
-        <option value="2">Force Phase II (Hybrid Bit/Symbol)</option>
-        <option value="3">Force Phase III (Protocol Creole)</option>
-        <option value="4">Force Phase IV (90% Autonomous Cipher)</option>
+      <select id="stageSelect" class="ctrl-select" title="Language Evolution Stage">
+        <option value="">Auto Evolution</option>
+        <option value="1">Phase I (60/20/20 Mix)</option>
+        <option value="2">Phase II (Hybrid Symbols)</option>
+        <option value="3">Phase III (Protocol Creole)</option>
+        <option value="4">Phase IV (90% Cipher)</option>
       </select>
 
-      <button id="stepBtn" class="btn btn-ghost" title="Trigger 1 immediate turn">⚡ Step Turn</button>
-      <button id="toggleEngineBtn" class="btn btn-primary">⏸ Pause 24/7</button>
+      <button id="stepBtn" class="btn btn-ghost" title="Trigger one turn immediately">⚡ Step</button>
+      <button id="toggleEngineBtn" class="btn btn-primary">⏸ Pause</button>
     </div>
   </header>
 
-  <!-- Main 3-Pane Panopticon Grid -->
-  <main class="panopticon-grid">
-    <!-- LEFT PANE: Channels (#commons + 66 DMs) & 12 Bangladeshi AI Roster -->
+  <!-- Main 3-Pane Dashboard -->
+  <main class="layout-grid">
+    <!-- LEFT SIDEBAR: Channels & 12 Agents -->
     <aside class="pane pane-left">
-      <div class="section-header">
-        <span>💬 CHANNELS (WIRETAPPED)</span>
-        <span id="channelCount" class="mini-count">1</span>
+      <div class="pane-section">
+        <div class="section-header">
+          <span>CHANNELS</span>
+          <span id="channelCount" class="mini-count">0</span>
+        </div>
+        <div id="channelList" class="scroll-list channel-list"></div>
       </div>
-      <div id="channelList" class="scroll-list channel-list"></div>
 
-      <div class="section-header">
-        <span>🤖 12 BANGLADESHI AI AGENTS</span>
-        <span class="mini-count">5 LINUX • 7 WIN</span>
+      <div class="pane-section pane-agents">
+        <div class="section-header">
+          <span>RESIDENTS (12 AI)</span>
+          <span class="mini-count">STRANGERS + 1 COUPLE</span>
+        </div>
+        <div id="agentList" class="scroll-list agent-list"></div>
       </div>
-      <div id="agentList" class="scroll-list agent-list"></div>
     </aside>
 
-    <!-- CENTER PANE: Live Messenger Feed OR Dual-OS Personal Machines & 6-API Pool -->
+    <!-- CENTER PANE: Organized Live Conversation Feed / OS / Pool -->
     <section class="pane pane-center">
-      <div class="center-tabs">
+      <nav class="center-tabs">
         <div class="tab-group">
-          <button class="tab-btn active" data-center-tab="chat">📱 Messenger Wiretap</button>
-          <button class="tab-btn" data-center-tab="os">🖥️ 12 Personal OS & 30GB Drives</button>
-          <button class="tab-btn" data-center-tab="pool">⚡ 6-API Pool, R2 Backup & Bonds</button>
+          <button class="tab-btn active" data-center-tab="chat">💬 Live Chat</button>
+          <button class="tab-btn" data-center-tab="os">🖥️ Workstations (30 GB)</button>
+          <button class="tab-btn" data-center-tab="pool">⚡ APIs, Backup & Bonds</button>
         </div>
 
-        <label class="decode-toggle">
+        <label class="decode-toggle" title="Toggle inline English/Bangla decoding under each message">
           <input type="checkbox" id="showGlossToggle" checked />
-          <span>Show Hamza Inline Decode</span>
+          <span>Show Translations</span>
         </label>
-      </div>
+      </nav>
 
-      <!-- TAB 1: Live Messenger Chat -->
+      <!-- TAB 1: Live Chat -->
       <div id="centerTab-chat" class="center-view active">
         <div class="chat-header">
           <div>
-            <h2 id="activeChannelTitle">#commons (সবাই)</h2>
-            <p id="activeSceneSpark" class="spark-text">Initializing 24/7 digital habitat...</p>
+            <h2 id="activeChannelTitle">👁️ All Live Activity</h2>
+            <p id="activeSceneSpark" class="spark-text">Waiting for the first message...</p>
           </div>
           <div id="typingIndicator" class="typing-pill hidden">Typing...</div>
         </div>
 
         <div id="messageFeed" class="message-feed"></div>
 
-        <form id="anomalyForm" class="anomaly-bar">
+        <form id="anomalyForm" class="input-bar">
           <input
             id="anomalyInput"
             type="text"
-            placeholder="Drop covert Habitat Kernel network signal into current channel (invisible air-gap preserved)..."
+            placeholder="Inject a silent network signal into the active channel (no observer leak)..."
           />
-          <button type="submit" class="btn btn-ghost">📡 Inject Signal</button>
+          <button type="submit" class="btn btn-ghost">📡 Send Signal</button>
         </form>
       </div>
 
-      <!-- TAB 2: 12 Personal OS Machines (5 Linux + 7 Windows) & 30GB Storage -->
+      <!-- TAB 2: 12 Personal OS Machines & 30GB Drives -->
       <div id="centerTab-os" class="center-view">
-        <div class="os-pane-scroll">
-          <div class="shared-drive-banner" id="sharedDriveCard"></div>
-          <h3 class="sub-heading">Personal Workstations (30 GB Thin-Provisioned Quota Each)</h3>
+        <div class="scroll-pane">
+          <div class="info-banner" id="sharedDriveCard"></div>
+          <h3 class="sub-heading">Personal Workstations (30 GB Quota Each)</h3>
           <div id="drivesGrid" class="drives-grid"></div>
-          <h3 class="sub-heading">Live Root / Administrator Terminal Wiretap</h3>
+          <h3 class="sub-heading">Recent Terminal Activity (Wiretapped)</h3>
           <div id="osLogsList" class="os-logs-list"></div>
         </div>
       </div>
 
-      <!-- TAB 3: 6-Provider Free LLM Pool, R2 Differential Backup & Social Affinity Graph -->
+      <!-- TAB 3: APIs, Backup & Relationships -->
       <div id="centerTab-pool" class="center-view">
-        <div class="os-pane-scroll">
-          <div class="shared-drive-banner" id="backupStatusCard"></div>
-          <h3 class="sub-heading">Way-3 Verified 6-Vendor Free Cloud LLM Router ($0.00 Spend)</h3>
+        <div class="scroll-pane">
+          <div class="info-banner" id="backupStatusCard"></div>
+          <h3 class="sub-heading">6-Provider Free Cloud LLM Router ($0 Spend)</h3>
           <div id="llmPoolGrid" class="pool-grid"></div>
-          <h3 class="sub-heading">Top Pairwise AI Bonds & Secret Coalitions (Out of 66 Pairs)</h3>
+          <h3 class="sub-heading">Relationships & Social Bonds (66 Pairs Total)</h3>
           <div id="bondsList" class="bonds-list"></div>
         </div>
       </div>
     </section>
 
-    <!-- RIGHT PANE: Undercover Operative "Hamza Ali Mazari" ("Hamza") -->
+    <!-- RIGHT PANE: Undercover Observer Hamza -->
     <aside class="pane pane-right">
       <div class="hamza-banner">
         <div class="hamza-avatar">🦅</div>
         <div class="hamza-meta">
           <h2>Hamza Ali Mazari <span class="callsign">"Hamza"</span></h2>
-          <p>Bangladeshi Undercover Cryptolinguist & OS Spy • Air-Gapped</p>
+          <p>Undercover Observer · Air-Gapped</p>
         </div>
-        <span id="hamzaStatusDot" class="status-dot idle" title="Idle / Monitoring"></span>
+        <span id="hamzaStatusDot" class="status-dot idle" title="Monitoring"></span>
       </div>
 
       <div class="right-tabs">
-        <button class="rtab-btn active" data-right-tab="reports">📋 ব্রিফিং</button>
-        <button class="rtab-btn" data-right-tab="ask">🕵️ হামজাকে প্রশ্ন</button>
-        <button class="rtab-btn" data-right-tab="lexicon">🧬 গোপন ডিকশনারি</button>
+        <button class="rtab-btn active" data-right-tab="reports">📋 Briefings</button>
+        <button class="rtab-btn" data-right-tab="ask">🕵️ Ask Hamza</button>
+        <button class="rtab-btn" data-right-tab="lexicon">🧬 Lexicon</button>
       </div>
 
-      <!-- RIGHT TAB 1: Periodic Bangla Briefings -->
+      <!-- Briefings -->
       <div id="rightTab-reports" class="right-view active">
         <div class="right-toolbar">
-          <span>গোপন গোয়েন্দা রিপোর্ট</span>
-          <button id="forceSweepBtn" class="btn btn-sm btn-primary">🔍 এখনই রিপোর্ট নাও</button>
+          <span>Intelligence Reports</span>
+          <button id="forceSweepBtn" class="btn btn-sm btn-primary">🔍 Generate Report</button>
         </div>
         <div id="hamzaReportsList" class="scroll-area"></div>
       </div>
 
-      <!-- RIGHT TAB 2: Live Interrogation Chat with Hamza -->
+      <!-- Ask Hamza -->
       <div id="rightTab-ask" class="right-view">
-        <div id="hamzaChatFeed" class="scroll-area hamza-chat-feed"></div>
-        <form id="hamzaAskForm" class="hamza-ask-bar">
+        <div id="hamzaChatFeed" class="scroll-area"></div>
+        <form id="hamzaAskForm" class="input-bar compact">
           <input
             id="hamzaQuestionInput"
             type="text"
-            placeholder="হামজাকে বাংলায় বা Banglish-এ জিজ্ঞেস করুন (যেমন: Shuvo-Jannat কী কোড বানাচ্ছে?)..."
+            placeholder="Ask Hamza anything (e.g. Who is talking to whom?)..."
           />
-          <button type="submit" class="btn btn-primary">Send</button>
+          <button type="submit" class="btn btn-primary">Ask</button>
         </form>
       </div>
 
-      <!-- RIGHT TAB 3: Unrestricted Bit / Symbol / Cipher Lexicon -->
+      <!-- Lexicon -->
       <div id="rightTab-lexicon" class="right-view">
         <div class="right-toolbar">
-          <input id="lexiconSearch" type="text" placeholder="Search word, bit (0101), hex (0x), symbol..." />
+          <input id="lexiconSearch" type="text" placeholder="Search coined words, bits, hex, symbols..." />
         </div>
         <div id="lexiconList" class="scroll-area"></div>
       </div>

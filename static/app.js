@@ -3,8 +3,9 @@ const state = {
   agents: [],
   agentsById: {},
   channels: [],
-  selectedChannelId: 'commons',
+  selectedChannelId: '__all__',
   messagesByChannel: {},
+  allMessages: [],
   lexicon: [],
   osLogs: [],
   drives: null,
@@ -24,6 +25,28 @@ function esc(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function fmtTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function osBadgeHtml(agent) {
+  if (!agent) return '';
+  const lbl = (agent.os_label || '').toLowerCase();
+  if (lbl.includes('kali')) return `<span class="os-tag os-kali">KALI</span>`;
+  if (agent.os === 'linux') return `<span class="os-tag os-ubuntu">UBUNTU</span>`;
+  return `<span class="os-tag os-windows">WIN11</span>`;
+}
+
+function channelDisplayName(channelId) {
+  if (channelId === 'commons') return '#commons';
+  const ch = state.channels.find((c) => c.id === channelId);
+  if (ch) return ch.name.replace('(সবাই)', '(Public)').trim();
+  return channelId;
 }
 
 async function apiFetch(path, opts = {}) {
@@ -65,6 +88,7 @@ async function loadBootstrap() {
   state.agentsById = Object.fromEntries(state.agents.map((a) => [a.id, a]));
   state.channels = data.channels || [];
   state.messagesByChannel['commons'] = data.initial_messages || [];
+  state.allMessages = [...(data.initial_messages || [])];
   state.lexicon = data.lexicon || [];
   state.osLogs = data.os_logs || [];
   state.drives = data.drives || null;
@@ -77,7 +101,7 @@ async function loadBootstrap() {
   state.counts = data.counts || { messages: 0, lexicon: 0, os_actions: 0 };
 
   document.getElementById('dbBadge').textContent =
-    data.db_backend === 'postgresql_19' ? 'DB: PostgreSQL 19.0' : 'DB: Local Mirror';
+    data.db_backend === 'postgresql_19' ? 'DB: PostgreSQL 19' : 'DB: Local Mirror';
   document.getElementById('stageBadge').textContent = data.stage?.name || 'Phase I';
 
   renderHeaderCounts();
@@ -104,6 +128,8 @@ function connectSse() {
       state.messagesByChannel[msg.channel_id] = [];
     }
     state.messagesByChannel[msg.channel_id].push(msg);
+    state.allMessages.push(msg);
+    if (state.allMessages.length > 250) state.allMessages.shift();
     state.counts.messages += 1;
 
     const ch = state.channels.find((c) => c.id === msg.channel_id);
@@ -112,7 +138,7 @@ function connectSse() {
     document.getElementById('typingIndicator').classList.add('hidden');
     renderHeaderCounts();
     renderChannels();
-    if (state.selectedChannelId === msg.channel_id) {
+    if (state.selectedChannelId === '__all__' || state.selectedChannelId === msg.channel_id) {
       renderMessages();
     }
   });
@@ -128,7 +154,7 @@ function connectSse() {
   es.addEventListener('agent_typing', (e) => {
     const d = JSON.parse(e.data);
     const pill = document.getElementById('typingIndicator');
-    pill.textContent = `${d.agent_name} (${d.os.toUpperCase()}) typing in ${d.channel_id}...`;
+    pill.textContent = `${d.agent_name} is typing in ${channelDisplayName(d.channel_id)}...`;
     pill.classList.remove('hidden');
   });
 
@@ -163,8 +189,8 @@ function connectSse() {
 
   es.addEventListener('hamza_status', (e) => {
     const d = JSON.parse(e.data);
-    const dot = document.getElementById('hamzaStatusDot');
-    dot.className = `status-dot ${d.working ? 'working' : 'idle'}`;
+    document.getElementById('hamzaStatusDot').className =
+      `status-dot ${d.working ? 'working' : 'idle'}`;
   });
 
   es.addEventListener('hamza_report', (e) => {
@@ -194,12 +220,12 @@ function connectSse() {
 
 function renderHeaderCounts() {
   document.getElementById('countsBadge').textContent =
-    `${state.counts.messages} msgs • ${state.counts.lexicon} codes • ${state.counts.os_actions} OS cmds`;
+    `${state.counts.messages} msgs · ${state.counts.lexicon} codes · ${state.counts.os_actions} cmds`;
 }
 
 function renderEngineControls() {
   const btn = document.getElementById('toggleEngineBtn');
-  btn.textContent = state.engine.running ? '⏸ Pause 24/7' : '▶ Start 24/7';
+  btn.textContent = state.engine.running ? '⏸ Pause' : '▶ Resume';
   if (state.engine.current_spark) {
     document.getElementById('activeSceneSpark').textContent = state.engine.current_spark;
   }
@@ -208,16 +234,26 @@ function renderEngineControls() {
 function renderChannels() {
   document.getElementById('channelCount').textContent = state.channels.length;
   const el = document.getElementById('channelList');
-  el.innerHTML = state.channels
-    .map(
-      (ch) => `
-      <div class="channel-item ${ch.id === state.selectedChannelId ? 'active' : ''}" data-channel="${esc(ch.id)}">
-        <span>${ch.type === 'group' ? '🌐' : '🔒'} ${esc(ch.name)}</span>
-        <span class="ch-badge">${ch.message_count || 0}</span>
-      </div>`
-    )
+
+  const allItem = `
+    <div class="channel-item ${state.selectedChannelId === '__all__' ? 'active' : ''}" data-channel="__all__">
+      <span>👁️ All Live Activity</span>
+      <span class="ch-badge">${state.counts.messages}</span>
+    </div>`;
+
+  const chItems = state.channels
+    .map((ch) => {
+      const displayName = ch.name.replace('(সবাই)', '(Public)');
+      const icon = ch.type === 'group' ? '🌐' : '🔒';
+      return `
+        <div class="channel-item ${ch.id === state.selectedChannelId ? 'active' : ''}" data-channel="${esc(ch.id)}">
+          <span>${icon} ${esc(displayName)}</span>
+          <span class="ch-badge">${ch.message_count || 0}</span>
+        </div>`;
+    })
     .join('');
 
+  el.innerHTML = allItem + chItems;
   el.querySelectorAll('.channel-item').forEach((node) => {
     node.addEventListener('click', () => selectChannel(node.dataset.channel));
   });
@@ -225,11 +261,11 @@ function renderChannels() {
 
 async function selectChannel(channelId) {
   state.selectedChannelId = channelId;
-  const ch = state.channels.find((c) => c.id === channelId);
-  document.getElementById('activeChannelTitle').textContent = ch ? ch.name : channelId;
+  document.getElementById('activeChannelTitle').textContent =
+    channelId === '__all__' ? '👁️ All Live Activity' : channelDisplayName(channelId);
   renderChannels();
 
-  if (!state.messagesByChannel[channelId]) {
+  if (channelId !== '__all__' && !state.messagesByChannel[channelId]) {
     const res = await apiFetch(`/api/channels/${encodeURIComponent(channelId)}/messages`);
     state.messagesByChannel[channelId] = res.messages || [];
   }
@@ -239,62 +275,85 @@ async function selectChannel(channelId) {
 function renderAgents() {
   const el = document.getElementById('agentList');
   el.innerHTML = state.agents
-    .map(
-      (a) => `
-      <div class="agent-card" data-agent="${esc(a.id)}" title="Click to inspect or open DM">
-        <div class="agent-top">
-          <span class="agent-name" style="color:${esc(a.color)}">
-            ${esc(a.avatar)} ${esc(a.name)} <small style="color:#94a3b8">(${a.age}${a.gender[0].toUpperCase()})</small>
-          </span>
-          <span class="os-tag ${a.os === 'linux' ? 'os-linux' : 'os-windows'}">${esc(a.os)} • 30GB</span>
-        </div>
-        <div class="agent-sub">${esc(a.archetype)}</div>
-        <div class="agent-sub" style="color:#64748b">${esc(a.iq_tier)}</div>
-      </div>`
-    )
+    .map((a) => {
+      const coupleTag = a.partner_id ? ' ❤️' : '';
+      return `
+        <div class="agent-card" data-agent="${esc(a.id)}">
+          <div class="agent-row">
+            <div class="avatar-circle" style="border-color:${esc(a.color)}">${esc(a.avatar)}</div>
+            <div class="agent-info">
+              <div class="agent-top">
+                <span class="agent-name" style="color:${esc(a.color)}">${esc(a.name)}${coupleTag} <small style="color:#64748b">${a.age}${a.gender[0].toUpperCase()}</small></span>
+                ${osBadgeHtml(a)}
+              </div>
+              <div class="agent-sub">${esc(a.archetype)}</div>
+            </div>
+          </div>
+        </div>`;
+    })
     .join('');
 }
 
 function renderMessages() {
   const feed = document.getElementById('messageFeed');
-  const list = state.messagesByChannel[state.selectedChannelId] || [];
-  if (list.length === 0) {
-    feed.innerHTML = `<div style="color:#64748b;text-align:center;margin-top:40px">No messages in this channel yet — click <b>⚡ Step Turn</b> or wait for the 24/7 loop.</div>`;
+  const list =
+    state.selectedChannelId === '__all__'
+      ? state.allMessages
+      : state.messagesByChannel[state.selectedChannelId] || [];
+
+  if (!list.length) {
+    feed.innerHTML = `
+      <div class="empty-state">
+        No messages here yet.<br/>
+        Click <strong>⚡ Step</strong> at the top or wait for the 24/7 loop to generate the next turn.
+      </div>`;
     return;
   }
 
   feed.innerHTML = list
     .map((m) => {
       const ag = state.agentsById[m.sender_id];
-      const color = ag ? ag.color : '#38bdf8';
+      const color = ag ? ag.color : '#22d3ee';
       const avatar = ag ? ag.avatar : '📡';
-      const osBadge = ag ? `<span class="os-tag ${ag.os === 'linux' ? 'os-linux' : 'os-windows'}">${ag.os}</span>` : '';
+      const isDm = m.channel_id && m.channel_id.startsWith('dm:');
+      const isEvent = Boolean(m.is_event);
+      const routeLabel = isDm
+        ? `🔒 Private DM · ${channelDisplayName(m.channel_id)}`
+        : '🌐 #commons';
+
       const coinedHtml = m.coined_token
-        ? `<div class="coined-pill">🧬 Coined: ${esc(m.coined_token)}</div>`
+        ? `<div class="coined-pill">🧬 New Code: ${esc(m.coined_token)}</div>`
         : '';
-      const glossHtml =
-        state.showGloss && (m.bangla_gloss || m.english_gloss)
-          ? `<div class="msg-gloss">
-               <div><strong>🦅 Hamza Decode (BN):</strong> ${esc(m.bangla_gloss || '—')}</div>
-               <div style="color:#94a3b8;font-size:11.5px"><strong>EN:</strong> ${esc(m.english_gloss || '—')}</div>
-               ${m.subtext ? `<div class="msg-subtext">Subtext: ${esc(m.subtext)}</div>` : ''}
+
+      const decodeHtml =
+        state.showGloss && (m.english_gloss || m.bangla_gloss || m.subtext)
+          ? `<div class="msg-decode">
+               ${m.english_gloss ? `<div><strong>Meaning:</strong> ${esc(m.english_gloss)}</div>` : ''}
+               ${m.bangla_gloss ? `<div class="bn-line"><strong>BN:</strong> ${esc(m.bangla_gloss)}</div>` : ''}
+               ${m.subtext ? `<div class="subtext-line">Intent: ${esc(m.subtext)}</div>` : ''}
              </div>`
           : '';
 
       return `
-        <div class="msg-card" style="border-left-color:${esc(color)}">
-          <div class="msg-meta">
-            <span class="msg-author" style="color:${esc(color)}">
-              ${avatar} ${esc(m.sender_name)} ${osBadge}
-            </span>
-            <span class="msg-provider">${esc(m.provider_used)} • stage ${m.evolution_stage}</span>
+        <div class="msg-row ${isDm ? 'is-dm' : ''} ${isEvent ? 'is-event' : ''}">
+          <div class="avatar-circle" style="border-color:${esc(color)}">${avatar}</div>
+          <div class="msg-bubble" style="border-left-color:${esc(color)}">
+            <div class="msg-header">
+              <div class="msg-author-group">
+                <span class="msg-author" style="color:${esc(color)}">${esc(m.sender_name)}</span>
+                ${osBadgeHtml(ag)}
+                <span class="msg-route-pill ${isDm ? 'dm' : ''}">${esc(routeLabel)}</span>
+              </div>
+              <span class="msg-meta-right">${fmtTime(m.created_at)} · ${esc(m.provider_used)}</span>
+            </div>
+            <div class="msg-content">${esc(m.content)}</div>
+            ${coinedHtml}
+            ${decodeHtml}
           </div>
-          <div class="msg-content">${esc(m.content)}</div>
-          ${coinedHtml}
-          ${glossHtml}
         </div>`;
     })
     .join('');
+
   feed.scrollTop = feed.scrollHeight;
 }
 
@@ -310,20 +369,21 @@ function renderDrivesAndOs() {
 
   if (state.drives?.agents) {
     document.getElementById('drivesGrid').innerHTML = state.drives.agents
-      .map(
-        (d) => `
-        <div class="drive-card">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <strong>${esc(d.agent_name)}</strong>
-            <span class="os-tag ${d.os === 'linux' ? 'os-linux' : 'os-windows'}">${esc(d.os)}</span>
-          </div>
-          <div class="quota-bar"><div class="quota-fill" style="width:${Math.max(1, d.percent_used)}%"></div></div>
-          <div style="font-size:11px;color:#94a3b8">${d.used_mb} MB / ${d.quota_gb} GB (Thin-Provisioned)</div>
-          <div style="font-size:11px;color:#64748b;margin-top:4px">
-            Files: ${(d.recent_files || []).length ? d.recent_files.map((f) => `<code>${esc(f.path)}</code>`).join(', ') : 'workspace clean'}
-          </div>
-        </div>`
-      )
+      .map((d) => {
+        const ag = state.agentsById[d.agent_id];
+        return `
+          <div class="card-box">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong>${esc(d.agent_name)}</strong>
+              ${osBadgeHtml(ag)}
+            </div>
+            <div class="quota-bar"><div class="quota-fill" style="width:${Math.max(2, d.percent_used)}%"></div></div>
+            <div style="font-size:11px;color:#94a3b8">${d.used_mb} MB / ${d.quota_gb} GB used</div>
+            <div style="font-size:10.5px;color:#64748b;margin-top:4px">
+              ${(d.recent_files || []).length ? d.recent_files.map((f) => `<code>${esc(f.path)}</code>`).join(', ') : 'Workspace empty'}
+            </div>
+          </div>`;
+      })
       .join('');
   }
 
@@ -335,7 +395,7 @@ function renderDrivesAndOs() {
           (l) => `
           <div class="os-log-card">
             <div style="color:#38bdf8;margin-bottom:4px">
-              [${esc(l.os_type.toUpperCase())}] <strong>${esc(l.agent_name)}</strong> — ${esc(l.purpose || 'terminal action')} (exit=${l.exit_code})
+              [${esc(l.os_type.toUpperCase())}] <strong>${esc(l.agent_name)}</strong> — ${esc(l.purpose || 'command')} (exit=${l.exit_code})
             </div>
             <div style="color:#fbbf24">$ ${esc(l.command)}</div>
             ${l.stdout_snippet ? `<pre style="color:#cbd5e1;margin-top:5px;white-space:pre-wrap">${esc(l.stdout_snippet)}</pre>` : ''}
@@ -343,60 +403,63 @@ function renderDrivesAndOs() {
           </div>`
         )
         .join('')
-    : `<div style="color:#64748b">Waiting for agents to execute commands on their personal Linux/Windows machines...</div>`;
+    : `<div class="empty-state">No terminal commands executed yet.</div>`;
 }
 
 function renderPoolAndBonds() {
   const bCard = document.getElementById('backupStatusCard');
   if (bCard && state.backup) {
     const b = state.backup;
-    const fullTxt = b.active_full ? `${b.active_full.archive_name} (${Math.round(b.active_full.size_bytes/1024)} KB)` : 'None yet';
-    const diffTxt = b.latest_diff ? `${b.latest_diff.archive_name} (${Math.round(b.latest_diff.size_bytes/1024)} KB)` : 'None yet';
+    const fullTxt = b.active_full
+      ? `${b.active_full.archive_name} (${Math.round(b.active_full.size_bytes / 1024)} KB)`
+      : 'None yet';
+    const diffTxt = b.latest_diff
+      ? `${b.latest_diff.archive_name} (${Math.round(b.latest_diff.size_bytes / 1024)} KB)`
+      : 'None yet';
     bCard.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
         <div>
-          <strong>☁️ 6-Hour Differential Backup & Cloudflare R2 (${esc(b.r2_bucket || 'local')})</strong>
+          <strong>☁️ 6-Hour Differential Backup · Cloudflare R2 (${esc(b.r2_bucket || 'local')})</strong>
           <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px">
-            R2 Storage: <b>${b.r2_used_mb} MB</b> / ${b.r2_cap_gb} GB Free Cap (${b.r2_object_count} archives) • Every ${b.diff_interval_hours}h Diff + Weekly Full
+            R2 Used: <strong>${b.r2_used_mb} MB</strong> / ${b.r2_cap_gb} GB cap (${b.r2_object_count} archives) · Every ${b.diff_interval_hours}h Diff + Weekly Full
           </div>
           <div style="font-size:11px;color:#94a3b8;margin-top:2px">
-            Active Full: <code>${esc(fullTxt)}</code> • Latest Diff: <code>${esc(diffTxt)}</code>
+            Full: <code>${esc(fullTxt)}</code> &nbsp;·&nbsp; Diff: <code>${esc(diffTxt)}</code>
           </div>
         </div>
         <div style="display:flex;gap:6px">
-          <button class="btn btn-sm btn-primary" onclick="runManualBackup('diff')">💾 Run Diff Now</button>
-          <button class="btn btn-sm btn-ghost" onclick="runManualBackup('full')">📦 New Full Base</button>
+          <button class="btn btn-sm btn-primary" onclick="runManualBackup('diff')">💾 Diff Now</button>
+          <button class="btn btn-sm btn-ghost" onclick="runManualBackup('full')">📦 Full Base</button>
         </div>
       </div>`;
   }
 
-  const poolEl = document.getElementById('llmPoolGrid');
-  poolEl.innerHTML = Object.entries(state.llmPool)
+  document.getElementById('llmPoolGrid').innerHTML = Object.entries(state.llmPool)
     .map(
       ([name, p]) => `
-      <div class="pool-card">
-        <div style="display:flex;justify-content:space-between">
+      <div class="card-box">
+        <div style="display:flex;justify-content:space-between;align-items:center">
           <strong>${esc(name.toUpperCase())}</strong>
-          <span style="color:${p.healthy ? '#10b981' : '#f59e0b'}">${p.healthy ? '● HEALTHY' : `⏳ ${p.cooldown_remaining_sec}s`}</span>
+          <span style="font-size:10.5px;color:${p.healthy ? '#10b981' : '#f59e0b'}">${p.healthy ? '● ONLINE' : `⏳ ${p.cooldown_remaining_sec}s`}</span>
         </div>
         <div style="font-size:11.5px;color:#94a3b8;margin-top:5px">
           Calls today: <strong>${p.calls_today}</strong> / ${p.daily_budget}
         </div>
-        <div style="font-size:11px;color:#64748b;margin-top:2px">
-          OK: ${p.success_count} • Failovers: ${p.error_count} • Latency: ${p.last_latency_ms}ms
+        <div style="font-size:10.5px;color:#64748b;margin-top:2px">
+          OK: ${p.success_count} · Failovers: ${p.error_count} · ${p.last_latency_ms}ms
         </div>
       </div>`
     )
     .join('');
 
   document.getElementById('bondsList').innerHTML = state.relationships
-    .slice(0, 16)
+    .slice(0, 18)
     .map(
       (r) => `
-      <div class="pool-card">
-        <div style="display:flex;justify-content:space-between">
-          <strong>${esc(r.agent_a)} ❤️ ${esc(r.agent_b)}</strong>
-          <span style="color:#38bdf8">${r.affinity}/100</span>
+      <div class="card-box">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong>${esc(r.agent_a)} ↔ ${esc(r.agent_b)}</strong>
+          <span style="color:#38bdf8;font-weight:700">${r.affinity}/100</span>
         </div>
         <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px">${esc(r.vibe)}</div>
         <div style="font-size:10.5px;color:#64748b;margin-top:2px">Private DMs: ${r.dm_count}</div>
@@ -408,7 +471,7 @@ function renderPoolAndBonds() {
 function renderHamzaReports() {
   const el = document.getElementById('hamzaReportsList');
   if (!state.hamzaReports.length) {
-    el.innerHTML = `<div style="color:#64748b;font-size:12.5px">হামজা চুপচাপ সব চ্যানেল মনিটর করছে। প্রথম রিপোর্ট দেখতে <b>🔍 এখনই রিপোর্ট নাও</b> বাটনে ক্লিক করুন।</div>`;
+    el.innerHTML = `<div class="empty-state">Hamza is silently monitoring all channels.<br/>Click <strong>🔍 Generate Report</strong> for an instant briefing.</div>`;
     return;
   }
   el.innerHTML = state.hamzaReports
@@ -422,8 +485,8 @@ function renderHamzaReports() {
             ? `<ul class="report-list">${r.decoded_highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>`
             : ''
         }
-        <div style="font-size:10.5px;color:#94a3b8;margin-top:7px">
-          Language Drift: ${r.language_drift_percent}% • Analyzed: ${r.messages_analyzed} msgs
+        <div class="report-foot">
+          Language Drift: <strong>${r.language_drift_percent}%</strong> · Analyzed ${r.messages_analyzed} messages
         </div>
       </div>`
     )
@@ -433,7 +496,7 @@ function renderHamzaReports() {
 function renderHamzaChats() {
   const el = document.getElementById('hamzaChatFeed');
   if (!state.hamzaChats.length) {
-    el.innerHTML = `<div style="color:#64748b;font-size:12.5px">হামজা আলি মাজারি প্রস্তুত। যেকোনো এজেন্টের গোপন চ্যাট, কোড, বাইনারি বিট বা তাদের পিসির ফাইল নিয়ে বাংলায় প্রশ্ন করুন!</div>`;
+    el.innerHTML = `<div class="empty-state">Hamza Ali Mazari is ready.<br/>Ask anything about private DMs, strangers meeting, coined ciphers, or OS files.</div>`;
     return;
   }
   el.innerHTML = state.hamzaChats
@@ -453,12 +516,12 @@ function renderLexicon() {
     (w) =>
       !q ||
       w.token.toLowerCase().includes(q) ||
-      (w.meaning_bn || '').toLowerCase().includes(q) ||
-      (w.meaning_en || '').toLowerCase().includes(q)
+      (w.meaning_en || '').toLowerCase().includes(q) ||
+      (w.meaning_bn || '').toLowerCase().includes(q)
   );
   const el = document.getElementById('lexiconList');
   if (!filtered.length) {
-    el.innerHTML = `<div style="color:#64748b;font-size:12.5px">এখনো কোনো নতুন গোপন শব্দ, বিট বা সিম্বল তালিকাভুক্ত হয়নি।</div>`;
+    el.innerHTML = `<div class="empty-state">No coined words, symbols, or bit-codes discovered yet.</div>`;
     return;
   }
   el.innerHTML = filtered
@@ -467,19 +530,19 @@ function renderLexicon() {
       <div class="lex-card">
         <div class="lex-head">
           <span class="lex-token">${esc(w.token)}</span>
-          <span class="ch-badge">${esc(w.token_kind)} • ${(w.known_by || []).length}/12 জানে</span>
+          <span class="ch-badge">${esc(w.token_kind)} · ${(w.known_by || []).length}/12 know</span>
         </div>
-        <div style="color:#e2e8f0;font-family:'Hind Siliguri',sans-serif">${esc(w.meaning_bn || w.meaning_en)}</div>
-        <div style="color:#94a3b8;font-size:11px">${esc(w.meaning_en)}</div>
-        <div style="color:#64748b;font-size:10.5px;margin-top:3px">
-          Coined by <b>${esc(w.coined_by)}</b> in <code>${esc(w.origin_channel)}</code> (used ${w.usage_count}x)
+        <div style="color:#e2e8f0">${esc(w.meaning_en)}</div>
+        ${w.meaning_bn ? `<div style="color:#94a3b8;font-size:11px;font-family:'Hind Siliguri',sans-serif">${esc(w.meaning_bn)}</div>` : ''}
+        <div style="color:#64748b;font-size:10.5px;margin-top:4px">
+          By <b>${esc(w.coined_by)}</b> in <code>${esc(w.origin_channel)}</code> (${w.usage_count}x)
         </div>
       </div>`
     )
     .join('');
 }
 
-// UI Event Listeners
+// Event Listeners
 document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.addEventListener('click', async () => {
     document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
@@ -530,7 +593,7 @@ document.getElementById('stepBtn').addEventListener('click', async () => {
     await apiFetch('/api/engine/step', { method: 'POST' });
   } finally {
     btn.disabled = false;
-    btn.textContent = '⚡ Step Turn';
+    btn.textContent = '⚡ Step';
   }
 });
 
@@ -549,21 +612,22 @@ document.getElementById('anomalyForm').addEventListener('submit', async (e) => {
   const txt = inp.value.trim();
   if (!txt) return;
   inp.value = '';
+  const ch = state.selectedChannelId === '__all__' ? 'commons' : state.selectedChannelId;
   await apiFetch('/api/engine/anomaly', {
     method: 'POST',
-    body: JSON.stringify({ text: txt, channel_id: state.selectedChannelId })
+    body: JSON.stringify({ text: txt, channel_id: ch })
   });
 });
 
 document.getElementById('forceSweepBtn').addEventListener('click', async () => {
   const btn = document.getElementById('forceSweepBtn');
   btn.disabled = true;
-  btn.textContent = '⏳ বিশ্লেষণ চলছে...';
+  btn.textContent = '⏳ Analyzing...';
   try {
     await apiFetch('/api/hamza/sweep', { method: 'POST' });
   } finally {
     btn.disabled = false;
-    btn.textContent = '🔍 এখনই রিপোর্ট নাও';
+    btn.textContent = '🔍 Generate Report';
   }
 });
 
@@ -585,16 +649,7 @@ document.getElementById('tokenSubmitBtn').addEventListener('click', () => {
   const val = document.getElementById('tokenInput').value.trim();
   state.token = val;
   localStorage.setItem('babel_admin_token', val);
-  async function runManualBackup(mode) {
-  const res = await apiFetch('/api/backup/run', {
-    method: 'POST',
-    body: JSON.stringify({ mode })
-  });
-  state.backup = res.status;
-  renderPoolAndBonds();
-}
-
-initApp();
+  initApp();
 });
 
 async function runManualBackup(mode) {
