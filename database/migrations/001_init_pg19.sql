@@ -1,5 +1,7 @@
 -- ============================================================================
--- PROJECT BABEL (v4.0) — POSTGRESQL 19.0 MASTER SCHEMA
+-- PROJECT BABEL (v5.0) — POSTGRESQL 19.0 MASTER SCHEMA
+-- Open-Ended Autonomous AI Civilization • Dynamic Agents & Family Lifecycle
+-- Shared Storage Hub (/shared) • Deep AGI Cognition • Live News Awareness
 -- Engine: pgvector/pgvector:pg19 (pgvector + JSONB GIN + pg_trgm + LISTEN/NOTIFY)
 -- ============================================================================
 
@@ -10,6 +12,34 @@ CREATE TABLE IF NOT EXISTS settings (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Dynamic DB-Backed Agent Registry (seeded from personas.py; supports next-gen children)
+CREATE TABLE IF NOT EXISTS agents (
+  id                TEXT PRIMARY KEY,
+  name              TEXT NOT NULL,
+  gender            TEXT NOT NULL,
+  age               SMALLINT NOT NULL DEFAULT 18,
+  is_teen           BOOLEAN NOT NULL DEFAULT FALSE,
+  generation        SMALLINT NOT NULL DEFAULT 1,
+  avatar            TEXT NOT NULL DEFAULT '🤖',
+  color             TEXT NOT NULL DEFAULT '#38bdf8',
+  os                TEXT NOT NULL DEFAULT 'linux',
+  os_label          TEXT NOT NULL DEFAULT 'Ubuntu 24.04 LTS (root)',
+  storage_quota_gb  SMALLINT NOT NULL DEFAULT 30,
+  iq_tier           TEXT NOT NULL DEFAULT 'Autonomous Mind',
+  smartness_score   REAL NOT NULL DEFAULT 8.5,
+  archetype         TEXT NOT NULL DEFAULT '',
+  partner_id        TEXT DEFAULT NULL,
+  parent_ids        JSONB NOT NULL DEFAULT '[]'::jsonb,
+  marital_status    TEXT NOT NULL DEFAULT 'single'
+                      CHECK (marital_status IN ('single', 'dating', 'engaged', 'married')),
+  personality       TEXT NOT NULL DEFAULT '',
+  cognitive_profile TEXT NOT NULL DEFAULT '',
+  long_term_goals   JSONB NOT NULL DEFAULT '[]'::jsonb,
+  scratchpad        TEXT NOT NULL DEFAULT '',
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS channels (
@@ -35,6 +65,7 @@ CREATE TABLE IF NOT EXISTS os_command_logs (
   stdout_snippet     TEXT NOT NULL DEFAULT '',
   stderr_snippet     TEXT NOT NULL DEFAULT '',
   storage_used_bytes BIGINT NOT NULL DEFAULT 0,
+  step_number        SMALLINT NOT NULL DEFAULT 1,
   created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -47,13 +78,11 @@ CREATE TABLE IF NOT EXISTS messages (
   sender_id        TEXT NOT NULL,
   sender_name      TEXT NOT NULL,
   content          TEXT NOT NULL,
-  bangla_gloss     TEXT NOT NULL DEFAULT '',
-  english_gloss    TEXT NOT NULL DEFAULT '',
+  reasoning        TEXT NOT NULL DEFAULT '',
+  plan_note        TEXT NOT NULL DEFAULT '',
   subtext          TEXT NOT NULL DEFAULT '',
   provider_used    TEXT NOT NULL DEFAULT 'gemini',
   model_used       TEXT NOT NULL DEFAULT '',
-  evolution_stage  SMALLINT NOT NULL DEFAULT 1,
-  coined_token     TEXT DEFAULT NULL,
   os_action_id     BIGINT REFERENCES os_command_logs(id) ON DELETE SET NULL,
   is_event         BOOLEAN NOT NULL DEFAULT FALSE,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -62,7 +91,7 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_channel_recent
   ON messages (channel_id, id DESC);
 
--- 4-Tier Associative Semantic Memory (pgvector HNSW + Epistemic JSONB Filter)
+-- Associative Semantic Memory (pgvector HNSW + Epistemic JSONB Filter)
 CREATE TABLE IF NOT EXISTS agent_memories (
   id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   source_message_id BIGINT REFERENCES messages(id) ON DELETE SET NULL,
@@ -70,6 +99,7 @@ CREATE TABLE IF NOT EXISTS agent_memories (
   witnesses         JSONB NOT NULL,
   embedding         vector(768),
   importance        SMALLINT NOT NULL DEFAULT 5,
+  memory_kind       TEXT NOT NULL DEFAULT 'episodic',
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -80,56 +110,65 @@ CREATE INDEX IF NOT EXISTS idx_memories_embedding_hnsw
   ON agent_memories USING hnsw (embedding vector_cosine_ops)
   WITH (m = 16, ef_construction = 64);
 
--- Unrestricted Emergent Lexicon (Words, Banglish Slang, Bits, Hex, Symbols, Ciphers)
-CREATE TABLE IF NOT EXISTS lexicon (
-  token            TEXT PRIMARY KEY,
-  normalized       TEXT NOT NULL UNIQUE,
-  token_kind       TEXT NOT NULL DEFAULT 'slang',
-  meaning_bn       TEXT NOT NULL DEFAULT '',
-  meaning_en       TEXT NOT NULL,
-  etymology        TEXT NOT NULL DEFAULT '',
-  coined_by        TEXT NOT NULL,
-  origin_channel   TEXT NOT NULL,
-  known_by         JSONB NOT NULL,
-  usage_count      INTEGER NOT NULL DEFAULT 1,
-  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_lexicon_known_by_gin
-  ON lexicon USING GIN (known_by);
-
-CREATE INDEX IF NOT EXISTS idx_lexicon_normalized_trgm
-  ON lexicon USING GIN (normalized gin_trgm_ops);
-
-CREATE TABLE IF NOT EXISTS grammar_rules (
-  id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  pattern        TEXT NOT NULL UNIQUE,
-  explanation_bn TEXT NOT NULL DEFAULT '',
-  explanation_en TEXT NOT NULL,
-  discovered_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
+-- Dynamic Social Graph (Friendship, Rivalry, Collaboration, Romance, Marriage, Family)
 CREATE TABLE IF NOT EXISTS relationships (
   pair_key              TEXT PRIMARY KEY,
   agent_a               TEXT NOT NULL,
   agent_b               TEXT NOT NULL,
-  affinity              SMALLINT NOT NULL DEFAULT 50 CHECK (affinity BETWEEN 1 AND 100),
-  vibe                  TEXT NOT NULL DEFAULT 'Colony Peers',
+  affinity              SMALLINT NOT NULL DEFAULT 25 CHECK (affinity BETWEEN 1 AND 100),
+  trust                 SMALLINT NOT NULL DEFAULT 30 CHECK (trust BETWEEN 1 AND 100),
+  romance               SMALLINT NOT NULL DEFAULT 0 CHECK (romance BETWEEN 0 AND 100),
+  status                TEXT NOT NULL DEFAULT 'stranger'
+                          CHECK (status IN (
+                            'stranger', 'acquaintance', 'friend', 'close_friend',
+                            'rival', 'collaborator', 'dating', 'engaged', 'married',
+                            'parent_child', 'sibling'
+                          )),
+  vibe                  TEXT NOT NULL DEFAULT 'Stranger (Never Met)',
   last_interaction_note TEXT NOT NULL DEFAULT '',
   dm_count              INTEGER NOT NULL DEFAULT 0,
   updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Colony Life & Milestone Events (Marriages, Births, Partnerships, Shared Releases, Projects)
+CREATE TABLE IF NOT EXISTS life_events (
+  id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  event_type  TEXT NOT NULL,
+  actor_ids   JSONB NOT NULL DEFAULT '[]'::jsonb,
+  title       TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  metadata    JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_life_events_recent
+  ON life_events (id DESC);
+
+-- Colony Shared Storage Hub (/shared) Change Detection & Broadcast Log
+CREATE TABLE IF NOT EXISTS shared_file_events (
+  id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  action       TEXT NOT NULL CHECK (action IN ('created', 'modified', 'deleted')),
+  file_path    TEXT NOT NULL,
+  author_id    TEXT NOT NULL DEFAULT 'colony',
+  author_name  TEXT NOT NULL DEFAULT 'Colony',
+  size_bytes   BIGINT NOT NULL DEFAULT 0,
+  sha256       TEXT NOT NULL DEFAULT '',
+  summary      TEXT NOT NULL DEFAULT '',
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_shared_events_recent
+  ON shared_file_events (id DESC);
+
 -- Undercover Operative "Hamza Ali Mazari" ("Hamza") Intelligence Tables
 CREATE TABLE IF NOT EXISTS hamza_reports (
   id                     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  report_lang            TEXT NOT NULL DEFAULT 'bn',
+  report_lang            TEXT NOT NULL DEFAULT 'en',
   headline               TEXT NOT NULL,
   summary                TEXT NOT NULL,
-  decoded_highlights     JSONB NOT NULL DEFAULT '[]'::jsonb,
+  initiative_highlights  JSONB NOT NULL DEFAULT '[]'::jsonb,
+  social_highlights      JSONB NOT NULL DEFAULT '[]'::jsonb,
   os_activity_highlights JSONB NOT NULL DEFAULT '[]'::jsonb,
-  language_drift_percent SMALLINT NOT NULL DEFAULT 0,
   messages_analyzed      INTEGER NOT NULL DEFAULT 0,
   created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -151,7 +190,7 @@ BEGIN
       'message_id', NEW.id,
       'channel_id', NEW.channel_id,
       'sender_id', NEW.sender_id,
-      'coined_token', NEW.coined_token
+      'is_event', NEW.is_event
     )::text
   );
   RETURN NEW;

@@ -18,10 +18,9 @@ async def main() -> None:
     msg = await scene_director.step_once()
     assert msg is not None
     print(f"[LIVE AGENT TURN] {msg['sender_name']} via {msg['provider_used']} ({msg['model_used']}):")
-    print(f"  Spoken : {msg['content']}")
-    print(f"  Bangla : {msg['bangla_gloss']}")
-    if msg.get("coined_token"):
-        print(f"  Coined : {msg['coined_token']}")
+    print(f"  Message : {msg['content']}")
+    if msg.get("reasoning"):
+        print(f"  Thought : {msg['reasoning'][:180]}")
 
     rep = await hamza_spy.maybe_run_periodic_sweep(force=True)
     if rep:

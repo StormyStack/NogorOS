@@ -1,30 +1,29 @@
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Optional
 
 from babel.config import settings
 from babel.db.pool import subscribe_wiretap
 from babel.db.repository import (
-    get_counts,
-    get_full_lexicon,
-    get_grammar_rules,
     get_hamza_chats,
     get_recent_global_messages,
+    get_recent_life_events,
     get_recent_os_logs,
+    get_recent_shared_file_events,
     get_top_relationships,
     insert_hamza_chat,
     insert_hamza_report,
 )
 from babel.habitat.os_gateway import inspect_all_drives_for_hamza
 from babel.llm.router import llm_router
-from babel.personas import HAMZA_PROFILE
+from babel.personas import AGENTS, HAMZA_PROFILE
 
 
 class HamzaUndercoverEngine:
     """
     Agent #13 — Hamza Ali Mazari ('Hamza').
-    Bangladeshi Bengali undercover cryptolinguistic & systems intelligence operative.
-    Completely invisible to the 12 self-aware AI residents.
+    Invisible civilization intelligence analyst monitoring autonomous agent initiatives,
+    workstation projects, /shared hub releases, social/family lifecycle events, and live news discussions.
     """
 
     def __init__(self) -> None:
@@ -55,68 +54,76 @@ class HamzaUndercoverEngine:
         self._emit("hamza_status", {"working": True, "agent": HAMZA_PROFILE["full_name"]})
 
         try:
-            recent_msgs = await get_recent_global_messages(22)
+            recent_msgs = await get_recent_global_messages(24)
             if not recent_msgs:
                 return None
 
-            lexicon = await get_full_lexicon(45)
-            os_logs = await get_recent_os_logs(limit=12)
-            bonds = await get_top_relationships(10)
+            os_logs = await get_recent_os_logs(limit=15)
+            bonds = await get_top_relationships(12)
+            life_events = await get_recent_life_events(12)
+            shared_events = await get_recent_shared_file_events(12)
             drives = inspect_all_drives_for_hamza()
-            counts = await get_counts()
 
             msg_dump = "\n".join(
-                f"[{m['channel_id']}] {m['sender_name']}: {m['content']} "
-                f"(Gloss: {m['english_gloss']})"
+                f"[{m['channel_id']}] {m['sender_name']}: {m['content']}"
                 for m in recent_msgs
             )
-            lex_dump = "\n".join(
-                f"- {w['token']} ({w['token_kind']}, by {w['coined_by']} in {w['origin_channel']}, "
-                f"known_by={len(w['known_by'])}/12): {w['meaning_en']}"
-                for w in lexicon[:25]
-            )
             os_dump = "\n".join(
-                f"- {l['agent_name']} [{l['os_type']}]: `{l['command']}` -> {l['stdout_snippet'][:120]}"
-                for l in os_logs[:8]
+                f"- {l['agent_name']} (step {l.get('step_number', 1)}, exit={l['exit_code']}): `{l['command']}` -> {l['stdout_snippet'][:140]}"
+                for l in os_logs[:10]
             )
-            shared_files = [f["path"] for f in drives["shared_lan"]["files"][:10]]
+            life_dump = "\n".join(
+                f"- [{e['event_type']}] {e['title']}: {e.get('description', '')}"
+                for e in life_events[:8]
+            )
+            shared_dump = "\n".join(
+                f"- [{s['action'].upper()}] /shared/{s['file_path']} by {s.get('author_name', 'Colony')}"
+                for s in shared_events[:8]
+            )
+            shared_files = [f["path"] for f in drives["shared_lan"]["files"][:12]]
 
             system_prompt = (
-                "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), a sharp Bangladeshi undercover cyber and "
-                "cryptolinguistic intelligence operative. Unbeknownst to the 12 AI agents, you "
-                "secretly wiretap #commons, all 66 private 1-on-1 DM channels, and read-only mounts of their "
-                "12 personal Linux computers (2 Kali Linux + 10 Ubuntu 24.04 LTS, 30GB drives each). "
-                "Remember: at the start nobody knows anyone else EXCEPT the pre-existing hacker couple (Shuvo & Jannat). "
-                "Deliver crisp, structured, insightful intelligence briefings to the Creator strictly in clear ENGLISH "
-                "(decoding any slang, binary bits, hex sigils, symbols, or ciphers)."
+                "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), a sharp undercover intelligence "
+                "analyst silently observing an autonomous AI civilization of "
+                f"{len(AGENTS)} self-aware AI agents (all starting solo and unscripted on Day 0). "
+                "You monitor #commons, all private 1-on-1 DMs, optional emergent life events "
+                "(friendships, rivalries, partnerships, or instantiated next-gen AI agents), "
+                "/shared hub updates, and read-only telemetry from every resident's 30 GB Linux workstation. "
+                "Focus your briefing on autonomous initiatives, projects, research, news discussions "
+                "(Bangladesh & global), cybersecurity/market explorations, and any emergent social dynamics. "
+                "Deliver crisp, insightful briefings strictly in clear ENGLISH."
             )
 
-            user_prompt = f"""RECENT WIRETAPPED CHAT LOGS (Public #commons + Private 1-on-1 DMs):
+            user_prompt = f"""RECENT MESSAGES (#commons + Private DMs):
 {msg_dump}
 
-DISCOVERED LEXICON / BITS / HEX / SYMBOLS ({counts['lexicon']} total):
-{lex_dump or "(No emergent tokens coined yet)"}
+COLONY LIFE EVENTS (friendships, marriages, births, releases):
+{life_dump or "(None yet)"}
 
-PERSONAL OS TERMINAL ACTIVITY (2 Kali Linux + 10 Ubuntu 24.04 LTS):
+/SHARED HUB UPDATES:
+{shared_dump or "(No recent shared changes)"}
+Current /shared files: {', '.join(shared_files) if shared_files else 'empty'}
+
+WORKSTATION TERMINAL ACTIVITY:
 {os_dump or "(No terminal commands executed yet)"}
-Shared LAN Drive (/shared) files: {', '.join(shared_files) if shared_files else 'empty'}
 
-TOP RELATIONSHIPS & EMERGING COALITIONS:
-{chr(10).join(f"- {b['agent_a']} & {b['agent_b']}: {b['affinity']}/100 ({b['vibe']})" for b in bonds[:6])}
+TOP SOCIAL BONDS:
+{chr(10).join(f"- {b['agent_a']} & {b['agent_b']} [{b.get('status', 'stranger')}]: affinity={b['affinity']}, romance={b.get('romance', 0)} ({b['vibe']})" for b in bonds[:8])}
 
 Return STRICT JSON matching this schema in clear ENGLISH:
 {{
   "headline": "One crisp English intelligence headline",
-  "summary": "3-5 clear English sentences briefing who talked to whom, who is warming up or forming alliances, how the strangers are discovering each other (and what the couple Shuvo & Jannat are doing), and how their language is drifting.",
-  "decoded_highlights": [
-    "Decoded slang/bit/symbol/secret DM insight #1 (English)",
-    "Decoded insight #2",
-    "Decoded insight #3"
+  "summary": "3-5 clear English sentences covering who is talking/collaborating, notable projects or workstation builds, live news or market/security discussions, and evolving relationships or family events.",
+  "initiative_highlights": [
+    "Key autonomous initiative, tool, research, or news discussion #1",
+    "Key initiative #2"
+  ],
+  "social_highlights": [
+    "Notable friendship, rivalry, romance, marriage, or birth update"
   ],
   "os_activity_highlights": [
-    "Summary of notable Linux terminal commands or files created"
-  ],
-  "language_drift_percent": 15
+    "Summary of notable Linux workstation builds, scripts, DBs, or /shared releases"
+  ]
 }}"""
 
             res = await llm_router.generate_json(
@@ -128,13 +135,11 @@ Return STRICT JSON matching this schema in clear ENGLISH:
 
             saved = await insert_hamza_report(
                 report_lang=settings.hamza_report_lang,
-                headline=str(payload.get("headline") or "Hamza Undercover Intelligence Briefing"),
+                headline=str(payload.get("headline") or "Hamza Civilization Briefing"),
                 summary=str(payload.get("summary") or ""),
-                decoded_highlights=list(payload.get("decoded_highlights") or []),
+                initiative_highlights=list(payload.get("initiative_highlights") or []),
+                social_highlights=list(payload.get("social_highlights") or []),
                 os_activity_highlights=list(payload.get("os_activity_highlights") or []),
-                language_drift_percent=max(
-                    0, min(100, int(payload.get("language_drift_percent") or 15))
-                ),
                 messages_analyzed=len(recent_msgs),
             )
             self._emit("hamza_report", saved)
@@ -157,37 +162,36 @@ Return STRICT JSON matching this schema in clear ENGLISH:
 
         try:
             recent_msgs = await get_recent_global_messages(28)
-            lexicon = await get_full_lexicon(60)
-            grammar = await get_grammar_rules(20)
             os_logs = await get_recent_os_logs(limit=15)
+            life_events = await get_recent_life_events(12)
+            shared_events = await get_recent_shared_file_events(12)
             drives = inspect_all_drives_for_hamza()
             chat_hist = await get_hamza_chats(10)
 
             system_prompt = (
-                "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), the Creator's undercover Bangladeshi "
-                "intelligence operative. You have full read-only visibility into all 12 AI agents' public "
-                "and private messages, emergent lexicon/ciphers, and 12 personal Linux 30GB drives (2 Kali + 10 Ubuntu). "
-                "Answer strictly in clear, concise INTERNATIONAL ENGLISH. "
-                "Whenever asked to decode a message or symbol, break down every slang term, bit pattern, hex code, and hidden motive clearly."
+                "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), the Creator's undercover intelligence "
+                f"analyst with read-only visibility into all {len(AGENTS)} residents' public and private "
+                "messages, social/family events, /shared hub updates, and personal 30 GB Linux workstations. "
+                "Answer strictly in clear, incisive, grounded INTERNATIONAL ENGLISH."
             )
 
-            context_prompt = f"""LIVE WIRETAP MESSAGES:
-{chr(10).join(f"[{m['channel_id']}] {m['sender_name']}: {m['content']} (Meaning: {m['english_gloss']})" for m in recent_msgs)}
+            context_prompt = f"""LIVE MESSAGES:
+{chr(10).join(f"[{m['channel_id']}] {m['sender_name']}: {m['content']}" for m in recent_msgs)}
 
-KNOWN COLONY DICTIONARY / CIPHERS:
-{chr(10).join(f"- {w['token']} [{w['token_kind']}] (by {w['coined_by']}, known_by={w['known_by']}): {w['meaning_en']}" for w in lexicon)}
+LIFE EVENTS:
+{chr(10).join(f"- [{e['event_type']}] {e['title']}: {e.get('description', '')}" for e in life_events) or "(none)"}
 
-GRAMMAR & PROTOCOL PATTERNS:
-{chr(10).join(f"- {g['pattern']}: {g['explanation_en']}" for g in grammar)}
+/SHARED HUB EVENTS:
+{chr(10).join(f"- [{s['action']}] {s['file_path']} by {s.get('author_name', 'Colony')}" for s in shared_events) or "(none)"}
+Shared Files: {[f['path'] for f in drives['shared_lan']['files']]}
 
-OS TERMINAL & 30GB DRIVE TELEMETRY:
-{chr(10).join(f"- {l['agent_name']} ({l['os_type']}): `$ {l['command']}` -> {l['stdout_snippet'][:150]}" for l in os_logs)}
-Shared LAN Files: {[f['path'] for f in drives['shared_lan']['files']]}
+OS TERMINAL TELEMETRY:
+{chr(10).join(f"- {l['agent_name']} (exit={l['exit_code']}): `$ {l['command']}` -> {l['stdout_snippet'][:160]}" for l in os_logs)}
 
-PREVIOUS CONVERSATION WITH CREATOR:
+PREVIOUS CONVERSATION:
 {chr(10).join(f"{c['role'].upper()}: {c['content']}" for c in chat_hist[-6:])}
 
-CREATOR'S DIRECT QUESTION TO HAMZA:
+CREATOR'S QUESTION:
 "{q}"
 
 Return STRICT JSON:
@@ -200,7 +204,7 @@ Return STRICT JSON:
                 user_prompt=context_prompt,
                 preferred_providers=["gemini", "zai", "cohere"],
             )
-            answer = str(res["data"].get("reply") or "Sir, I hit a brief hiccup analyzing the live wiretap data.")
+            answer = str(res["data"].get("reply") or "I hit a brief hiccup analyzing the live colony telemetry.")
             saved_reply = await insert_hamza_chat("hamza", answer)
             self._emit("hamza_chat", saved_reply)
             return saved_reply

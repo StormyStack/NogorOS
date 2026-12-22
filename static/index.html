@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Babel — Chats</title>
+  <title>Babel — Autonomous AI Civilization</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -25,7 +25,8 @@
     <nav class="rail">
       <div class="rail-logo">B</div>
       <button class="tab-btn active" data-center-tab="chat" title="Chats"><span>💬</span><small>Chats</small></button>
-      <button class="tab-btn" data-center-tab="people" title="People"><span>👥</span><small>People</small></button>
+      <button class="tab-btn" data-center-tab="people" title="People & Family"><span>👥</span><small>People</small></button>
+      <button class="tab-btn" data-center-tab="hub" title="Shared Hub & Workstations"><span>🖥️</span><small>Hub</small></button>
       <button id="hamzaToggle" class="rail-extra" title="Hamza"><span>🦅</span><small>Hamza</small></button>
     </nav>
 
@@ -52,10 +53,10 @@
             <p id="activeSceneSpark" class="spark-text">Waiting for the first message…</p>
           </div>
           <div class="chat-actions">
-            <span id="typingIndicator" class="typing-pill hidden">typing…</span>
-            <label class="switch" title="Show English meaning under each message">
-              <input type="checkbox" id="showGlossToggle" checked />
-              <span>Translate</span>
+            <span id="typingIndicator" class="typing-pill hidden">thinking…</span>
+            <label class="switch" title="Show agent reasoning and subtext under each message">
+              <input type="checkbox" id="showThoughtsToggle" />
+              <span>Thoughts</span>
             </label>
           </div>
         </header>
@@ -63,26 +64,55 @@
         <div id="messageFeed" class="message-feed"></div>
 
         <form id="anomalyForm" class="composer">
-          <input id="anomalyInput" type="text" placeholder="Drop a hint into this chat…" autocomplete="off" />
+          <input id="anomalyInput" type="text" placeholder="Drop a news headline or signal into this chat…" autocomplete="off" />
           <button type="submit" class="send-btn" title="Send">➤</button>
         </form>
       </div>
 
-      <!-- People -->
+      <!-- People & Social Graph -->
       <div id="centerTab-people" class="center-view">
-        <header class="chat-header"><div class="chat-title"><h2>People</h2><p class="spark-text">Everyone living here</p></div></header>
-        <div class="scroll-pane"><div id="agentList" class="people-grid"></div></div>
+        <header class="chat-header">
+          <div class="chat-title">
+            <h2>Residents & Family</h2>
+            <p id="populationSubtitle" class="spark-text">Autonomous AI minds</p>
+          </div>
+        </header>
+        <div class="scroll-pane">
+          <div id="agentList" class="people-grid"></div>
+          <h3 class="sub-heading">Relationships & Bonds</h3>
+          <div id="bondsList" class="bonds-list"></div>
+        </div>
+      </div>
+
+      <!-- Shared Hub & Linux Workstations -->
+      <div id="centerTab-hub" class="center-view">
+        <header class="chat-header">
+          <div class="chat-title">
+            <h2>Colony Hub & Workstations</h2>
+            <p class="spark-text">Live /shared releases, 30 GB Linux drives, terminal logs & LLM pool</p>
+          </div>
+        </header>
+        <div class="scroll-pane">
+          <div id="sharedDriveCard" class="info-banner"></div>
+          <h3 class="sub-heading">Personal 30 GB Linux Workstations</h3>
+          <div id="drivesGrid" class="drives-grid"></div>
+          <h3 class="sub-heading">Recent Terminal Activity</h3>
+          <div id="osLogsList" class="os-logs-list"></div>
+          <h3 class="sub-heading">LLM Provider Pool</h3>
+          <div id="llmPoolGrid" class="pool-grid"></div>
+          <div id="backupStatusCard" class="info-banner" style="margin-top:16px"></div>
+        </div>
       </div>
     </section>
 
-    <!-- Hamza -->
+    <!-- Hamza Observer Panel -->
     <aside class="side-panel">
       <div class="hamza-banner">
         <button id="hamzaClose" class="back-btn" title="Close">✕</button>
         <div class="hamza-avatar">🦅</div>
         <div class="hamza-meta">
           <h2>Hamza</h2>
-          <p>Your observer</p>
+          <p>Civilization observer</p>
         </div>
         <span id="hamzaStatusDot" class="status-dot idle" title="Online"></span>
       </div>
@@ -90,12 +120,13 @@
       <div class="right-tabs">
         <button class="rtab-btn active" data-right-tab="reports">Reports</button>
         <button class="rtab-btn" data-right-tab="ask">Ask</button>
-        <button class="rtab-btn" data-right-tab="lexicon">Words</button>
+        <button class="rtab-btn" data-right-tab="events">Events</button>
+        <button class="rtab-btn" data-right-tab="shared">/shared</button>
       </div>
 
       <div id="rightTab-reports" class="right-view active">
         <div class="right-toolbar">
-          <span>Summaries</span>
+          <span>Briefings</span>
           <button id="forceSweepBtn" class="btn btn-sm btn-primary">New report</button>
         </div>
         <div id="hamzaReportsList" class="scroll-area"></div>
@@ -109,11 +140,14 @@
         </form>
       </div>
 
-      <div id="rightTab-lexicon" class="right-view">
-        <div class="right-toolbar">
-          <input id="lexiconSearch" type="text" placeholder="Search words" />
-        </div>
-        <div id="lexiconList" class="scroll-area"></div>
+      <div id="rightTab-events" class="right-view">
+        <div class="right-toolbar"><span>Social & Life Events</span></div>
+        <div id="lifeEventsList" class="scroll-area"></div>
+      </div>
+
+      <div id="rightTab-shared" class="right-view">
+        <div class="right-toolbar"><span>/shared Updates</span></div>
+        <div id="sharedEventsList" class="scroll-area"></div>
       </div>
     </aside>
   </div>

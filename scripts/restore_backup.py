@@ -15,13 +15,13 @@ from babel.db.repository import initialize_repository
 
 async def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Restore Project Babel DB + /shared + 12 Agent Workspaces from Full + Differential Chain"
+        description="Restore Project Babel from latest.dump (with prev_1..prev_3 fallback) + agent_scripts_latest.tar.gz"
     )
     parser.add_argument(
         "--source",
         choices=["r2", "local"],
         default="r2",
-        help="Restore from Cloudflare R2 ('r2') or local VM backup directory ('local')",
+        help="Restore from Cloudflare R2 ('r2') or local backup directory ('local')",
     )
     args = parser.parse_args()
 

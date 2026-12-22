@@ -19,7 +19,7 @@ _client: Optional[httpx.AsyncClient] = None
 def get_http_client() -> httpx.AsyncClient:
     global _client
     if _client is None or _client.is_closed:
-        _client = httpx.AsyncClient(timeout=httpx.Timeout(22.0, connect=8.0))
+        _client = httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=8.0))
     return _client
 
 
@@ -48,15 +48,15 @@ async def call_gemini(system_prompt: str, user_prompt: str, model: str) -> str:
                     ],
                 }
             ],
-            "generationConfig": {"temperature": 0.85, "maxOutputTokens": 950},
+            "generationConfig": {"temperature": 0.78, "maxOutputTokens": 1800},
         }
     else:
         payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
-                "temperature": 0.85,
-                "maxOutputTokens": 950,
+                "temperature": 0.78,
+                "maxOutputTokens": 1800,
                 "responseMimeType": "application/json",
             },
         }
@@ -97,8 +97,8 @@ async def call_cloudflare(system_prompt: str, user_prompt: str, model: str) -> s
                 },
                 {"role": "user", "content": user_prompt},
             ],
-            "temperature": 0.82,
-            "max_tokens": 900,
+            "temperature": 0.75,
+            "max_tokens": 1800,
         },
     )
     if resp.status_code >= 400:
@@ -135,8 +135,8 @@ async def call_zai(system_prompt: str, user_prompt: str, model: str) -> str:
                 },
                 {"role": "user", "content": user_prompt},
             ],
-            "temperature": 0.82,
-            "max_tokens": 900,
+            "temperature": 0.75,
+            "max_tokens": 1800,
         },
     )
     if resp.status_code >= 400:
@@ -169,11 +169,11 @@ async def call_groq(system_prompt: str, user_prompt: str, model: str) -> str:
             },
             {"role": "user", "content": user_prompt},
         ],
-        "temperature": 0.8,
-        "max_tokens": 1150,
+        "temperature": 0.75,
+        "max_tokens": 2000,
     }
     if any(tag in model.lower() for tag in ("gpt-oss", "qwq", "qwen3")):
-        payload["reasoning_effort"] = "low"
+        payload["reasoning_effort"] = "medium"
 
     client = get_http_client()
     resp = await client.post(
@@ -211,8 +211,8 @@ async def call_cohere(system_prompt: str, user_prompt: str, model: str) -> str:
             },
             {"role": "user", "content": user_prompt},
         ],
-        "temperature": 0.8,
-        "max_tokens": 900,
+        "temperature": 0.75,
+        "max_tokens": 1800,
     }
     if "command-a" in model.lower():
         payload["response_format"] = {"type": "json_object"}
@@ -263,8 +263,8 @@ async def call_openrouter(system_prompt: str, user_prompt: str, model: str) -> s
                 },
                 {"role": "user", "content": user_prompt},
             ],
-            "temperature": 0.8,
-            "max_tokens": 900,
+            "temperature": 0.75,
+            "max_tokens": 1800,
         },
     )
     if resp.status_code >= 400:

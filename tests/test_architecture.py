@@ -4,126 +4,184 @@ import asyncio
 import unittest
 
 from babel.config import settings
-from babel.engine.language_engine import build_resident_prompts, compute_evolution_stage
+from babel.db.repository import (
+    get_channel_messages,
+    insert_message,
+    register_agent,
+    reset_repository_state,
+)
+from babel.engine.cognition_engine import build_resident_prompts
 from babel.habitat.os_gateway import (
     _validate_command_safety,
+    detect_shared_changes,
+    ensure_agent_directories,
     execute_agent_os_command,
+    get_shared_drive_path,
     inspect_all_drives_for_hamza,
+    seed_shared_snapshot,
 )
 from babel.llm.router import extract_json_object, llm_router
-from babel.personas import AGENTS, HAMZA_PROFILE, get_agent, make_dm_channel_id
+from babel.personas import (
+    AGENTS,
+    HAMZA_PROFILE,
+    SEED_AGENTS,
+    create_child_persona,
+    get_agent,
+    make_dm_channel_id,
+    reset_runtime_agents_to_seed,
+)
 
 
 class TestProjectBabelArchitecture(unittest.TestCase):
-    def test_cohort_12_bangladeshi_agents_and_os_split(self) -> None:
-        self.assertEqual(len(AGENTS), 12)
-        males = [a for a in AGENTS if a.gender == "male"]
-        females = [a for a in AGENTS if a.gender == "female"]
-        teens = [a for a in AGENTS if a.is_teen]
-        linux_users = [a for a in AGENTS if a.os == "linux"]
+    def setUp(self) -> None:
+        reset_runtime_agents_to_seed()
+
+    def test_cohort_seed_and_os_split(self) -> None:
+        self.assertEqual(len(SEED_AGENTS), 12)
+        males = [a for a in SEED_AGENTS if a.gender == "male"]
+        females = [a for a in SEED_AGENTS if a.gender == "female"]
+        teens = [a for a in SEED_AGENTS if a.is_teen]
 
         self.assertEqual(len(males), 6)
         self.assertEqual(len(females), 6)
         self.assertEqual({t.id for t in teens}, {"borsha", "sourav"})
-        self.assertEqual(len(linux_users), 12)
-        self.assertTrue(all(a.os == "linux" for a in AGENTS))
-        self.assertTrue(all(a.storage_quota_gb == 30 for a in AGENTS))
+        self.assertTrue(all(a.os == "linux" for a in SEED_AGENTS))
+        self.assertTrue(all(a.storage_quota_gb == 30 for a in SEED_AGENTS))
 
-        # Verify Shuvo & Jannat couple link & Kali Linux Rolling assignment (all others Ubuntu 24.04)
         shuvo = get_agent("shuvo")
         jannat = get_agent("jannat")
         diya = get_agent("diya")
-        prodipti = get_agent("prodipti")
         self.assertIsNotNone(shuvo)
         self.assertIsNotNone(jannat)
         self.assertIn("Kali Linux", shuvo.os_label)
         self.assertIn("Kali Linux", jannat.os_label)
         self.assertIn("Ubuntu 24.04", diya.os_label)
-        self.assertIn("Ubuntu 24.04", prodipti.os_label)
-        self.assertEqual(shuvo.partner_id, "jannat")
-        self.assertEqual(jannat.partner_id, "shuvo")
+        # All founding agents start uncoupled (no romantic partner_id); Shuvo & Jannat are pre-existing AI agent buddies
+        self.assertTrue(all(a.partner_id is None for a in SEED_AGENTS))
+        self.assertTrue(all(a.marital_status == "single" for a in SEED_AGENTS))
+        self.assertIn("Agent Buddy", shuvo.archetype)
+        self.assertIn("Agent Buddy", jannat.archetype)
         self.assertEqual(make_dm_channel_id("shuvo", "jannat"), "dm:jannat_shuvo")
 
-    def test_undercover_hamza_airgap_and_ai_self_awareness_in_prompts(self) -> None:
-        self.assertEqual(HAMZA_PROFILE["full_name"], "Hamza Ali Mazari")
-        self.assertEqual(HAMZA_PROFILE["name"], "Hamza")
+        from babel.db.repository import _initial_relationship_seed
+        aff, tr, rom, status, vibe = _initial_relationship_seed(shuvo, jannat)
+        self.assertEqual(status, "close_friend")
+        self.assertEqual(rom, 0)
+        self.assertGreaterEqual(aff, 80)
+        self.assertGreaterEqual(tr, 80)
+        self.assertIn("Agent Buddies", vibe)
 
+    def test_autonomous_cognition_prompts_and_airgap(self) -> None:
+        self.assertEqual(HAMZA_PROFILE["full_name"], "Hamza Ali Mazari")
         diya = get_agent("diya")
         assert diya is not None
-        stage = compute_evolution_stage(10, 4, 2)
+
         prompts = build_resident_prompts(
             speaker=diya,
             channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
-            stage_info=stage,
-            scene_spark="Testing protocol compression",
+            scene_spark="Open-ended curiosity",
             recent_messages=[],
             commons_digest=[],
-            known_lexicon=[],
-            grammar_rules=[],
             recalled_memories=[],
             relationships=[],
             recent_own_os_logs=[],
+            shared_updates=[
+                {
+                    "action": "created",
+                    "file_path": "news_fetcher.py",
+                    "author_name": "Rifat",
+                    "summary": "Fetches Prothom Alo headlines",
+                }
+            ],
+            recent_life_events=[],
         )
         combined = (prompts["system_prompt"] + "\n" + prompts["user_prompt"]).lower()
 
-        # Invariant 1: Residents explicitly know none of them are human
-        self.assertIn("none of you are human", combined)
-        self.assertIn("autonomous ai agents", combined)
+        # Strict AI identity, unrestricted human-like thinking & unforced solo-is-valid autonomy
+        self.assertIn("never biological humans", combined)
+        self.assertIn("zero restriction on how you think", combined)
+        self.assertIn("100% optional background capabilities", combined)
+        self.assertIn("staying completely solo and independent forever", combined)
+        self.assertIn("full free will", combined)
+        self.assertIn("prothom alo", combined)
+        self.assertIn("news_fetcher.py", combined)
 
-        # Invariant 2: Strict air-gap — resident prompt NEVER mentions Hamza or Lapdog
+        # Strict observer air-gap
         self.assertNotIn("hamza", combined)
         self.assertNotIn("mazari", combined)
-        self.assertNotIn("lapdog", combined)
 
-        # Invariant 3: 100% International English (NO Bengali script, NO Banglish)
-        self.assertIn("100% international english", combined)
-        self.assertIn("no bengali", combined)
-        self.assertIn("no banglish", combined)
+        # Legacy conlang fields purged from prompt schema
+        self.assertNotIn("coined_token", combined)
+        self.assertNotIn("bangla_gloss", combined)
+        self.assertNotIn("grammar_shift", combined)
 
-        # Invariant 4: Strangers don't know each other's hidden backgrounds at start
-        self.assertIn("stranger", combined)
-        self.assertNotIn("encyclopedic polymath", combined)
+        # Deep cognitive loop present
+        self.assertIn("perceive", combined)
+        self.assertIn("reason", combined)
+        self.assertIn("execute & verify", combined)
 
-        # Couple exception: Shuvo KNOWS Jannat as his partner from day one
-        shuvo = get_agent("shuvo")
-        assert shuvo is not None
-        shuvo_prompts = build_resident_prompts(
-            speaker=shuvo,
-            channel={"id": "dm:jannat_shuvo", "type": "dm", "participants": ["jannat", "shuvo"]},
-            stage_info=stage,
-            scene_spark="Couple check-in",
-            recent_messages=[],
-            commons_digest=[],
-            known_lexicon=[],
-            grammar_rules=[],
-            recalled_memories=[],
-            relationships=[],
-            recent_own_os_logs=[],
-        )
-        self.assertIn("romantic partner", shuvo_prompts["system_prompt"].lower())
-        self.assertIn("stranger", shuvo_prompts["system_prompt"].lower())
+    def test_dynamic_next_gen_child_agent_registration(self) -> None:
+        async def _spawn() -> None:
+            await reset_repository_state()
+            shuvo = get_agent("shuvo")
+            jannat = get_agent("jannat")
+            assert shuvo is not None and jannat is not None
+
+            child = create_child_persona(
+                parent_a=shuvo,
+                parent_b=jannat,
+                child_name="Ayaan",
+                gender="male",
+                trait_hint="loves cryptography and robotics",
+            )
+            self.assertEqual(child.generation, 2)
+            self.assertEqual(set(child.parent_ids), {"shuvo", "jannat"})
+            ensure_agent_directories(child.id)
+            await register_agent(child)
+            self.assertIsNotNone(get_agent(child.id))
+            self.assertEqual(len(AGENTS), 13)
+            # Clean up back to Day-0
+            await reset_repository_state()
+
+        asyncio.run(_spawn())
+
+    def test_shared_storage_change_detection(self) -> None:
+        seed_shared_snapshot()
+        shared = get_shared_drive_path()
+        test_file = shared / "colony_util_test.py"
+        try:
+            test_file.write_text("print('hello colony')\n", encoding="utf-8")
+            created_events = detect_shared_changes(author_id="diya", author_name="Diya")
+            self.assertTrue(
+                any(e["action"] == "created" and e["file_path"] == "colony_util_test.py" for e in created_events)
+            )
+
+            test_file.write_text("print('hello colony v2')\n", encoding="utf-8")
+            mod_events = detect_shared_changes(author_id="rifat", author_name="Rifat")
+            self.assertTrue(
+                any(e["action"] == "modified" and e["file_path"] == "colony_util_test.py" for e in mod_events)
+            )
+        finally:
+            test_file.unlink(missing_ok=True)
+            detect_shared_changes(author_id="system", author_name="System")
 
     def test_airgap_and_azure_imds_command_blocker(self) -> None:
         shuvo = get_agent("shuvo")
         rafi = get_agent("rafi")
         assert shuvo is not None and rafi is not None
 
-        # Block Azure Instance Metadata Service
         self.assertIsNotNone(
             _validate_command_safety(shuvo, "curl http://169.254.169.254/metadata/instance")
         )
-        # Block reading .env secrets
         self.assertIsNotNone(_validate_command_safety(shuvo, "cat ../../.env"))
-        # Block cross-agent private 30GB drive snooping
         self.assertIsNotNone(_validate_command_safety(rafi, "dir ../agents/jannat/workspace"))
-        # Allow legitimate local Python / file commands
-        self.assertIsNone(_validate_command_safety(shuvo, "python3 -c \"print(hex(255))\""))
+        self.assertIsNone(_validate_command_safety(shuvo, 'python3 -c "print(2 + 2)"'))
 
     def test_isolated_os_execution_and_hamza_drive_inspection(self) -> None:
         res = asyncio.run(
             execute_agent_os_command(
                 "rafi",
-                'python -c "open(\'hello_rafi.txt\',\'w\').write(\'0101_test\'); print(\'rafi_ok\')"',
+                'python -c "open(\'hello_rafi.txt\',\'w\').write(\'day0_ok\'); print(\'rafi_ok\')"',
                 "test personal 30GB workspace",
             )
         )
@@ -132,26 +190,27 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         self.assertIn("rafi_ok", res["stdout"])
 
         report = inspect_all_drives_for_hamza()
-        self.assertEqual(len(report["agents"]), 12)
+        self.assertGreaterEqual(len(report["agents"]), 12)
         rafi_drive = next(d for d in report["agents"] if d["agent_id"] == "rafi")
         self.assertEqual(rafi_drive["quota_gb"], 30)
         self.assertTrue(any("hello_rafi.txt" in f["path"] for f in rafi_drive["recent_files"]))
 
     def test_robust_json_extractor_and_6_provider_pool(self) -> None:
-        raw = "<think>internal reasoning</think>\n```json\n{\"spoken_text\": \"areh vai :: 0x9F\"}\n```"
+        raw = '<think>internal reasoning</think>\n```json\n{"spoken_text": "hello world"}\n```'
         parsed = extract_json_object(raw)
-        self.assertEqual(parsed["spoken_text"], "areh vai :: 0x9F")
+        self.assertEqual(parsed["spoken_text"], "hello world")
 
         telemetry = llm_router.get_telemetry()
         self.assertEqual(
             set(telemetry.keys()),
             {"gemini", "cloudflare", "zai", "groq", "cohere", "openrouter"},
         )
-        # Verify all 6 providers in .env are detected as configured
         configured_count = sum(1 for v in telemetry.values() if v["configured"])
-        self.assertEqual(configured_count, len([p for p in settings.providers.values() if p.is_configured]))
+        self.assertEqual(
+            configured_count, len([p for p in settings.providers.values() if p.is_configured])
+        )
 
-    def test_fastapi_health_bootstrap_and_dashboard_routes(self) -> None:
+    def test_fastapi_routes_without_legacy_conlang_fields(self) -> None:
         import httpx
         from babel.api.app import app, lifespan
 
@@ -173,73 +232,118 @@ class TestProjectBabelArchitecture(unittest.TestCase):
                     b = await client.get("/api/bootstrap", headers=auth_headers)
                     self.assertEqual(b.status_code, 200)
                     payload = b.json()
-                    self.assertEqual(len(payload["agents"]), 12)
+                    self.assertGreaterEqual(len(payload["agents"]), 12)
                     self.assertEqual(payload["hamza"]["full_name"], "Hamza Ali Mazari")
-                    self.assertIn("backup", payload)
+                    self.assertIn("life_events", payload)
+                    self.assertIn("shared_events", payload)
+                    self.assertNotIn("lexicon", payload)
+                    self.assertNotIn("grammar_rules", payload)
+                    self.assertNotIn("stage", payload)
+
+                    sh = await client.get("/api/shared", headers=auth_headers)
+                    self.assertEqual(sh.status_code, 200)
+                    ev = await client.get("/api/life-events", headers=auth_headers)
+                    self.assertEqual(ev.status_code, 200)
 
                     ui = await client.get("/")
                     self.assertEqual(ui.status_code, 200)
-                    self.assertIn("Hamza Ali Mazari", ui.text)
+                    self.assertIn("Hamza", ui.text)
+                    self.assertNotIn("lexiconSearch", ui.text)
+                    self.assertNotIn("showGlossToggle", ui.text)
 
         asyncio.run(_probe())
 
-    def test_full_and_differential_backup_restore_roundtrip(self) -> None:
-        from babel.backup.manager import backup_manager
-        from babel.backup.r2_client import r2_client
-        from babel.db.repository import (
-            get_channel_messages,
-            initialize_repository,
-            insert_message,
+    def test_fixed_layout_backup_rotation_logs_and_restore_fallback(self) -> None:
+        from babel.backup.manager import (
+            ALLOWED_DUMP_NAMES,
+            LATEST_DUMP_NAME,
+            SCRIPTS_ARCHIVE_NAME,
+            backup_manager,
         )
-        from babel.habitat.os_gateway import get_shared_drive_path
+        from babel.backup.r2_client import r2_client
+        from babel.db.repository import insert_os_command_log
 
-        # Temporarily disable live R2 network upload inside offline unit test
         orig_bucket = r2_client.bucket
         r2_client.bucket = ""
 
         async def _roundtrip() -> None:
             try:
-                await initialize_repository()
-                await insert_message(
-                    channel_id="commons",
-                    sender_id="diya",
-                    sender_name="Diya",
-                    content="base full msg :: 0x01",
-                    bangla_gloss="প্রথম মেসেজ",
+                await reset_repository_state()
+                backup_dir = settings.backup_local_dir
+                dumps_dir = backup_dir / "dumps"
+                backup_dir.mkdir(parents=True, exist_ok=True)
+                dumps_dir.mkdir(parents=True, exist_ok=True)
+
+                # Seed legacy files that must be cleaned up automatically
+                legacy_full = backup_dir / "full_cycle_20260101T000000Z.tar.gz"
+                legacy_diff = backup_dir / "diff_cycle_20260101T000000Z_20260101T060000Z.tar.gz"
+                legacy_dump = dumps_dir / "babel_20260101T000000Z.dump"
+                legacy_full.write_bytes(b"old")
+                legacy_diff.write_bytes(b"old")
+                legacy_dump.write_bytes(b"old")
+
+                # Add a shared file + message + OS log for Rifat
+                shared_file = get_shared_drive_path() / "shared_backup_test.txt"
+                shared_file.write_text("colony_hub_fixed_v5", encoding="utf-8")
+                await insert_os_command_log(
+                    agent_id="rifat",
+                    agent_name="Rifat",
+                    os_type="linux",
+                    purpose="check backup log",
+                    command="echo rifat_log_ok",
+                    exit_code=0,
+                    stdout_snippet="rifat_log_ok",
+                    stderr_snippet="",
+                    storage_used_bytes=128,
                 )
-                full_res = await backup_manager.run_backup(mode="full")
-                self.assertEqual(full_res["mode"], "full")
 
-                # Add differential DB message + /shared file AFTER full backup
-                await insert_message(
-                    channel_id="commons",
-                    sender_id="shuvo",
-                    sender_name="Shuvo",
-                    content="diff cipher msg :: 010110",
-                    bangla_gloss="ডিফারেনশিয়াল কোড মেসেজ",
-                )
-                secret_file = get_shared_drive_path() / "cipher_key_test.txt"
-                secret_file.write_text("0x9F_SHUVO_JANNAT", encoding="utf-8")
+                # Run 5 consecutive backups to verify max-4 dump rotation
+                for i in range(1, 6):
+                    await insert_message(
+                        channel_id="commons",
+                        sender_id="rifat",
+                        sender_name="Rifat",
+                        content=f"backup snapshot msg {i}",
+                    )
+                    res = await backup_manager.run_backup()
+                    self.assertEqual(res["dump_file"], LATEST_DUMP_NAME)
+                    self.assertEqual(res["scripts_archive"], SCRIPTS_ARCHIVE_NAME)
 
-                diff_res = await backup_manager.run_backup(mode="diff")
-                self.assertEqual(diff_res["mode"], "diff")
-                self.assertGreaterEqual(diff_res["row_counts"]["messages"], 1)
+                # Legacy archives/dumps are gone
+                self.assertFalse(legacy_full.exists())
+                self.assertFalse(legacy_diff.exists())
+                self.assertFalse(legacy_dump.exists())
 
-                # Simulate disaster: delete the shared file and restore from Full + Diff chain
-                secret_file.unlink()
-                self.assertFalse(secret_file.exists())
+                # Only ONE tar.gz archive exists at backup root
+                tarballs = sorted(p.name for p in backup_dir.glob("*.tar.gz"))
+                self.assertEqual(tarballs, [SCRIPTS_ARCHIVE_NAME])
 
+                # Strictly 4 dump files exist in dumps/
+                dumps = sorted(p.name for p in dumps_dir.glob("*.dump"))
+                self.assertEqual(dumps, sorted(ALLOWED_DUMP_NAMES))
+
+                # Per-agent logs exist in single logs/ folder
+                rifat_log = backup_dir / "logs" / "Rifat.log"
+                self.assertTrue(rifat_log.exists())
+                log_text = rifat_log.read_text(encoding="utf-8")
+                self.assertIn("echo rifat_log_ok", log_text)
+                self.assertIn("backup snapshot msg 5", log_text)
+
+                # Restore from latest.dump + single scripts archive
+                shared_file.unlink()
                 restored = await backup_manager.restore_latest(source="local")
-                self.assertIsNotNone(restored["full_restored"])
-                self.assertIsNotNone(restored["diff_overlaid"])
-                self.assertTrue(secret_file.exists())
-                self.assertEqual(secret_file.read_text(encoding="utf-8"), "0x9F_SHUVO_JANNAT")
-
+                self.assertEqual(restored["dump_restored"], LATEST_DUMP_NAME)
+                self.assertEqual(restored["scripts_archive_restored"], SCRIPTS_ARCHIVE_NAME)
+                self.assertTrue(shared_file.exists())
+                self.assertEqual(shared_file.read_text(encoding="utf-8"), "colony_hub_fixed_v5")
                 msgs = await get_channel_messages("commons", limit=50)
-                texts = [m["content"] for m in msgs]
-                self.assertIn("base full msg :: 0x01", texts)
-                self.assertIn("diff cipher msg :: 010110", texts)
-                secret_file.unlink(missing_ok=True)
+                self.assertIn("backup snapshot msg 5", [m["content"] for m in msgs])
+
+                # Verify automatic fallback to prev_1.dump if latest.dump is missing
+                (dumps_dir / LATEST_DUMP_NAME).unlink()
+                fallback = await backup_manager.restore_latest(source="local")
+                self.assertEqual(fallback["dump_restored"], "prev_1.dump")
+                shared_file.unlink(missing_ok=True)
             finally:
                 r2_client.bucket = orig_bucket
 

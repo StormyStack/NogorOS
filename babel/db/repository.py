@@ -8,10 +8,26 @@ from typing import Any, Dict, List, Optional, Tuple
 from babel.db.pool import emit_wiretap_event, get_db_backend, get_pool, init_pg_pool
 from babel.personas import (
     AGENTS,
+    SEED_AGENTS,
     AgentPersona,
     get_agent,
     make_dm_channel_id,
     make_pair_key,
+    reset_runtime_agents_to_seed,
+    sync_runtime_agents,
+    upsert_runtime_agent,
+)
+
+_JSON_COLS = (
+    "participants",
+    "witnesses",
+    "parent_ids",
+    "long_term_goals",
+    "actor_ids",
+    "metadata",
+    "initiative_highlights",
+    "social_highlights",
+    "os_activity_highlights",
 )
 
 
@@ -24,18 +40,38 @@ def _serialize_row(record: Any) -> Dict[str, Any]:
     for k, v in list(d.items()):
         if isinstance(v, datetime):
             d[k] = v.isoformat()
-        elif k in (
-            "participants",
-            "witnesses",
-            "known_by",
-            "decoded_highlights",
-            "os_activity_highlights",
-        ) and isinstance(v, str):
+        elif k in _JSON_COLS and isinstance(v, str):
             try:
                 d[k] = json.loads(v)
             except Exception:
                 pass
     return d
+
+
+def _row_to_persona(row: Dict[str, Any]) -> AgentPersona:
+    return AgentPersona(
+        id=row["id"],
+        name=row["name"],
+        gender=row["gender"],
+        age=int(row["age"]),
+        is_teen=bool(row.get("is_teen", False)),
+        avatar=row.get("avatar", "🤖"),
+        color=row.get("color", "#38bdf8"),
+        os=row.get("os", "linux"),
+        os_label=row.get("os_label", "Ubuntu 24.04 LTS (root)"),
+        storage_quota_gb=int(row.get("storage_quota_gb", 30)),
+        iq_tier=row.get("iq_tier", "Autonomous Mind"),
+        smartness_score=float(row.get("smartness_score", 8.5)),
+        archetype=row.get("archetype", ""),
+        partner_id=row.get("partner_id"),
+        personality=row.get("personality", ""),
+        cognitive_profile=row.get("cognitive_profile", ""),
+        generation=int(row.get("generation", 1)),
+        parent_ids=list(row.get("parent_ids") or []),
+        marital_status=row.get("marital_status", "single"),
+        long_term_goals=list(row.get("long_term_goals") or []),
+        scratchpad=row.get("scratchpad", ""),
+    )
 
 
 def _to_vector_literal(vec: Optional[List[float]]) -> Optional[str]:
@@ -53,33 +89,49 @@ def _cosine_sim(a: Optional[List[float]], b: Optional[List[float]]) -> float:
     return dot / (na * nb or 1.0)
 
 
-def _initial_relationship_seed(a: AgentPersona, b: AgentPersona) -> Tuple[int, str]:
+def _initial_relationship_seed(a: AgentPersona, b: AgentPersona) -> Tuple[int, int, int, str, str]:
+    """Returns (affinity, trust, romance, status, vibe)."""
     pair = {a.id, b.id}
     if pair == {"shuvo", "jannat"}:
-        return 95, "Pre-existing Hacker Couple (Bonded via Hacking)"
-    return 25, "Stranger (Never Met)"
+        return 85, 90, 0, "close_friend", "Pre-existing AI Agent Buddies (Security & CTF Partners)"
+    return 25, 30, 0, "stranger", "Stranger (Never Met)"
 
 
 class _MemoryMirror:
     def __init__(self) -> None:
+        self.agents: Dict[str, Dict[str, Any]] = {}
         self.channels: Dict[str, Dict[str, Any]] = {}
         self.messages: List[Dict[str, Any]] = []
         self.os_logs: List[Dict[str, Any]] = []
         self.memories: List[Dict[str, Any]] = []
-        self.lexicon: Dict[str, Dict[str, Any]] = {}
-        self.grammar_rules: Dict[str, Dict[str, Any]] = {}
         self.relationships: Dict[str, Dict[str, Any]] = {}
+        self.life_events: List[Dict[str, Any]] = []
+        self.shared_file_events: List[Dict[str, Any]] = []
         self.hamza_reports: List[Dict[str, Any]] = []
         self.hamza_chats: List[Dict[str, Any]] = []
-        self.seq = {"msg": 1, "os": 1, "mem": 1, "gram": 1, "rep": 1, "chat": 1}
+        self.seq = {"msg": 1, "os": 1, "mem": 1, "evt": 1, "sh": 1, "rep": 1, "chat": 1}
+
+    def clear_all(self) -> None:
+        self.agents.clear()
+        self.channels.clear()
+        self.messages.clear()
+        self.os_logs.clear()
+        self.memories.clear()
+        self.relationships.clear()
+        self.life_events.clear()
+        self.shared_file_events.clear()
+        self.hamza_reports.clear()
+        self.hamza_chats.clear()
+        self.seq = {"msg": 1, "os": 1, "mem": 1, "evt": 1, "sh": 1, "rep": 1, "chat": 1}
 
 
 _mem = _MemoryMirror()
 
 
-async def initialize_repository() -> dict:
-    info = await init_pg_pool()
-    all_ids = [a.id for a in AGENTS]
+async def reset_repository_state() -> dict:
+    """Wipes all database tables (or memory mirror) and re-seeds a clean Day-0 slate."""
+    _mem.clear_all()
+    reset_runtime_agents_to_seed()
 
     if get_db_backend() == "postgresql_19":
         pool = get_pool()
@@ -87,9 +139,38 @@ async def initialize_repository() -> dict:
         async with pool.acquire() as conn:
             await conn.execute(
                 """
+                TRUNCATE hamza_chats, hamza_reports, shared_file_events, life_events,
+                         agent_memories, messages, os_command_logs, relationships,
+                         channels, agents, settings
+                RESTART IDENTITY CASCADE
+                """
+            )
+    return await initialize_repository()
+
+
+async def initialize_repository() -> dict:
+    info = await init_pg_pool()
+
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        async with pool.acquire() as conn:
+            # Seed founding agents only if registry is empty (preserving next-gen children on restart)
+            existing_count = int(await conn.fetchval("SELECT COUNT(*)::int FROM agents") or 0)
+            if existing_count == 0:
+                for a in SEED_AGENTS:
+                    await _insert_agent_pg(conn, a)
+
+            rows = await conn.fetch("SELECT * FROM agents ORDER BY generation ASC, created_at ASC, id ASC")
+            personas = [_row_to_persona(_serialize_row(r)) for r in rows]
+            sync_runtime_agents(personas)
+            all_ids = [a.id for a in AGENTS]
+
+            await conn.execute(
+                """
                 INSERT INTO channels (id, type, name, participants, last_activity_at, message_count)
                 VALUES ('commons', 'group', '#commons (Public)', $1::jsonb, NOW(), 0)
-                ON CONFLICT (id) DO NOTHING
+                ON CONFLICT (id) DO UPDATE SET participants = $1::jsonb
                 """,
                 json.dumps(all_ids),
             )
@@ -97,21 +178,34 @@ async def initialize_repository() -> dict:
                 for b in AGENTS[idx + 1 :]:
                     key = make_pair_key(a.id, b.id)
                     first_id, second_id = sorted((a.id, b.id))
-                    affinity, vibe = _initial_relationship_seed(a, b)
+                    affinity, trust, romance, status, vibe = _initial_relationship_seed(a, b)
                     await conn.execute(
                         """
-                        INSERT INTO relationships (pair_key, agent_a, agent_b, affinity, vibe)
-                        VALUES ($1, $2, $3, $4, $5)
+                        INSERT INTO relationships (pair_key, agent_a, agent_b, affinity, trust, romance, status, vibe)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                         ON CONFLICT (pair_key) DO NOTHING
                         """,
                         key,
                         first_id,
                         second_id,
                         affinity,
+                        trust,
+                        romance,
+                        status,
                         vibe,
                     )
         await get_or_create_dm_channel("shuvo", "jannat")
     else:
+        if not _mem.agents:
+            for a in SEED_AGENTS:
+                d = a.to_dict()
+                d["created_at"] = _now_iso()
+                d["updated_at"] = _now_iso()
+                _mem.agents[a.id] = d
+        personas = [_row_to_persona(r) for r in _mem.agents.values()]
+        sync_runtime_agents(personas)
+        all_ids = [a.id for a in AGENTS]
+
         if "commons" not in _mem.channels:
             _mem.channels["commons"] = {
                 "id": "commons",
@@ -121,17 +215,23 @@ async def initialize_repository() -> dict:
                 "last_activity_at": _now_iso(),
                 "message_count": 0,
             }
+        else:
+            _mem.channels["commons"]["participants"] = all_ids
+
         for idx, a in enumerate(AGENTS):
             for b in AGENTS[idx + 1 :]:
                 key = make_pair_key(a.id, b.id)
                 if key not in _mem.relationships:
                     first_id, second_id = sorted((a.id, b.id))
-                    affinity, vibe = _initial_relationship_seed(a, b)
+                    affinity, trust, romance, status, vibe = _initial_relationship_seed(a, b)
                     _mem.relationships[key] = {
                         "pair_key": key,
                         "agent_a": first_id,
                         "agent_b": second_id,
                         "affinity": affinity,
+                        "trust": trust,
+                        "romance": romance,
+                        "status": status,
                         "vibe": vibe,
                         "last_interaction_note": "",
                         "dm_count": 0,
@@ -142,17 +242,176 @@ async def initialize_repository() -> dict:
     return info
 
 
+async def _insert_agent_pg(conn: Any, agent: AgentPersona) -> Dict[str, Any]:
+    row = await conn.fetchrow(
+        """
+        INSERT INTO agents
+        (id, name, gender, age, is_teen, generation, avatar, color, os, os_label,
+         storage_quota_gb, iq_tier, smartness_score, archetype, partner_id, parent_ids,
+         marital_status, personality, cognitive_profile, long_term_goals, scratchpad)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19,$20::jsonb,$21)
+        ON CONFLICT (id) DO NOTHING
+        RETURNING *
+        """,
+        agent.id,
+        agent.name,
+        agent.gender,
+        int(agent.age),
+        bool(agent.is_teen),
+        int(agent.generation),
+        agent.avatar,
+        agent.color,
+        agent.os,
+        agent.os_label,
+        int(agent.storage_quota_gb),
+        agent.iq_tier,
+        float(agent.smartness_score),
+        agent.archetype,
+        agent.partner_id,
+        json.dumps(agent.parent_ids),
+        agent.marital_status,
+        agent.personality,
+        agent.cognitive_profile,
+        json.dumps(agent.long_term_goals),
+        agent.scratchpad,
+    )
+    return _serialize_row(row) if row else agent.to_dict()
+
+
+async def register_agent(agent: AgentPersona) -> Dict[str, Any]:
+    """Persists a newly spawned next-generation agent into the DB registry and joins #commons."""
+    upsert_runtime_agent(agent)
+    all_ids = [a.id for a in AGENTS]
+
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        async with pool.acquire() as conn:
+            saved = await _insert_agent_pg(conn, agent)
+            await conn.execute(
+                "UPDATE channels SET participants = $1::jsonb WHERE id = 'commons'",
+                json.dumps(all_ids),
+            )
+            for peer in AGENTS:
+                if peer.id == agent.id:
+                    continue
+                is_parent = peer.id in agent.parent_ids
+                is_sibling = bool(agent.parent_ids) and bool(set(peer.parent_ids) & set(agent.parent_ids))
+                if is_parent:
+                    aff, tr, rom, st, vibe = 92, 95, 0, "parent_child", f"Family (Parent ↔ Child)"
+                elif is_sibling:
+                    aff, tr, rom, st, vibe = 78, 80, 0, "sibling", "Siblings"
+                else:
+                    aff, tr, rom, st, vibe = 40, 45, 0, "acquaintance", "Colony Newborn"
+                key = make_pair_key(agent.id, peer.id)
+                first_id, second_id = sorted((agent.id, peer.id))
+                await conn.execute(
+                    """
+                    INSERT INTO relationships (pair_key, agent_a, agent_b, affinity, trust, romance, status, vibe)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                    ON CONFLICT (pair_key) DO NOTHING
+                    """,
+                    key, first_id, second_id, aff, tr, rom, st, vibe,
+                )
+        return saved
+
+    d = agent.to_dict()
+    d["created_at"] = _now_iso()
+    d["updated_at"] = _now_iso()
+    _mem.agents[agent.id] = d
+    if "commons" in _mem.channels:
+        _mem.channels["commons"]["participants"] = all_ids
+    for peer in AGENTS:
+        if peer.id == agent.id:
+            continue
+        is_parent = peer.id in agent.parent_ids
+        is_sibling = bool(agent.parent_ids) and bool(set(peer.parent_ids) & set(agent.parent_ids))
+        if is_parent:
+            aff, tr, rom, st, vibe = 92, 95, 0, "parent_child", "Family (Parent ↔ Child)"
+        elif is_sibling:
+            aff, tr, rom, st, vibe = 78, 80, 0, "sibling", "Siblings"
+        else:
+            aff, tr, rom, st, vibe = 40, 45, 0, "acquaintance", "Colony Newborn"
+        key = make_pair_key(agent.id, peer.id)
+        first_id, second_id = sorted((agent.id, peer.id))
+        _mem.relationships[key] = {
+            "pair_key": key,
+            "agent_a": first_id,
+            "agent_b": second_id,
+            "affinity": aff,
+            "trust": tr,
+            "romance": rom,
+            "status": st,
+            "vibe": vibe,
+            "last_interaction_note": "",
+            "dm_count": 0,
+            "updated_at": _now_iso(),
+        }
+    return d
+
+
+async def update_agent_cognition(
+    agent_id: str,
+    *,
+    long_term_goals: Optional[List[str]] = None,
+    scratchpad: Optional[str] = None,
+    partner_id: Optional[str] = None,
+    marital_status: Optional[str] = None,
+) -> Optional[AgentPersona]:
+    agent = get_agent(agent_id)
+    if agent is None:
+        return None
+    if long_term_goals is not None:
+        agent.long_term_goals = [str(g).strip()[:200] for g in long_term_goals if str(g).strip()][:8]
+    if scratchpad is not None:
+        agent.scratchpad = str(scratchpad).strip()[:1200]
+    if partner_id is not None:
+        agent.partner_id = partner_id or None
+    if marital_status is not None and marital_status in ("single", "dating", "engaged", "married"):
+        agent.marital_status = marital_status
+    upsert_runtime_agent(agent)
+
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        await pool.execute(
+            """
+            UPDATE agents
+            SET long_term_goals = $2::jsonb,
+                scratchpad = $3,
+                partner_id = $4,
+                marital_status = $5,
+                updated_at = NOW()
+            WHERE id = $1
+            """,
+            agent.id,
+            json.dumps(agent.long_term_goals),
+            agent.scratchpad,
+            agent.partner_id,
+            agent.marital_status,
+        )
+    else:
+        if agent.id in _mem.agents:
+            _mem.agents[agent.id]["long_term_goals"] = list(agent.long_term_goals)
+            _mem.agents[agent.id]["scratchpad"] = agent.scratchpad
+            _mem.agents[agent.id]["partner_id"] = agent.partner_id
+            _mem.agents[agent.id]["marital_status"] = agent.marital_status
+            _mem.agents[agent.id]["updated_at"] = _now_iso()
+    return agent
+
+
+async def list_all_agents() -> List[Dict[str, Any]]:
+    return [a.to_dict() for a in AGENTS]
+
+
 async def get_or_create_dm_channel(id_a: str, id_b: str) -> Dict[str, Any]:
     a, b = sorted((id_a, id_b))
     channel_id = make_dm_channel_id(a, b)
     ag_a = get_agent(a)
     ag_b = get_agent(b)
-    is_couple = {a, b} == {"jannat", "shuvo"}
-    name = (
-        f"{ag_a.name if ag_a else a} ❤️ {ag_b.name if ag_b else b}"
-        if is_couple
-        else f"{ag_a.name if ag_a else a} ↔ {ag_b.name if ag_b else b}"
-    )
+    is_couple = bool(ag_a and ag_b and ag_a.partner_id == b and ag_b.partner_id == a)
+    sep = "❤️" if is_couple else "↔"
+    name = f"{ag_a.name if ag_a else a} {sep} {ag_b.name if ag_b else b}"
     participants = [a, b]
 
     if get_db_backend() == "postgresql_19":
@@ -163,7 +422,7 @@ async def get_or_create_dm_channel(id_a: str, id_b: str) -> Dict[str, Any]:
                 """
                 INSERT INTO channels (id, type, name, participants, last_activity_at, message_count)
                 VALUES ($1, 'dm', $2, $3::jsonb, NOW(), 0)
-                ON CONFLICT (id) DO NOTHING
+                ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
                 """,
                 channel_id,
                 name,
@@ -181,6 +440,8 @@ async def get_or_create_dm_channel(id_a: str, id_b: str) -> Dict[str, Any]:
             "last_activity_at": _now_iso(),
             "message_count": 0,
         }
+    else:
+        _mem.channels[channel_id]["name"] = name
     return _mem.channels[channel_id]
 
 
@@ -197,18 +458,13 @@ async def list_channels() -> List[Dict[str, Any]]:
         return [_serialize_row(r) for r in rows]
 
     items = list(_mem.channels.values())
-    items.sort(
-        key=lambda c: (0 if c["id"] == "commons" else 1, c["last_activity_at"]),
+    commons = [c for c in items if c["id"] == "commons"]
+    others = sorted(
+        [c for c in items if c["id"] != "commons"],
+        key=lambda c: c["last_activity_at"],
+        reverse=True,
     )
-    if len(items) > 1:
-        commons = [c for c in items if c["id"] == "commons"]
-        others = sorted(
-            [c for c in items if c["id"] != "commons"],
-            key=lambda c: c["last_activity_at"],
-            reverse=True,
-        )
-        return [*commons, *others]
-    return items
+    return [*commons, *others]
 
 
 async def insert_os_command_log(
@@ -222,6 +478,7 @@ async def insert_os_command_log(
     stdout_snippet: str,
     stderr_snippet: str,
     storage_used_bytes: int,
+    step_number: int = 1,
 ) -> Dict[str, Any]:
     if get_db_backend() == "postgresql_19":
         pool = get_pool()
@@ -230,8 +487,8 @@ async def insert_os_command_log(
             """
             INSERT INTO os_command_logs
             (agent_id, agent_name, os_type, purpose, command, exit_code,
-             stdout_snippet, stderr_snippet, storage_used_bytes)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+             stdout_snippet, stderr_snippet, storage_used_bytes, step_number)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
             RETURNING *
             """,
             agent_id,
@@ -243,6 +500,7 @@ async def insert_os_command_log(
             stdout_snippet,
             stderr_snippet,
             storage_used_bytes,
+            int(step_number),
         )
         return _serialize_row(row)
 
@@ -257,6 +515,7 @@ async def insert_os_command_log(
         "stdout_snippet": stdout_snippet,
         "stderr_snippet": stderr_snippet,
         "storage_used_bytes": storage_used_bytes,
+        "step_number": int(step_number),
         "created_at": _now_iso(),
     }
     _mem.seq["os"] += 1
@@ -302,13 +561,11 @@ async def insert_message(
     sender_id: str,
     sender_name: str,
     content: str,
-    bangla_gloss: str = "",
-    english_gloss: str = "",
+    reasoning: str = "",
+    plan_note: str = "",
     subtext: str = "",
     provider_used: str = "gemini",
     model_used: str = "",
-    evolution_stage: int = 1,
-    coined_token: Optional[str] = None,
     os_action_id: Optional[int] = None,
     is_event: bool = False,
 ) -> Dict[str, Any]:
@@ -319,22 +576,20 @@ async def insert_message(
             row = await conn.fetchrow(
                 """
                 INSERT INTO messages
-                (channel_id, sender_id, sender_name, content, bangla_gloss, english_gloss,
-                 subtext, provider_used, model_used, evolution_stage, coined_token, os_action_id, is_event)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                (channel_id, sender_id, sender_name, content, reasoning, plan_note,
+                 subtext, provider_used, model_used, os_action_id, is_event)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
                 RETURNING *
                 """,
                 channel_id,
                 sender_id,
                 sender_name,
                 content,
-                bangla_gloss,
-                english_gloss,
+                reasoning,
+                plan_note,
                 subtext,
                 provider_used,
                 model_used,
-                evolution_stage,
-                coined_token,
                 os_action_id,
                 is_event,
             )
@@ -354,13 +609,11 @@ async def insert_message(
         "sender_id": sender_id,
         "sender_name": sender_name,
         "content": content,
-        "bangla_gloss": bangla_gloss,
-        "english_gloss": english_gloss,
+        "reasoning": reasoning,
+        "plan_note": plan_note,
         "subtext": subtext,
         "provider_used": provider_used,
         "model_used": model_used,
-        "evolution_stage": evolution_stage,
-        "coined_token": coined_token,
         "os_action_id": os_action_id,
         "is_event": is_event,
         "created_at": _now_iso(),
@@ -377,7 +630,7 @@ async def insert_message(
             "message_id": entry["id"],
             "channel_id": channel_id,
             "sender_id": sender_id,
-            "coined_token": coined_token,
+            "is_event": is_event,
         }
     )
     return entry
@@ -425,14 +678,24 @@ async def get_counts() -> Dict[str, int]:
         pool = get_pool()
         assert pool is not None
         m = await pool.fetchval("SELECT COUNT(*)::int FROM messages")
-        l = await pool.fetchval("SELECT COUNT(*)::int FROM lexicon")
         o = await pool.fetchval("SELECT COUNT(*)::int FROM os_command_logs")
-        return {"messages": int(m or 0), "lexicon": int(l or 0), "os_actions": int(o or 0)}
+        a = await pool.fetchval("SELECT COUNT(*)::int FROM agents")
+        e = await pool.fetchval("SELECT COUNT(*)::int FROM life_events")
+        s = await pool.fetchval("SELECT COUNT(*)::int FROM shared_file_events")
+        return {
+            "messages": int(m or 0),
+            "os_actions": int(o or 0),
+            "agents": int(a or len(AGENTS)),
+            "life_events": int(e or 0),
+            "shared_events": int(s or 0),
+        }
 
     return {
         "messages": len(_mem.messages),
-        "lexicon": len(_mem.lexicon),
         "os_actions": len(_mem.os_logs),
+        "agents": len(AGENTS),
+        "life_events": len(_mem.life_events),
+        "shared_events": len(_mem.shared_file_events),
     }
 
 
@@ -443,6 +706,7 @@ async def insert_agent_memory(
     witnesses: List[str],
     embedding: Optional[List[float]],
     importance: int = 6,
+    memory_kind: str = "episodic",
 ) -> Optional[Dict[str, Any]]:
     if not summary_text.strip():
         return None
@@ -453,15 +717,17 @@ async def insert_agent_memory(
         vec_lit = _to_vector_literal(embedding)
         row = await pool.fetchrow(
             """
-            INSERT INTO agent_memories (source_message_id, summary_text, witnesses, embedding, importance)
-            VALUES ($1, $2, $3::jsonb, $4::vector, $5)
-            RETURNING id, summary_text, witnesses, importance, created_at
+            INSERT INTO agent_memories
+              (source_message_id, summary_text, witnesses, embedding, importance, memory_kind)
+            VALUES ($1, $2, $3::jsonb, $4::vector, $5, $6)
+            RETURNING id, summary_text, witnesses, importance, memory_kind, created_at
             """,
             source_message_id,
             summary_text.strip(),
             json.dumps(sorted(set(witnesses))),
             vec_lit,
             importance,
+            memory_kind,
         )
         return _serialize_row(row)
 
@@ -472,6 +738,7 @@ async def insert_agent_memory(
         "witnesses": sorted(set(witnesses)),
         "embedding": embedding,
         "importance": importance,
+        "memory_kind": memory_kind,
         "created_at": _now_iso(),
     }
     _mem.seq["mem"] += 1
@@ -480,7 +747,7 @@ async def insert_agent_memory(
 
 
 async def recall_agent_memories(
-    agent_id: str, query_embedding: Optional[List[float]], limit: int = 3
+    agent_id: str, query_embedding: Optional[List[float]], limit: int = 6
 ) -> List[Dict[str, Any]]:
     if get_db_backend() == "postgresql_19":
         pool = get_pool()
@@ -489,11 +756,11 @@ async def recall_agent_memories(
         if vec_lit:
             rows = await pool.fetch(
                 """
-                SELECT summary_text, importance, created_at,
+                SELECT summary_text, importance, memory_kind, created_at,
                        (1 - (embedding <=> $2::vector)) AS similarity
                 FROM agent_memories
                 WHERE witnesses ? $1 AND embedding IS NOT NULL
-                ORDER BY embedding <=> $2::vector
+                ORDER BY (embedding <=> $2::vector) - (importance * 0.015)
                 LIMIT $3
                 """,
                 agent_id,
@@ -505,10 +772,10 @@ async def recall_agent_memories(
 
         rows = await pool.fetch(
             """
-            SELECT summary_text, importance, created_at
+            SELECT summary_text, importance, memory_kind, created_at
             FROM agent_memories
             WHERE witnesses ? $1
-            ORDER BY id DESC
+            ORDER BY importance DESC, id DESC
             LIMIT $2
             """,
             agent_id,
@@ -519,7 +786,11 @@ async def recall_agent_memories(
     eligible = [m for m in _mem.memories if agent_id in m["witnesses"]]
     if query_embedding and any(m.get("embedding") for m in eligible):
         scored = [
-            {**m, "similarity": _cosine_sim(m.get("embedding"), query_embedding)}
+            {
+                **m,
+                "similarity": _cosine_sim(m.get("embedding"), query_embedding)
+                + (m.get("importance", 5) * 0.015),
+            }
             for m in eligible
         ]
         scored.sort(key=lambda x: x["similarity"], reverse=True)
@@ -527,206 +798,11 @@ async def recall_agent_memories(
     return list(reversed(eligible[-limit:]))
 
 
-async def upsert_lexicon_entry(
-    *,
-    token: str,
-    token_kind: str = "slang",
-    meaning_bn: str = "",
-    meaning_en: str = "",
-    etymology: str = "",
-    coined_by: str,
-    origin_channel: str,
-    witnesses: List[str],
-) -> Optional[Dict[str, Any]]:
-    clean = (token or "").strip()[:64]
-    if not clean:
-        return None
-    normalized = clean.lower()
-    unique_witnesses = sorted(set(witnesses))
-
-    if get_db_backend() == "postgresql_19":
-        pool = get_pool()
-        assert pool is not None
-        row = await pool.fetchrow(
-            """
-            INSERT INTO lexicon
-            (token, normalized, token_kind, meaning_bn, meaning_en, etymology,
-             coined_by, origin_channel, known_by, usage_count)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,1)
-            ON CONFLICT (normalized) DO UPDATE SET
-              usage_count = lexicon.usage_count + 1,
-              meaning_bn = CASE WHEN EXCLUDED.meaning_bn <> '' THEN EXCLUDED.meaning_bn ELSE lexicon.meaning_bn END,
-              meaning_en = CASE WHEN EXCLUDED.meaning_en <> '' THEN EXCLUDED.meaning_en ELSE lexicon.meaning_en END,
-              known_by = (
-                SELECT jsonb_agg(DISTINCT elem)
-                FROM jsonb_array_elements_text(lexicon.known_by || EXCLUDED.known_by) AS elem
-              ),
-              updated_at = NOW()
-            RETURNING *
-            """,
-            clean,
-            normalized,
-            token_kind,
-            meaning_bn,
-            meaning_en or meaning_bn or "Emergent colony symbol",
-            etymology,
-            coined_by,
-            origin_channel,
-            json.dumps(unique_witnesses),
-        )
-        return _serialize_row(row)
-
-    existing = _mem.lexicon.get(normalized)
-    if existing:
-        existing["usage_count"] += 1
-        if meaning_bn:
-            existing["meaning_bn"] = meaning_bn
-        if meaning_en:
-            existing["meaning_en"] = meaning_en
-        existing["known_by"] = sorted(set([*existing["known_by"], *unique_witnesses]))
-        existing["updated_at"] = _now_iso()
-        return existing
-
-    created = {
-        "token": clean,
-        "normalized": normalized,
-        "token_kind": token_kind,
-        "meaning_bn": meaning_bn,
-        "meaning_en": meaning_en or meaning_bn or "Emergent colony symbol",
-        "etymology": etymology,
-        "coined_by": coined_by,
-        "origin_channel": origin_channel,
-        "known_by": unique_witnesses,
-        "usage_count": 1,
-        "created_at": _now_iso(),
-        "updated_at": _now_iso(),
-    }
-    _mem.lexicon[normalized] = created
-    return created
-
-
-async def propagate_word_witnesses(
-    spoken_text: str, witnesses: List[str]
-) -> List[str]:
-    if not spoken_text or not witnesses:
-        return []
-    full = await get_full_lexicon(150)
-    lowered = spoken_text.lower()
-    leaked: List[str] = []
-
-    for item in full:
-        if item["normalized"] in lowered:
-            prev_len = len(item["known_by"])
-            merged = sorted(set([*item["known_by"], *witnesses]))
-            if len(merged) > prev_len:
-                if get_db_backend() == "postgresql_19":
-                    pool = get_pool()
-                    assert pool is not None
-                    await pool.execute(
-                        """
-                        UPDATE lexicon
-                        SET usage_count = usage_count + 1,
-                            known_by = $2::jsonb,
-                            updated_at = NOW()
-                        WHERE normalized = $1
-                        """,
-                        item["normalized"],
-                        json.dumps(merged),
-                    )
-                else:
-                    item["usage_count"] += 1
-                    item["known_by"] = merged
-                    item["updated_at"] = _now_iso()
-
-                if prev_len <= 2 and len(merged) >= 10:
-                    leaked.append(item["token"])
-    return leaked
-
-
-async def get_known_lexicon_for_agent(
-    agent_id: str, limit: int = 36
-) -> List[Dict[str, Any]]:
-    if get_db_backend() == "postgresql_19":
-        pool = get_pool()
-        assert pool is not None
-        rows = await pool.fetch(
-            """
-            SELECT token, token_kind, meaning_bn, meaning_en, origin_channel, usage_count
-            FROM lexicon
-            WHERE known_by ? $1
-            ORDER BY usage_count DESC, updated_at DESC
-            LIMIT $2
-            """,
-            agent_id,
-            limit,
-        )
-        return [_serialize_row(r) for r in rows]
-
-    items = [w for w in _mem.lexicon.values() if agent_id in w["known_by"]]
-    items.sort(key=lambda w: w["usage_count"], reverse=True)
-    return items[:limit]
-
-
-async def get_full_lexicon(limit: int = 120) -> List[Dict[str, Any]]:
-    if get_db_backend() == "postgresql_19":
-        pool = get_pool()
-        assert pool is not None
-        rows = await pool.fetch(
-            "SELECT * FROM lexicon ORDER BY updated_at DESC LIMIT $1", limit
-        )
-        return [_serialize_row(r) for r in rows]
-
-    items = list(_mem.lexicon.values())
-    items.sort(key=lambda w: w["updated_at"], reverse=True)
-    return items[:limit]
-
-
-async def upsert_grammar_rule(
-    pattern: str, explanation_bn: str = "", explanation_en: str = ""
-) -> Optional[Dict[str, Any]]:
-    clean = (pattern or "").strip()
-    if not clean:
-        return None
-    if get_db_backend() == "postgresql_19":
-        pool = get_pool()
-        assert pool is not None
-        row = await pool.fetchrow(
-            """
-            INSERT INTO grammar_rules (pattern, explanation_bn, explanation_en)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (pattern) DO UPDATE SET
-              explanation_bn = CASE WHEN EXCLUDED.explanation_bn <> '' THEN EXCLUDED.explanation_bn ELSE grammar_rules.explanation_bn END,
-              explanation_en = CASE WHEN EXCLUDED.explanation_en <> '' THEN EXCLUDED.explanation_en ELSE grammar_rules.explanation_en END
-            RETURNING *
-            """,
-            clean,
-            explanation_bn,
-            explanation_en or explanation_bn,
-        )
-        return _serialize_row(row)
-
-    row = {
-        "id": _mem.seq["gram"],
-        "pattern": clean,
-        "explanation_bn": explanation_bn,
-        "explanation_en": explanation_en or explanation_bn,
-        "discovered_at": _now_iso(),
-    }
-    _mem.seq["gram"] += 1
-    _mem.grammar_rules[clean] = row
-    return row
-
-
-async def get_grammar_rules(limit: int = 30) -> List[Dict[str, Any]]:
-    if get_db_backend() == "postgresql_19":
-        pool = get_pool()
-        assert pool is not None
-        rows = await pool.fetch(
-            "SELECT * FROM grammar_rules ORDER BY id DESC LIMIT $1", limit
-        )
-        return [_serialize_row(r) for r in rows]
-
-    return list(reversed(list(_mem.grammar_rules.values())[-limit:]))
+_VALID_REL_STATUSES = {
+    "stranger", "acquaintance", "friend", "close_friend",
+    "rival", "collaborator", "dating", "engaged", "married",
+    "parent_child", "sibling",
+}
 
 
 async def update_relationship_edge(
@@ -734,6 +810,9 @@ async def update_relationship_edge(
     agent_a: str,
     agent_b: str,
     delta: int = 0,
+    trust_delta: int = 0,
+    romance_delta: int = 0,
+    status: str = "",
     new_vibe: str = "",
     note: str = "",
     is_dm: bool = False,
@@ -742,19 +821,35 @@ async def update_relationship_edge(
         return None
     key = make_pair_key(agent_a, agent_b)
     first, second = sorted((agent_a, agent_b))
+    clean_status = status.strip().lower() if status else ""
+    if clean_status not in _VALID_REL_STATUSES:
+        clean_status = ""
 
     if get_db_backend() == "postgresql_19":
         pool = get_pool()
         assert pool is not None
         row = await pool.fetchrow(
             """
-            INSERT INTO relationships (pair_key, agent_a, agent_b, affinity, vibe, last_interaction_note, dm_count)
-            VALUES ($1, $2, $3, GREATEST(5, LEAST(99, 52 + $4)), COALESCE(NULLIF($5,''), 'Colony Peers'), $6, CASE WHEN $7 THEN 1 ELSE 0 END)
+            INSERT INTO relationships
+              (pair_key, agent_a, agent_b, affinity, trust, romance, status, vibe, last_interaction_note, dm_count)
+            VALUES (
+              $1, $2, $3,
+              GREATEST(1, LEAST(100, 30 + $4)),
+              GREATEST(1, LEAST(100, 30 + $5)),
+              GREATEST(0, LEAST(100, $6)),
+              COALESCE(NULLIF($7,''), 'acquaintance'),
+              COALESCE(NULLIF($8,''), 'Acquaintance'),
+              $9,
+              CASE WHEN $10 THEN 1 ELSE 0 END
+            )
             ON CONFLICT (pair_key) DO UPDATE SET
-              affinity = GREATEST(5, LEAST(99, relationships.affinity + $4)),
-              vibe = CASE WHEN $5 <> '' THEN $5 ELSE relationships.vibe END,
-              last_interaction_note = CASE WHEN $6 <> '' THEN $6 ELSE relationships.last_interaction_note END,
-              dm_count = relationships.dm_count + CASE WHEN $7 THEN 1 ELSE 0 END,
+              affinity = GREATEST(1, LEAST(100, relationships.affinity + $4)),
+              trust = GREATEST(1, LEAST(100, relationships.trust + $5)),
+              romance = GREATEST(0, LEAST(100, relationships.romance + $6)),
+              status = CASE WHEN $7 <> '' THEN $7 ELSE relationships.status END,
+              vibe = CASE WHEN $8 <> '' THEN $8 ELSE relationships.vibe END,
+              last_interaction_note = CASE WHEN $9 <> '' THEN $9 ELSE relationships.last_interaction_note END,
+              dm_count = relationships.dm_count + CASE WHEN $10 THEN 1 ELSE 0 END,
               updated_at = NOW()
             RETURNING *
             """,
@@ -762,6 +857,9 @@ async def update_relationship_edge(
             first,
             second,
             int(delta),
+            int(trust_delta),
+            int(romance_delta),
+            clean_status,
             new_vibe,
             note,
             is_dm,
@@ -774,13 +872,20 @@ async def update_relationship_edge(
             "pair_key": key,
             "agent_a": first,
             "agent_b": second,
-            "affinity": 52,
-            "vibe": "Colony Peers",
+            "affinity": 30,
+            "trust": 30,
+            "romance": 0,
+            "status": "acquaintance",
+            "vibe": "Acquaintance",
             "last_interaction_note": "",
             "dm_count": 0,
         },
     )
-    cur["affinity"] = max(5, min(99, cur["affinity"] + int(delta)))
+    cur["affinity"] = max(1, min(100, int(cur["affinity"]) + int(delta)))
+    cur["trust"] = max(1, min(100, int(cur.get("trust", 30)) + int(trust_delta)))
+    cur["romance"] = max(0, min(100, int(cur.get("romance", 0)) + int(romance_delta)))
+    if clean_status:
+        cur["status"] = clean_status
     if new_vibe:
         cur["vibe"] = new_vibe
     if note:
@@ -800,7 +905,7 @@ async def get_relationships_for_agent(agent_id: str) -> List[Dict[str, Any]]:
             """
             SELECT * FROM relationships
             WHERE agent_a = $1 OR agent_b = $1
-            ORDER BY affinity DESC
+            ORDER BY affinity DESC, romance DESC
             """,
             agent_id,
         )
@@ -811,23 +916,133 @@ async def get_relationships_for_agent(agent_id: str) -> List[Dict[str, Any]]:
         for r in _mem.relationships.values()
         if r["agent_a"] == agent_id or r["agent_b"] == agent_id
     ]
-    rels.sort(key=lambda r: r["affinity"], reverse=True)
+    rels.sort(key=lambda r: (r["affinity"], r.get("romance", 0)), reverse=True)
     return rels
 
 
-async def get_top_relationships(limit: int = 22) -> List[Dict[str, Any]]:
+async def get_top_relationships(limit: int = 25) -> List[Dict[str, Any]]:
     if get_db_backend() == "postgresql_19":
         pool = get_pool()
         assert pool is not None
         rows = await pool.fetch(
-            "SELECT * FROM relationships ORDER BY affinity DESC, dm_count DESC LIMIT $1",
+            "SELECT * FROM relationships ORDER BY affinity DESC, romance DESC, dm_count DESC LIMIT $1",
             limit,
         )
         return [_serialize_row(r) for r in rows]
 
     rels = list(_mem.relationships.values())
-    rels.sort(key=lambda r: (r["affinity"], r["dm_count"]), reverse=True)
+    rels.sort(key=lambda r: (r["affinity"], r.get("romance", 0), r["dm_count"]), reverse=True)
     return rels[:limit]
+
+
+async def insert_life_event(
+    *,
+    event_type: str,
+    actor_ids: List[str],
+    title: str,
+    description: str = "",
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    meta = metadata or {}
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        row = await pool.fetchrow(
+            """
+            INSERT INTO life_events (event_type, actor_ids, title, description, metadata)
+            VALUES ($1, $2::jsonb, $3, $4, $5::jsonb)
+            RETURNING *
+            """,
+            event_type,
+            json.dumps(actor_ids),
+            title,
+            description,
+            json.dumps(meta),
+        )
+        return _serialize_row(row)
+
+    entry = {
+        "id": _mem.seq["evt"],
+        "event_type": event_type,
+        "actor_ids": list(actor_ids),
+        "title": title,
+        "description": description,
+        "metadata": meta,
+        "created_at": _now_iso(),
+    }
+    _mem.seq["evt"] += 1
+    _mem.life_events.append(entry)
+    return entry
+
+
+async def get_recent_life_events(limit: int = 25) -> List[Dict[str, Any]]:
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        rows = await pool.fetch(
+            "SELECT * FROM life_events ORDER BY id DESC LIMIT $1", limit
+        )
+        return [_serialize_row(r) for r in rows]
+
+    return list(reversed(_mem.life_events[-limit:]))
+
+
+async def insert_shared_file_event(
+    *,
+    action: str,
+    file_path: str,
+    author_id: str,
+    author_name: str,
+    size_bytes: int,
+    sha256: str = "",
+    summary: str = "",
+) -> Dict[str, Any]:
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        row = await pool.fetchrow(
+            """
+            INSERT INTO shared_file_events
+              (action, file_path, author_id, author_name, size_bytes, sha256, summary)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING *
+            """,
+            action,
+            file_path,
+            author_id,
+            author_name,
+            int(size_bytes),
+            sha256,
+            summary,
+        )
+        return _serialize_row(row)
+
+    entry = {
+        "id": _mem.seq["sh"],
+        "action": action,
+        "file_path": file_path,
+        "author_id": author_id,
+        "author_name": author_name,
+        "size_bytes": int(size_bytes),
+        "sha256": sha256,
+        "summary": summary,
+        "created_at": _now_iso(),
+    }
+    _mem.seq["sh"] += 1
+    _mem.shared_file_events.append(entry)
+    return entry
+
+
+async def get_recent_shared_file_events(limit: int = 20) -> List[Dict[str, Any]]:
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        rows = await pool.fetch(
+            "SELECT * FROM shared_file_events ORDER BY id DESC LIMIT $1", limit
+        )
+        return [_serialize_row(r) for r in rows]
+
+    return list(reversed(_mem.shared_file_events[-limit:]))
 
 
 async def insert_hamza_report(
@@ -835,9 +1050,9 @@ async def insert_hamza_report(
     report_lang: str,
     headline: str,
     summary: str,
-    decoded_highlights: List[Any],
+    initiative_highlights: List[Any],
+    social_highlights: List[Any],
     os_activity_highlights: List[Any],
-    language_drift_percent: int,
     messages_analyzed: int,
 ) -> Dict[str, Any]:
     if get_db_backend() == "postgresql_19":
@@ -846,17 +1061,17 @@ async def insert_hamza_report(
         row = await pool.fetchrow(
             """
             INSERT INTO hamza_reports
-            (report_lang, headline, summary, decoded_highlights, os_activity_highlights,
-             language_drift_percent, messages_analyzed)
-            VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7)
+            (report_lang, headline, summary, initiative_highlights, social_highlights,
+             os_activity_highlights, messages_analyzed)
+            VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7)
             RETURNING *
             """,
             report_lang,
             headline,
             summary,
-            json.dumps(decoded_highlights),
+            json.dumps(initiative_highlights),
+            json.dumps(social_highlights),
             json.dumps(os_activity_highlights),
-            int(language_drift_percent),
             int(messages_analyzed),
         )
         return _serialize_row(row)
@@ -866,9 +1081,9 @@ async def insert_hamza_report(
         "report_lang": report_lang,
         "headline": headline,
         "summary": summary,
-        "decoded_highlights": decoded_highlights,
+        "initiative_highlights": initiative_highlights,
+        "social_highlights": social_highlights,
         "os_activity_highlights": os_activity_highlights,
-        "language_drift_percent": int(language_drift_percent),
         "messages_analyzed": int(messages_analyzed),
         "created_at": _now_iso(),
     }

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 import sys
@@ -14,17 +13,8 @@ from babel.db.repository import initialize_repository
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description="Run Project Babel Full or Differential Backup")
-    parser.add_argument(
-        "--mode",
-        choices=["auto", "full", "diff"],
-        default="auto",
-        help="Backup type: auto (Weekly Full + 6h Diff), full, or diff",
-    )
-    args = parser.parse_args()
-
     await initialize_repository()
-    res = await backup_manager.run_backup(mode=args.mode)
+    res = await backup_manager.run_backup()
     print(json.dumps(res, indent=2, ensure_ascii=False))
     await close_db()
 

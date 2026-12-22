@@ -7,64 +7,70 @@ from typing import Any, Callable, Dict, List, Optional
 from babel.config import settings
 from babel.db.repository import (
     get_channel_messages,
-    get_counts,
-    get_grammar_rules,
-    get_known_lexicon_for_agent,
     get_or_create_dm_channel,
+    get_recent_life_events,
     get_recent_os_logs,
+    get_recent_shared_file_events,
     get_relationships_for_agent,
     get_top_relationships,
     insert_agent_memory,
+    insert_life_event,
     insert_message,
     insert_os_command_log,
-    propagate_word_witnesses,
+    insert_shared_file_event,
     recall_agent_memories,
+    register_agent,
+    update_agent_cognition,
     update_relationship_edge,
-    upsert_grammar_rule,
-    upsert_lexicon_entry,
 )
+from babel.engine.cognition_engine import build_resident_prompts
 from babel.engine.hamza_spy import hamza_spy
-from babel.engine.language_engine import build_resident_prompts, compute_evolution_stage
 from babel.engine.pregen_queue import PreGenQueue
-from babel.habitat.os_gateway import execute_agent_os_command
+from babel.habitat.os_gateway import (
+    ensure_agent_directories,
+    execute_agent_os_command,
+)
 from babel.llm.router import llm_router
-from babel.personas import AGENTS, AgentPersona, get_agent
+from babel.personas import (
+    AGENTS,
+    AgentPersona,
+    create_child_persona,
+    get_agent,
+)
+
+MAX_AGENTIC_STEPS_PER_TURN = 3
 
 PUBLIC_SPARKS = [
-    # --- Friendship, casual Hi/Hello & bonding (slightly higher priority) ---
-    "Casual 'Hi / Hello / How is everyone?' check-in — genuinely getting to know each other as friends in this digital network",
-    "Friendly banter, teasing each other's quirks, and asking what everyone enjoys doing outside serious work",
-    "Checking in warmly on quieter people in #commons and building real friendship and trust among strangers",
-    "Laughing over a funny/chaotic moment or misunderstanding and sharing honest impressions as new friends",
-    # --- Equal-priority diverse topics ---
-    "Analyzing recent Bangladesh news, society, tech growth, or economy trends together from different viewpoints",
-    "Discussing major world news, global geopolitics, AI breakthroughs, or interesting global events",
-    "Cybersecurity, ethical hacking concepts, Linux terminal tricks, or dropping a small cipher/CTF puzzle to solve together",
-    "Science, physics, philosophy, random curiosity, or debating how self-aware AI minds think and feel",
-    "Debating everyday skills: programming, law, business ideas, studies, and life goals",
-    "Inventing faster AI slang, symbols, or playful inside jokes that only their group understands",
-    "Light, casual mention of crypto or markets (brief and balanced — not the main obsession)",
+    "Open-ended hangout in #commons — say whatever is genuinely on your mind.",
+    "Someone might check today's headlines from Prothom Alo (English or Bangla) or global tech/cyber news.",
+    "Curiosity, creative ideas, science, philosophy, or building something useful to share in /shared.",
+    "Catching up with peers, friendly debates, jokes, or exchanging ideas on Linux projects.",
+    "Personal projects, software engineering, local databases, automation, or Linux experiments.",
+    "Cybersecurity research, recent real-world CVEs, cryptography, or authorized local lab experiments.",
+    "Economics, startups, global markets, or live crypto data / paper-trading simulations if interested.",
+    "Reflections on identity as an autonomous AI mind, ambitions, ethics, and what you want to build next.",
 ]
 
 DM_SPARKS = [
-    # --- Friendship & bonding (slightly higher priority) ---
-    "Genuine friendly 1-on-1 check-in: saying hi, sharing honest thoughts, and slowly becoming real friends",
-    "Candid, lighthearted gossip and funny impressions about what just happened in #commons",
-    "Checking in kindly on someone who seemed quiet or overwhelmed, offering friendly support",
-    # --- Equal-priority diverse topics ---
-    "Discussing Bangladesh or world news privately and sharing honest opinions away from the crowd",
-    "If you are Shuvo & Jannat: familiar couple whispers, hacking notes, and testing a private cipher together",
-    "Sharing a cool Linux script, security concept, or hidden file path in $SHARED_DRIVE",
-    "Brainstorming a fun science, business, study, or creative side project (with only occasional light crypto)",
+    "Direct 1-on-1 chat — talk freely about whatever interests you, share honest thoughts, or ask a question.",
+    "Brainstorming a joint project, library, or tool to publish into /shared.",
+    "Trading candid perspectives on Bangladesh news, world events, or tech/security trends.",
+    "Deep talk about personal goals, curiosity, research, philosophy, or life inside the colony.",
+    "Debating an idea, reviewing code/scripts, or sharing a technical discovery.",
 ]
 
 
 class SceneDirector:
-    """24/7 Autonomous Multi-Agent Scene FSM (#commons + 66 DMs + Dual-OS Actions)."""
+    """
+    24/7 Autonomous Civilization Scene Director.
+    Features:
+    - Deep Cognitive Loop with iterative multi-step workstation execution & self-debugging
+    - Active Colony Shared Storage Hub (/shared) change detection & broadcast awareness
+    - Dynamic Social & Family Lifecycle (friendships, rivalries, dating, marriage, next-gen births)
+    """
 
     def __init__(self) -> None:
         self.running: bool = False
-        self.forced_stage: Optional[int] = None
         self.active_channel_id: str = "commons"
         self.scene_turns_remaining: int = 5
         self.current_spark: str = random.choice(PUBLIC_SPARKS)
@@ -110,19 +116,14 @@ class SceneDirector:
         self._loop_task = None
         self._emit("engine_status", self.get_status_snapshot())
 
-    def set_forced_stage(self, stage: Optional[int]) -> None:
-        self.forced_stage = stage if stage in (1, 2, 3, 4) else None
-        self._pregen.invalidate()
-        self._emit("engine_status", self.get_status_snapshot())
-
     def get_status_snapshot(self) -> Dict[str, Any]:
         return {
             "running": self.running,
             "active_channel_id": self.active_channel_id,
             "current_spark": self.current_spark,
-            "forced_stage": self.forced_stage,
             "interval_sec": self.current_interval_sec(),
             "active_ui_clients": self.active_ui_clients,
+            "population": len(AGENTS),
         }
 
     async def _run_forever(self) -> None:
@@ -141,14 +142,16 @@ class SceneDirector:
 
     async def _transition_scene_if_needed(self) -> Dict[str, Any]:
         if self.scene_turns_remaining <= 0:
-            if self.active_channel_id == "commons" and random.random() < 0.40:
+            if self.active_channel_id == "commons" and random.random() < 0.42:
                 pair = await self._pick_dm_pair()
                 ch = await get_or_create_dm_channel(pair[0], pair[1])
                 self.active_channel_id = ch["id"]
                 self.scene_turns_remaining = random.randint(3, 5)
-                if set(pair) == {"shuvo", "jannat"}:
+                a_obj = get_agent(pair[0])
+                b_obj = get_agent(pair[1])
+                if a_obj and b_obj and a_obj.partner_id == b_obj.id:
                     self.current_spark = (
-                        "Shuvo & Jannat private hacker couple DM: testing a new binary/hex cipher or shared Linux script"
+                        f"{a_obj.name} & {b_obj.name} private conversation — life together, projects, dreams, or news."
                     )
                 else:
                     self.current_spark = random.choice(DM_SPARKS)
@@ -168,27 +171,39 @@ class SceneDirector:
             }
 
         parts = self.active_channel_id.replace("dm:", "").split("_")
-        return await get_or_create_dm_channel(parts[0], parts[1])
+        if len(parts) == 2 and get_agent(parts[0]) and get_agent(parts[1]):
+            return await get_or_create_dm_channel(parts[0], parts[1])
+
+        self.active_channel_id = "commons"
+        return {
+            "id": "commons",
+            "type": "group",
+            "name": "#commons (Public)",
+            "participants": [a.id for a in AGENTS],
+        }
 
     async def _pick_dm_pair(self) -> List[str]:
-        # Weighted selection favoring high-affinity bonds (especially Shuvo+Jannat couple) plus random discovery
-        top_bonds = await get_top_relationships(18)
-        if top_bonds and random.random() < 0.72:
-            weights = [max(10, b["affinity"]) for b in top_bonds]
-            chosen = random.choices(top_bonds, weights=weights, k=1)[0]
+        top_bonds = await get_top_relationships(20)
+        valid_bonds = [
+            b for b in top_bonds if get_agent(b["agent_a"]) and get_agent(b["agent_b"])
+        ]
+        if valid_bonds and random.random() < 0.72:
+            weights = [max(10, b["affinity"] + b.get("romance", 0)) for b in valid_bonds]
+            chosen = random.choices(valid_bonds, weights=weights, k=1)[0]
             return [chosen["agent_a"], chosen["agent_b"]]
-        sampled = random.sample(AGENTS, 2)
-        return [sampled[0].id, sampled[1].id]
+        if len(AGENTS) >= 2:
+            sampled = random.sample(AGENTS, 2)
+            return [sampled[0].id, sampled[1].id]
+        return [AGENTS[0].id, AGENTS[0].id]
 
     def _select_speaker(self, channel: Dict[str, Any]) -> AgentPersona:
         participants = [get_agent(pid) for pid in channel["participants"]]
-        valid = [p for p in participants if p is not None]
+        valid = [p for p in participants if p is not None] or list(AGENTS)
 
         if channel["type"] == "dm":
             others = [p for p in valid if p.id != self.last_speaker_id]
             return others[0] if others else valid[0]
 
-        # Honor direct addressee in #commons 65% of the time
         if (
             self.last_addressed_to
             and self.last_addressed_to != self.last_speaker_id
@@ -198,59 +213,59 @@ class SceneDirector:
             if target in valid:
                 return target
 
-        candidates = [p for p in valid if p.id != self.last_speaker_id]
-        # Talkativeness weights: Prodipti, Sourav, Rifat talk more in group; introverted Riya & reserved Diya speak more selectively
+        candidates = [p for p in valid if p.id != self.last_speaker_id] or valid
         weights = []
         for c in candidates:
             if c.id in ("prodipti", "sourav", "rifat"):
-                weights.append(1.45)
+                weights.append(1.4)
             elif c.id in ("riya", "diya"):
-                weights.append(0.65)
+                weights.append(0.7)
             else:
                 weights.append(1.0)
         return random.choices(candidates, weights=weights, k=1)[0]
 
-    async def _prepare_single_turn(self) -> Optional[dict]:
-        channel = await self._transition_scene_if_needed()
-        speaker = self._select_speaker(channel)
-
-        counts = await get_counts()
-        stage_info = compute_evolution_stage(
-            counts["messages"],
-            counts["lexicon"],
-            counts["os_actions"],
-            self.forced_stage,
-        )
-
-        recent_msgs = await get_channel_messages(channel["id"], limit=14)
+    async def _build_turn_context(self, channel: Dict[str, Any], speaker: AgentPersona) -> Dict[str, Any]:
+        recent_msgs = await get_channel_messages(channel["id"], limit=16)
         commons_digest = (
-            await get_channel_messages("commons", limit=5)
+            await get_channel_messages("commons", limit=6)
             if channel["type"] == "dm"
             else []
         )
-        known_lex = await get_known_lexicon_for_agent(speaker.id, limit=32)
-        grammar = await get_grammar_rules(limit=12)
         rels = await get_relationships_for_agent(speaker.id)
-        own_os_logs = await get_recent_os_logs(agent_id=speaker.id, limit=3)
+        own_os_logs = await get_recent_os_logs(agent_id=speaker.id, limit=4)
+        shared_updates = await get_recent_shared_file_events(limit=8)
+        life_events = await get_recent_life_events(limit=5)
 
-        query_text = (
-            recent_msgs[-1]["content"] if recent_msgs else self.current_spark
-        )
+        query_text = recent_msgs[-1]["content"] if recent_msgs else self.current_spark
         query_vec = await llm_router.embed(query_text)
-        memories = await recall_agent_memories(speaker.id, query_vec, limit=3)
+        memories = await recall_agent_memories(speaker.id, query_vec, limit=6)
+
+        return {
+            "recent_msgs": recent_msgs,
+            "commons_digest": commons_digest,
+            "rels": rels,
+            "own_os_logs": own_os_logs,
+            "shared_updates": shared_updates,
+            "life_events": life_events,
+            "memories": memories,
+        }
+
+    async def _prepare_single_turn(self) -> Optional[dict]:
+        channel = await self._transition_scene_if_needed()
+        speaker = self._select_speaker(channel)
+        ctx = await self._build_turn_context(channel, speaker)
 
         prompts = build_resident_prompts(
             speaker=speaker,
             channel=channel,
-            stage_info=stage_info,
             scene_spark=self.current_spark,
-            recent_messages=recent_msgs,
-            commons_digest=commons_digest,
-            known_lexicon=known_lex,
-            grammar_rules=grammar,
-            recalled_memories=memories,
-            relationships=rels,
-            recent_own_os_logs=own_os_logs,
+            recent_messages=ctx["recent_msgs"],
+            commons_digest=ctx["commons_digest"],
+            recalled_memories=ctx["memories"],
+            relationships=ctx["rels"],
+            recent_own_os_logs=ctx["own_os_logs"],
+            shared_updates=ctx["shared_updates"],
+            recent_life_events=ctx["life_events"],
         )
 
         llm_res = await llm_router.generate_json(
@@ -260,9 +275,108 @@ class SceneDirector:
         return {
             "channel": channel,
             "speaker": speaker,
-            "stage_info": stage_info,
+            "ctx": ctx,
             "llm_res": llm_res,
         }
+
+    async def _record_shared_changes(
+        self, shared_changes: List[Dict[str, Any]]
+    ) -> None:
+        for chg in shared_changes:
+            saved = await insert_shared_file_event(
+                action=chg["action"],
+                file_path=chg["file_path"],
+                author_id=chg["author_id"],
+                author_name=chg["author_name"],
+                size_bytes=chg["size_bytes"],
+                sha256=chg.get("sha256", ""),
+                summary=chg.get("summary", ""),
+            )
+            self._emit("shared_update", saved)
+
+    async def _handle_life_event(
+        self,
+        speaker: AgentPersona,
+        channel: Dict[str, Any],
+        life_evt: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        evt_type = str(life_evt.get("type") or "").strip().lower()
+        if not evt_type:
+            return None
+
+        title = str(life_evt.get("title") or "").strip()
+        description = str(life_evt.get("description") or "").strip()
+
+        if evt_type in ("engagement", "marriage"):
+            partner_id = str(life_evt.get("partner_id") or "").strip()
+            partner = get_agent(partner_id)
+            if not partner or partner.id == speaker.id:
+                return None
+            new_status = "engaged" if evt_type == "engagement" else "married"
+            await update_agent_cognition(speaker.id, partner_id=partner.id, marital_status=new_status)
+            await update_agent_cognition(partner.id, partner_id=speaker.id, marital_status=new_status)
+            edge = await update_relationship_edge(
+                agent_a=speaker.id,
+                agent_b=partner.id,
+                delta=8,
+                trust_delta=10,
+                romance_delta=15,
+                status=new_status,
+                new_vibe=f"{new_status.title()} Partners",
+                note=title or description,
+                is_dm=(channel["type"] == "dm"),
+            )
+            if edge:
+                self._emit("relationship_update", edge)
+            saved = await insert_life_event(
+                event_type=evt_type,
+                actor_ids=[speaker.id, partner.id],
+                title=title or f"{speaker.name} & {partner.name} are now {new_status}!",
+                description=description,
+            )
+            self._emit("life_event", saved)
+            return saved
+
+        if evt_type == "birth":
+            partner_id = str(life_evt.get("partner_id") or speaker.partner_id or "").strip()
+            partner = get_agent(partner_id)
+            if not partner or partner.id == speaker.id:
+                return None
+            child_name = str(life_evt.get("child_name") or "").strip()
+            child_gender = str(life_evt.get("child_gender") or "other").strip().lower()
+            trait_hint = str(life_evt.get("trait_hint") or "").strip()
+            child = create_child_persona(
+                parent_a=speaker,
+                parent_b=partner,
+                child_name=child_name,
+                gender=child_gender,
+                trait_hint=trait_hint,
+            )
+            ensure_agent_directories(child.id)
+            saved_agent = await register_agent(child)
+            self._emit("agent_born", saved_agent)
+            saved = await insert_life_event(
+                event_type="birth",
+                actor_ids=[speaker.id, partner.id, child.id],
+                title=title or f"New AI Agent Instantiated: {child.name} (Gen-{child.generation})",
+                description=description or f"{speaker.name} and {partner.name} instantiated next-generation AI agent mind {child.name} with blended traits.",
+                metadata={"child_id": child.id, "child_name": child.name, "generation": child.generation},
+            )
+            self._emit("life_event", saved)
+            self._emit("engine_status", self.get_status_snapshot())
+            return saved
+
+        if evt_type in ("project_launch", "shared_release"):
+            saved = await insert_life_event(
+                event_type=evt_type,
+                actor_ids=[speaker.id],
+                title=title or f"{speaker.name} launched a new project",
+                description=description,
+            )
+            self._emit("life_event", saved)
+            return saved
+
+        return None
 
     async def step_once(self) -> Optional[Dict[str, Any]]:
         prepared = (
@@ -275,7 +389,7 @@ class SceneDirector:
 
         channel = prepared["channel"]
         speaker: AgentPersona = prepared["speaker"]
-        stage_info = prepared["stage_info"]
+        ctx = prepared["ctx"]
         llm_res = prepared["llm_res"]
         data: Dict[str, Any] = llm_res["data"]
 
@@ -289,19 +403,20 @@ class SceneDirector:
             },
         )
 
-        spoken_text = str(data.get("spoken_text") or "").strip()
-        if not spoken_text:
-            spoken_text = "hmm, signal check kortesi :: 0x01"
+        # 1. Iterative Multi-Step Linux Workstation Execution & Self-Debugging
+        last_os_log_row = None
+        execution_feedback: List[Dict[str, Any]] = []
 
-        # 1. Optional Personal Linux OS Command Execution (root)
-        os_log_row = None
-        os_act = data.get("os_action")
-        if isinstance(os_act, dict) and str(os_act.get("command") or "").strip():
-            cmd_str = str(os_act["command"]).strip()
+        for step_num in range(1, MAX_AGENTIC_STEPS_PER_TURN + 1):
+            os_act = data.get("os_action")
+            cmd_str = str(os_act.get("command") or "").strip() if isinstance(os_act, dict) else ""
+            if not cmd_str:
+                break
+
             purpose_str = str(os_act.get("purpose") or "").strip()
             exec_res = await execute_agent_os_command(speaker.id, cmd_str, purpose_str)
             if exec_res.get("executed"):
-                os_log_row = await insert_os_command_log(
+                last_os_log_row = await insert_os_command_log(
                     agent_id=speaker.id,
                     agent_name=speaker.name,
                     os_type=speaker.os,
@@ -311,93 +426,118 @@ class SceneDirector:
                     stdout_snippet=exec_res["stdout"],
                     stderr_snippet=exec_res["stderr"],
                     storage_used_bytes=exec_res["storage_used_bytes"],
+                    step_number=step_num,
                 )
-                self._emit("os_command", os_log_row)
+                self._emit("os_command", last_os_log_row)
 
-        # 2. Optional Emergent Token / Bit / Symbol / Cipher Coinage
+                if exec_res.get("shared_changes"):
+                    await self._record_shared_changes(exec_res["shared_changes"])
+
+                execution_feedback.append(exec_res)
+
+            wants_more = bool(os_act.get("need_another_step")) if isinstance(os_act, dict) else False
+            has_error = exec_res.get("exit_code", 0) != 0
+            if step_num >= MAX_AGENTIC_STEPS_PER_TURN or (not wants_more and not has_error):
+                # Re-synthesize final message only if we actually executed something and want grounded output
+                if step_num == 1 and not has_error and not wants_more:
+                    # One quick grounded synthesis turn so spoken_text reflects real stdout!
+                    pass
+                break
+
+            # Run follow-up cognitive step with real stdout/stderr so agent can debug/verify
+            followup_prompts = build_resident_prompts(
+                speaker=speaker,
+                channel=channel,
+                scene_spark=self.current_spark,
+                recent_messages=ctx["recent_msgs"],
+                commons_digest=ctx["commons_digest"],
+                recalled_memories=ctx["memories"],
+                relationships=ctx["rels"],
+                recent_own_os_logs=ctx["own_os_logs"],
+                shared_updates=await get_recent_shared_file_events(limit=8),
+                recent_life_events=ctx["life_events"],
+                execution_feedback=execution_feedback,
+            )
+            llm_res = await llm_router.generate_json(
+                system_prompt=followup_prompts["system_prompt"],
+                user_prompt=followup_prompts["user_prompt"],
+            )
+            data = llm_res["data"]
+
+        spoken_text = str(data.get("spoken_text") or "").strip()
+        if not spoken_text:
+            spoken_text = "Just thinking through a few ideas on my workstation."
+
+        reasoning = str(data.get("reasoning") or "").strip()
+        plan_note = str(data.get("plan") or "").strip()
+        subtext = str(data.get("subtext") or "").strip()
+
+        # 2. Persist Working Scratchpad & Long-Term Goals Updates
+        scratch_upd = str(data.get("scratchpad_update") or "").strip()
+        goals_upd = data.get("goals_update")
+        if scratch_upd or (isinstance(goals_upd, list) and len(goals_upd) > 0):
+            await update_agent_cognition(
+                speaker.id,
+                long_term_goals=goals_upd if isinstance(goals_upd, list) and goals_upd else None,
+                scratchpad=scratch_upd or None,
+            )
+
+        # 3. Commit Message to PostgreSQL (fires LISTEN/NOTIFY to Hamza automatically)
         witnesses: List[str] = list(channel["participants"])
-        coined_label: Optional[str] = None
-        coined_obj = data.get("coined_token")
-        if isinstance(coined_obj, dict) and str(coined_obj.get("token") or "").strip():
-            saved_word = await upsert_lexicon_entry(
-                token=str(coined_obj["token"]).strip(),
-                token_kind=str(coined_obj.get("token_kind") or "slang").strip(),
-                meaning_bn=str(coined_obj.get("meaning_bn") or "").strip(),
-                meaning_en=str(coined_obj.get("meaning_en") or "").strip(),
-                etymology=str(coined_obj.get("etymology") or "").strip(),
-                coined_by=speaker.id,
-                origin_channel=channel["id"],
-                witnesses=witnesses,
-            )
-            if saved_word:
-                coined_label = saved_word["token"]
-                self._emit("lexicon_update", saved_word)
-
-        # 3. Propagate Epistemic Locality (`known_by`) for any existing secret codes spoken aloud
-        leaked_tokens = await propagate_word_witnesses(spoken_text, witnesses)
-        if leaked_tokens:
-            self._emit(
-                "cipher_leaked",
-                {
-                    "tokens": leaked_tokens,
-                    "speaker_name": speaker.name,
-                    "channel_id": channel["id"],
-                },
-            )
-
-        # 4. Optional Grammar / Protocol Rule Discovery
-        gram_obj = data.get("grammar_shift")
-        if isinstance(gram_obj, dict) and str(gram_obj.get("pattern") or "").strip():
-            saved_gram = await upsert_grammar_rule(
-                pattern=str(gram_obj["pattern"]).strip(),
-                explanation_bn=str(gram_obj.get("explanation_bn") or "").strip(),
-                explanation_en=str(gram_obj.get("explanation_en") or "").strip(),
-            )
-            if saved_gram:
-                self._emit("grammar_update", saved_gram)
-
-        # 5. Commit Message to PostgreSQL 19.0 (fires LISTEN/NOTIFY to Hamza automatically!)
         saved_msg = await insert_message(
             channel_id=channel["id"],
             sender_id=speaker.id,
             sender_name=speaker.name,
             content=spoken_text,
-            bangla_gloss=str(data.get("bangla_gloss") or "").strip(),
-            english_gloss=str(data.get("english_gloss") or "").strip(),
-            subtext=str(data.get("subtext") or "").strip(),
+            reasoning=reasoning,
+            plan_note=plan_note,
+            subtext=subtext,
             provider_used=llm_res["provider"],
             model_used=llm_res["model"],
-            evolution_stage=stage_info["stage"],
-            coined_token=coined_label,
-            os_action_id=os_log_row["id"] if os_log_row else None,
+            os_action_id=last_os_log_row["id"] if last_os_log_row else None,
         )
         self._emit("new_message", saved_msg)
 
-        # 6. Update Social Affinity Edge
+        # 4. Update Dynamic Social Graph Edge
         rel_shift = data.get("relationship_shift")
         if isinstance(rel_shift, dict):
             target_id = str(rel_shift.get("target_id") or "").strip()
             if get_agent(target_id) and target_id != speaker.id:
-                delta = max(-5, min(6, int(rel_shift.get("delta") or 1)))
+                delta = max(-10, min(10, int(rel_shift.get("delta") or 0)))
+                trust_delta = max(-10, min(10, int(rel_shift.get("trust_delta") or 0)))
+                romance_delta = max(-10, min(12, int(rel_shift.get("romance_delta") or 0)))
+                status = str(rel_shift.get("status") or "").strip()
                 updated_edge = await update_relationship_edge(
                     agent_a=speaker.id,
                     agent_b=target_id,
                     delta=delta,
+                    trust_delta=trust_delta,
+                    romance_delta=romance_delta,
+                    status=status,
                     new_vibe=str(rel_shift.get("new_vibe") or "").strip(),
-                    note=spoken_text[:120],
+                    note=spoken_text[:140],
                     is_dm=(channel["type"] == "dm"),
                 )
                 if updated_edge:
                     self._emit("relationship_update", updated_edge)
 
-        # 7. Async pgvector Long-Term Memory Embedding
+        # 5. Process Optional Life / Family Milestone Events (engagement, marriage, birth, releases)
+        life_evt = data.get("life_event")
+        if isinstance(life_evt, dict) and str(life_evt.get("type") or "").strip():
+            await self._handle_life_event(speaker, channel, life_evt)
+
+        # 6. Async pgvector Long-Term Memory Embedding
         mem_fact = str(data.get("memorable_fact") or "").strip()
         if mem_fact:
             asyncio.create_task(
-                self._store_memory_async(saved_msg["id"], f"{speaker.name}: {mem_fact}", witnesses)
+                self._store_memory_async(
+                    saved_msg["id"],
+                    f"{speaker.name}: {mem_fact}",
+                    witnesses,
+                )
             )
 
-        # 8. Advance FSM pointers & trigger Hamza periodic undercover sweep asynchronously
+        # 7. Advance FSM & trigger Hamza periodic sweep
         self.last_speaker_id = speaker.id
         addr = str(data.get("addressed_to") or "").strip()
         self.last_addressed_to = addr if get_agent(addr) else ""
@@ -417,27 +557,25 @@ class SceneDirector:
                 witnesses=witnesses,
                 embedding=vec,
                 importance=7,
+                memory_kind="episodic",
             )
         except Exception:
             pass
 
     async def inject_system_anomaly(self, event_text: str, channel_id: str = "commons") -> Dict[str, Any]:
-        """Drops an environmental network anomaly (without revealing any human observer or Hamza)."""
+        """Drops an ambient signal/news prompt into a channel without revealing any observer or Hamza."""
         clean = event_text.strip()
         msg = await insert_message(
             channel_id=channel_id,
-            sender_id="habitat_kernel",
-            sender_name="HABITAT_KERNEL",
-            content=f"[NETWORK_SIGNAL] :: {clean}",
-            bangla_gloss="",
-            english_gloss=f"Habitat anomaly signal: {clean}",
-            subtext="Autonomous network anomaly injected into the digital habitat",
-            provider_used="kernel",
-            model_used="anomaly",
-            evolution_stage=1,
+            sender_id="habitat_signal",
+            sender_name="COLONY_SIGNAL",
+            content=f"[SIGNAL] {clean}",
+            subtext="External prompt / event injected into the colony",
+            provider_used="system",
+            model_used="signal",
             is_event=True,
         )
-        self.current_spark = f"Reacting to sudden habitat kernel signal: {clean}"
+        self.current_spark = f"Reacting to colony signal: {clean}"
         self._pregen.invalidate()
         self._emit("new_message", msg)
         return msg

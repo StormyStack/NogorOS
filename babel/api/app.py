@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
@@ -15,26 +14,27 @@ from babel.db.pool import close_db, get_db_backend
 from babel.db.repository import (
     get_channel_messages,
     get_counts,
-    get_full_lexicon,
-    get_grammar_rules,
     get_hamza_chats,
     get_hamza_reports,
     get_or_create_dm_channel,
+    get_recent_life_events,
     get_recent_os_logs,
+    get_recent_shared_file_events,
     get_top_relationships,
     initialize_repository,
+    list_all_agents,
     list_channels,
 )
 from babel.engine.hamza_spy import hamza_spy
-from babel.engine.language_engine import compute_evolution_stage
 from babel.engine.scene_director import scene_director
 from babel.habitat.os_gateway import (
     ensure_habitat_directories,
     inspect_all_drives_for_hamza,
+    seed_shared_snapshot,
 )
 from babel.llm.providers import close_http_client
 from babel.llm.router import llm_router
-from babel.personas import AGENTS, HAMZA_PROFILE, get_agent
+from babel.personas import HAMZA_PROFILE, get_agent
 
 
 def verify_admin_auth(
@@ -54,8 +54,9 @@ def verify_admin_auth(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    ensure_habitat_directories()
     await initialize_repository()
+    ensure_habitat_directories()
+    seed_shared_snapshot()
     sse_hub.set_count_listener(scene_director.set_ui_client_count)
     scene_director.bind_broadcaster(sse_hub.broadcast)
     backup_manager.bind_broadcaster(sse_hub.broadcast)
@@ -70,14 +71,10 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Project Babel v4.0 — 12 Bangladeshi AI Agents & Hamza Surveillance Console",
-    version="4.0.0",
+    title="Project Babel v5.0 — Autonomous AI Civilization Console",
+    version="5.0.0",
     lifespan=lifespan,
 )
-
-
-class StageUpdateReq(BaseModel):
-    stage: Optional[int] = None
 
 
 class AnomalyReq(BaseModel):
@@ -95,7 +92,7 @@ class OpenDmReq(BaseModel):
 
 
 class BackupRunReq(BaseModel):
-    mode: str = "auto"
+    mode: str = "standard"
 
 
 class BackupRestoreReq(BaseModel):
@@ -106,7 +103,7 @@ class BackupRestoreReq(BaseModel):
 async def health() -> dict:
     return {
         "status": "ok",
-        "version": "4.0.0",
+        "version": "5.0.0",
         "db_backend": get_db_backend(),
         "deployment_mode": settings.deployment_mode,
         "auth_required": bool(settings.admin_token),
@@ -117,40 +114,53 @@ async def health() -> dict:
 @app.get("/api/bootstrap", dependencies=[Depends(verify_admin_auth)])
 async def bootstrap() -> dict:
     counts = await get_counts()
-    stage = compute_evolution_stage(
-        counts["messages"],
-        counts["lexicon"],
-        counts["os_actions"],
-        scene_director.forced_stage,
-    )
+    agents = await list_all_agents()
     channels = await list_channels()
     commons_msgs = await get_channel_messages("commons", limit=60)
-    lexicon = await get_full_lexicon(120)
-    grammar = await get_grammar_rules(30)
-    relationships = await get_top_relationships(25)
-    os_logs = await get_recent_os_logs(limit=35)
+    relationships = await get_top_relationships(40)
+    life_events = await get_recent_life_events(30)
+    shared_events = await get_recent_shared_file_events(30)
+    os_logs = await get_recent_os_logs(limit=40)
     drives = inspect_all_drives_for_hamza()
     reports = await get_hamza_reports(15)
     chats = await get_hamza_chats(40)
 
     return {
-        "agents": [a.to_dict() for a in AGENTS],
+        "agents": agents,
         "hamza": HAMZA_PROFILE,
         "db_backend": get_db_backend(),
         "counts": counts,
-        "stage": stage,
         "engine": scene_director.get_status_snapshot(),
         "llm_pool": llm_router.get_telemetry(),
         "channels": channels,
         "initial_messages": commons_msgs,
-        "lexicon": lexicon,
-        "grammar_rules": grammar,
         "relationships": relationships,
+        "life_events": life_events,
+        "shared_events": shared_events,
         "os_logs": os_logs,
         "drives": drives,
         "hamza_reports": reports,
         "hamza_chats": chats,
         "backup": await backup_manager.get_status(),
+    }
+
+
+@app.get("/api/agents", dependencies=[Depends(verify_admin_auth)])
+async def get_agents() -> dict:
+    return {"agents": await list_all_agents()}
+
+
+@app.get("/api/life-events", dependencies=[Depends(verify_admin_auth)])
+async def get_life_events(limit: int = 30) -> dict:
+    return {"life_events": await get_recent_life_events(min(100, max(1, limit)))}
+
+
+@app.get("/api/shared", dependencies=[Depends(verify_admin_auth)])
+async def get_shared_hub(limit: int = 30) -> dict:
+    drives = inspect_all_drives_for_hamza()
+    return {
+        "shared_lan": drives["shared_lan"],
+        "events": await get_recent_shared_file_events(min(100, max(1, limit))),
     }
 
 
@@ -187,23 +197,10 @@ async def step_engine() -> dict:
     return {"message": msg, "engine": scene_director.get_status_snapshot()}
 
 
-@app.post("/api/engine/stage", dependencies=[Depends(verify_admin_auth)])
-async def force_stage(req: StageUpdateReq) -> dict:
-    scene_director.set_forced_stage(req.stage)
-    counts = await get_counts()
-    stage = compute_evolution_stage(
-        counts["messages"],
-        counts["lexicon"],
-        counts["os_actions"],
-        scene_director.forced_stage,
-    )
-    return {"stage": stage, "engine": scene_director.get_status_snapshot()}
-
-
 @app.post("/api/engine/anomaly", dependencies=[Depends(verify_admin_auth)])
 async def drop_anomaly(req: AnomalyReq) -> dict:
     if not req.text.strip():
-        raise HTTPException(status_code=400, detail="Anomaly text required")
+        raise HTTPException(status_code=400, detail="Signal text required")
     msg = await scene_director.inject_system_anomaly(req.text, req.channel_id)
     return {"message": msg}
 
@@ -213,6 +210,7 @@ async def habitat_drives() -> dict:
     return {
         "drives": inspect_all_drives_for_hamza(),
         "os_logs": await get_recent_os_logs(limit=40),
+        "shared_events": await get_recent_shared_file_events(limit=30),
         "llm_pool": llm_router.get_telemetry(),
     }
 
@@ -237,10 +235,8 @@ async def get_backup_status() -> dict:
 
 
 @app.post("/api/backup/run", dependencies=[Depends(verify_admin_auth)])
-async def trigger_backup(req: BackupRunReq) -> dict:
-    if req.mode not in ("auto", "full", "diff"):
-        raise HTTPException(status_code=400, detail="mode must be auto, full, or diff")
-    res = await backup_manager.run_backup(mode=req.mode)
+async def trigger_backup(req: BackupRunReq | None = None) -> dict:
+    res = await backup_manager.run_backup(mode=(req.mode if req else "standard"))
     return {"result": res, "status": await backup_manager.get_status()}
 
 

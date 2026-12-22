@@ -6,7 +6,8 @@ const state = {
   selectedChannelId: '__all__',
   messagesByChannel: {},
   allMessages: [],
-  lexicon: [],
+  lifeEvents: [],
+  sharedEvents: [],
   osLogs: [],
   drives: null,
   llmPool: {},
@@ -15,8 +16,8 @@ const state = {
   hamzaChats: [],
   backup: null,
   engine: { running: true },
-  counts: { messages: 0, lexicon: 0, os_actions: 0 },
-  showGloss: true,
+  counts: { messages: 0, os_actions: 0, agents: 0, life_events: 0, shared_events: 0 },
+  showThoughts: false,
   sse: null
 };
 
@@ -36,6 +37,13 @@ function fmtTime(iso) {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
+function shortTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 function osBadgeHtml(agent) {
   if (!agent) return '';
   const lbl = (agent.os_label || '').toLowerCase();
@@ -46,7 +54,7 @@ function osBadgeHtml(agent) {
 function channelDisplayName(channelId) {
   if (channelId === 'commons') return '#commons';
   const ch = state.channels.find((c) => c.id === channelId);
-  if (ch) return ch.name.replace('(সবাই)', '(Public)').trim();
+  if (ch) return ch.name.trim();
   return channelId;
 }
 
@@ -90,7 +98,8 @@ async function loadBootstrap() {
   state.channels = data.channels || [];
   state.messagesByChannel['commons'] = data.initial_messages || [];
   state.allMessages = [...(data.initial_messages || [])];
-  state.lexicon = data.lexicon || [];
+  state.lifeEvents = data.life_events || [];
+  state.sharedEvents = data.shared_events || [];
   state.osLogs = data.os_logs || [];
   state.drives = data.drives || null;
   state.llmPool = data.llm_pool || {};
@@ -99,14 +108,12 @@ async function loadBootstrap() {
   state.hamzaChats = data.hamza_chats || [];
   state.backup = data.backup || null;
   state.engine = data.engine || { running: true };
-  state.counts = data.counts || { messages: 0, lexicon: 0, os_actions: 0 };
+  state.counts = data.counts || state.counts;
 
-  // Always keep the world running 24/7
   if (!state.engine.running) {
     apiFetch('/api/engine/start', { method: 'POST' }).then((e) => (state.engine = e)).catch(() => {});
   }
 
-  renderHeaderCounts();
   renderEngineControls();
   renderChannels();
   renderAgents();
@@ -115,7 +122,8 @@ async function loadBootstrap() {
   renderPoolAndBonds();
   renderHamzaReports();
   renderHamzaChats();
-  renderLexicon();
+  renderLifeEvents();
+  renderSharedEvents();
 }
 
 function connectSse() {
@@ -138,7 +146,6 @@ function connectSse() {
     if (ch) ch.message_count = (ch.message_count || 0) + 1;
 
     document.getElementById('typingIndicator').classList.add('hidden');
-    renderHeaderCounts();
     renderChannels();
     if (state.selectedChannelId === '__all__' || state.selectedChannelId === msg.channel_id) {
       renderMessages();
@@ -156,28 +163,39 @@ function connectSse() {
   es.addEventListener('agent_typing', (e) => {
     const d = JSON.parse(e.data);
     const pill = document.getElementById('typingIndicator');
-    pill.textContent = `${d.agent_name} is typing…`;
+    pill.textContent = `${d.agent_name} is thinking…`;
     pill.classList.remove('hidden');
+  });
+
+  es.addEventListener('agent_born', (e) => {
+    const agent = JSON.parse(e.data);
+    if (!state.agentsById[agent.id]) {
+      state.agents.push(agent);
+      state.agentsById[agent.id] = agent;
+      renderAgents();
+    }
   });
 
   es.addEventListener('os_command', (e) => {
     const log = JSON.parse(e.data);
     state.osLogs.unshift(log);
     state.counts.os_actions += 1;
-    renderHeaderCounts();
     renderDrivesAndOs();
   });
 
-  es.addEventListener('lexicon_update', (e) => {
-    const word = JSON.parse(e.data);
-    const idx = state.lexicon.findIndex((w) => w.normalized === word.normalized);
-    if (idx >= 0) state.lexicon[idx] = word;
-    else {
-      state.lexicon.unshift(word);
-      state.counts.lexicon += 1;
-    }
-    renderHeaderCounts();
-    renderLexicon();
+  es.addEventListener('shared_update', (e) => {
+    const ev = JSON.parse(e.data);
+    state.sharedEvents.unshift(ev);
+    state.counts.shared_events += 1;
+    renderSharedEvents();
+    renderDrivesAndOs();
+  });
+
+  es.addEventListener('life_event', (e) => {
+    const ev = JSON.parse(e.data);
+    state.lifeEvents.unshift(ev);
+    state.counts.life_events += 1;
+    renderLifeEvents();
   });
 
   es.addEventListener('relationship_update', (e) => {
@@ -185,7 +203,7 @@ function connectSse() {
     const idx = state.relationships.findIndex((r) => r.pair_key === edge.pair_key);
     if (idx >= 0) state.relationships[idx] = edge;
     else state.relationships.push(edge);
-    state.relationships.sort((a, b) => b.affinity - a.affinity);
+    state.relationships.sort((a, b) => (b.affinity + (b.romance || 0)) - (a.affinity + (a.romance || 0)));
     renderPoolAndBonds();
   });
 
@@ -193,7 +211,6 @@ function connectSse() {
     const d = JSON.parse(e.data);
     document.getElementById('hamzaStatusDot').className =
       `status-dot ${d.working ? 'working' : 'idle'}`;
-    // keep header tidy
   });
 
   es.addEventListener('hamza_report', (e) => {
@@ -221,12 +238,13 @@ function connectSse() {
   });
 }
 
-function renderHeaderCounts() {
-}
-
 function renderEngineControls() {
   if (state.engine.current_spark) {
     document.getElementById('activeSceneSpark').textContent = state.engine.current_spark;
+  }
+  const popEl = document.getElementById('populationSubtitle');
+  if (popEl) {
+    popEl.textContent = `${state.agents.length} autonomous AI residents`;
   }
 }
 
@@ -239,16 +257,9 @@ function lastMessageFor(channelId) {
   return null;
 }
 
-function shortTime(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
 function channelAvatarHtml(ch) {
   if (ch.type === 'group') return `<div class="ch-avatar">👥</div>`;
-  const ids = (ch.members || ch.member_ids || ch.id.replace(/^dm:/, '').split(/[:|_-]/))
+  const ids = (ch.participants || ch.id.replace(/^dm:/, '').split(/[:|_-]/))
     .map((id) => state.agentsById[id])
     .filter(Boolean);
   if (ids.length >= 2) {
@@ -319,15 +330,27 @@ async function selectChannel(channelId) {
 
 function renderAgents() {
   const el = document.getElementById('agentList');
+  if (!el) return;
+  const popEl = document.getElementById('populationSubtitle');
+  if (popEl) popEl.textContent = `${state.agents.length} autonomous AI residents`;
+
   el.innerHTML = state.agents
     .map((a) => {
-      const coupleTag = a.partner_id ? ' ❤️' : '';
+      const partnerBadge = a.partner_id
+        ? a.marital_status === 'married' ? ' 💍' : a.marital_status === 'engaged' ? ' 💎' : ' ❤️'
+        : '';
+      const genBadge = a.generation > 1 ? ` · Gen-${a.generation}` : '';
+      const goalsHtml = (a.long_term_goals || []).length
+        ? `<div class="person-goals">Goals: ${esc(a.long_term_goals.slice(0, 2).join(' • '))}</div>`
+        : '';
       return `
         <div class="person-card" data-agent="${esc(a.id)}">
           <div class="avatar-circle">${esc(a.avatar)}</div>
           <div style="min-width:0">
-            <div class="person-name" style="color:${esc(a.color)}">${esc(a.name)}${coupleTag}<small>${a.age}${(a.gender || ' ')[0].toUpperCase()}</small></div>
+            <div class="person-name" style="color:${esc(a.color)}">${esc(a.name)}${partnerBadge}<small>${a.age}${(a.gender || ' ')[0].toUpperCase()}${genBadge}</small></div>
             <div class="person-sub">${esc(a.archetype)}</div>
+            ${osBadgeHtml(a)}
+            ${goalsHtml}
           </div>
         </div>`;
     })
@@ -345,8 +368,8 @@ function renderMessages() {
   if (!list.length) {
     feed.innerHTML = `
       <div class="empty-state">
-        No messages here yet.<br/>
-        The conversation will start in a moment.
+        Day 0 — a clean slate.<br/>
+        Conversations will begin shortly.
       </div>`;
     return;
   }
@@ -365,14 +388,11 @@ function renderMessages() {
         ? `in ${channelDisplayName(m.channel_id)}`
         : '';
 
-      const coinedHtml = m.coined_token
-        ? `<div class="coined-pill">New word: ${esc(m.coined_token)}</div>`
-        : '';
-
-      const decodeHtml =
-        state.showGloss && (m.english_gloss || m.subtext)
+      const thoughtHtml =
+        state.showThoughts && (m.reasoning || m.plan_note || m.subtext)
           ? `<div class="msg-decode">
-               ${m.english_gloss ? `<div>${esc(m.english_gloss)}</div>` : ''}
+               ${m.reasoning ? `<div><strong>Thought:</strong> ${esc(m.reasoning)}</div>` : ''}
+               ${m.plan_note ? `<div class="subtext-line"><strong>Plan:</strong> ${esc(m.plan_note)}</div>` : ''}
                ${m.subtext ? `<div class="subtext-line">${esc(m.subtext)}</div>` : ''}
              </div>`
           : '';
@@ -385,10 +405,9 @@ function renderMessages() {
               <span class="msg-author" style="color:${esc(color)}">${esc(m.sender_name)}</span>
               ${routeLabel ? `<span class="msg-route">${esc(routeLabel)}</span>` : ''}
             </div>
-            <div class="msg-bubble" title="${esc(fmtTime(m.created_at))} · ${esc(m.provider_used)}">
+            <div class="msg-bubble" title="${esc(fmtTime(m.created_at))} · ${esc(m.provider_used)} (${esc(m.model_used || '')})">
               <span class="msg-content">${esc(m.content)}</span><span class="msg-time">${shortTime(m.created_at)}</span>
-              ${coinedHtml}
-              ${decodeHtml}
+              ${thoughtHtml}
             </div>
           </div>
         </div>`;
@@ -400,12 +419,14 @@ function renderMessages() {
 }
 
 function renderDrivesAndOs() {
-  if (!document.getElementById('osLogsList')) return;
+  const logsEl = document.getElementById('osLogsList');
+  if (!logsEl) return;
+
   if (state.drives?.shared_lan) {
     const sh = state.drives.shared_lan;
     const filesTxt = (sh.files || []).map((f) => f.path).join(', ') || 'No shared files yet';
     document.getElementById('sharedDriveCard').innerHTML = `
-      <strong>🔗 Shared LAN Drive (${esc(sh.path)})</strong> —
+      <strong>🔗 Colony Shared Storage Hub (${esc(sh.path)})</strong> —
       <span>${sh.used_mb} MB / ${sh.quota_gb} GB Quota</span>
       <div style="color:#94a3b8;font-size:11.5px;margin-top:4px">Files: <code>${esc(filesTxt)}</code></div>`;
   }
@@ -430,7 +451,6 @@ function renderDrivesAndOs() {
       .join('');
   }
 
-  const logsEl = document.getElementById('osLogsList');
   logsEl.innerHTML = state.osLogs.length
     ? state.osLogs
         .slice(0, 25)
@@ -438,7 +458,7 @@ function renderDrivesAndOs() {
           (l) => `
           <div class="os-log-card">
             <div style="color:#38bdf8;margin-bottom:4px">
-              [${esc(l.os_type.toUpperCase())}] <strong>${esc(l.agent_name)}</strong> — ${esc(l.purpose || 'command')} (exit=${l.exit_code})
+              [LINUX · step ${l.step_number || 1}] <strong>${esc(l.agent_name)}</strong> — ${esc(l.purpose || 'command')} (exit=${l.exit_code})
             </div>
             <div style="color:#fbbf24">$ ${esc(l.command)}</div>
             ${l.stdout_snippet ? `<pre style="color:#cbd5e1;margin-top:5px;white-space:pre-wrap">${esc(l.stdout_snippet)}</pre>` : ''}
@@ -450,97 +470,103 @@ function renderDrivesAndOs() {
 }
 
 function renderPoolAndBonds() {
-  if (!document.getElementById('llmPoolGrid')) return;
   const bCard = document.getElementById('backupStatusCard');
   if (bCard && state.backup) {
     const b = state.backup;
-    const fullTxt = b.active_full
-      ? `${b.active_full.archive_name} (${Math.round(b.active_full.size_bytes / 1024)} KB)`
+    const dumpTxt = b.latest_dump
+      ? `${b.latest_dump.file_name} (${Math.round(b.latest_dump.size_bytes / 1024)} KB) · ${b.dump_count || 0}/4 kept`
       : 'None yet';
-    const diffTxt = b.latest_diff
-      ? `${b.latest_diff.archive_name} (${Math.round(b.latest_diff.size_bytes / 1024)} KB)`
+    const archTxt = b.scripts_archive
+      ? `${b.scripts_archive.file_name} (${Math.round(b.scripts_archive.size_bytes / 1024)} KB, ${b.scripts_archive.files_packed} files)`
       : 'None yet';
+    const logsTxt = b.logs ? `${b.logs.dir} (${b.logs.agent_count} agents)` : 'logs/ (none yet)';
     bCard.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
         <div>
-          <strong>☁️ 6-Hour Differential Backup · Cloudflare R2 (${esc(b.r2_bucket || 'local')})</strong>
+          <strong>☁️ Fixed-Layout Backup · Cloudflare R2 (${esc(b.r2_bucket || 'local')})</strong>
           <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px">
-            R2 Used: <strong>${b.r2_used_mb} MB</strong> / ${b.r2_cap_gb} GB cap (${b.r2_object_count} archives) · Every ${b.diff_interval_hours}h Diff + Weekly Full
+            R2 Used: <strong>${b.r2_used_mb} MB</strong> / ${b.r2_cap_gb} GB cap (${b.r2_object_count} objects) · Every ${b.interval_hours || 6}h
           </div>
           <div style="font-size:11px;color:#94a3b8;margin-top:2px">
-            Full: <code>${esc(fullTxt)}</code> &nbsp;·&nbsp; Diff: <code>${esc(diffTxt)}</code>
+            DB: <code>${esc(dumpTxt)}</code> · Files: <code>${esc(archTxt)}</code> · Logs: <code>${esc(logsTxt)}</code>
           </div>
         </div>
         <div style="display:flex;gap:6px">
-          <button class="btn btn-sm btn-primary" onclick="runManualBackup('diff')">💾 Diff Now</button>
-          <button class="btn btn-sm btn-ghost" onclick="runManualBackup('full')">📦 Full Base</button>
+          <button class="btn btn-sm btn-primary" onclick="runManualBackup()">💾 Run Backup</button>
         </div>
       </div>`;
   }
 
-  document.getElementById('llmPoolGrid').innerHTML = Object.entries(state.llmPool)
-    .map(
-      ([name, p]) => `
-      <div class="card-box">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <strong>${esc(name.toUpperCase())}</strong>
-          <span style="font-size:10.5px;color:${p.healthy ? '#10b981' : '#f59e0b'}">${p.healthy ? '● ONLINE' : `⏳ ${p.cooldown_remaining_sec}s`}</span>
-        </div>
-        <div style="font-size:11.5px;color:#94a3b8;margin-top:5px">
-          Calls today: <strong>${p.calls_today}</strong> / ${p.daily_budget}
-        </div>
-        <div style="font-size:10.5px;color:#64748b;margin-top:2px">
-          OK: ${p.success_count} · Failovers: ${p.error_count} · ${p.last_latency_ms}ms
-        </div>
-      </div>`
-    )
-    .join('');
+  const poolEl = document.getElementById('llmPoolGrid');
+  if (poolEl) {
+    poolEl.innerHTML = Object.entries(state.llmPool)
+      .map(
+        ([name, p]) => `
+        <div class="card-box">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>${esc(name.toUpperCase())}</strong>
+            <span style="font-size:10.5px;color:${p.healthy ? '#10b981' : '#f59e0b'}">${p.healthy ? '● ONLINE' : `⏳ ${p.cooldown_remaining_sec}s`}</span>
+          </div>
+          <div style="font-size:11.5px;color:#94a3b8;margin-top:5px">
+            Calls today: <strong>${p.calls_today}</strong> / ${p.daily_budget}
+          </div>
+          <div style="font-size:10.5px;color:#64748b;margin-top:2px">
+            OK: ${p.success_count} · Failovers: ${p.error_count} · ${p.last_latency_ms}ms
+          </div>
+        </div>`
+      )
+      .join('');
+  }
 
-  document.getElementById('bondsList').innerHTML = state.relationships
-    .slice(0, 18)
-    .map(
-      (r) => `
-      <div class="card-box">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <strong>${esc(r.agent_a)} ↔ ${esc(r.agent_b)}</strong>
-          <span style="color:#38bdf8;font-weight:700">${r.affinity}/100</span>
-        </div>
-        <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px">${esc(r.vibe)}</div>
-        <div style="font-size:10.5px;color:#64748b;margin-top:2px">Private DMs: ${r.dm_count}</div>
-      </div>`
-    )
-    .join('');
+  const bondsEl = document.getElementById('bondsList');
+  if (bondsEl) {
+    bondsEl.innerHTML = state.relationships
+      .slice(0, 24)
+      .map(
+        (r) => `
+        <div class="card-box">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>${esc(r.agent_a)} ↔ ${esc(r.agent_b)}</strong>
+            <span class="status-pill status-${esc(r.status || 'stranger')}">${esc(r.status || 'stranger')}</span>
+          </div>
+          <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px">${esc(r.vibe)}</div>
+          <div style="font-size:10.5px;color:#64748b;margin-top:4px">
+            Affinity ${r.affinity} · Trust ${r.trust ?? 30} · Romance ${r.romance ?? 0} · DMs ${r.dm_count}
+          </div>
+        </div>`
+      )
+      .join('');
+  }
 }
 
 function renderHamzaReports() {
   const el = document.getElementById('hamzaReportsList');
   if (!state.hamzaReports.length) {
-    el.innerHTML = `<div class="empty-state">Hamza is silently monitoring all channels.<br/>Click <strong>New report</strong> for a summary.</div>`;
+    el.innerHTML = `<div class="empty-state">Hamza is silently observing the colony.<br/>Click <strong>New report</strong> for a briefing.</div>`;
     return;
   }
   el.innerHTML = state.hamzaReports
-    .map(
-      (r) => `
-      <div class="report-card">
-        <h4>🦅 ${esc(r.headline)}</h4>
-        <p>${esc(r.summary)}</p>
-        ${
-          (r.decoded_highlights || []).length
-            ? `<ul class="report-list">${r.decoded_highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>`
-            : ''
-        }
-        <div class="report-foot">
-          ${fmtTime(r.created_at)}
-        </div>
-      </div>`
-    )
+    .map((r) => {
+      const initiatives = r.initiative_highlights || [];
+      const social = r.social_highlights || [];
+      const osActs = r.os_activity_highlights || [];
+      return `
+        <div class="report-card">
+          <h4>🦅 ${esc(r.headline)}</h4>
+          <p>${esc(r.summary)}</p>
+          ${initiatives.length ? `<ul class="report-list">${initiatives.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
+          ${social.length ? `<div class="report-sub"><strong>Social / Family:</strong> ${esc(social.join(' · '))}</div>` : ''}
+          ${osActs.length ? `<div class="report-sub"><strong>Workstations:</strong> ${esc(osActs.join(' · '))}</div>` : ''}
+          <div class="report-foot">${fmtTime(r.created_at)}</div>
+        </div>`;
+    })
     .join('');
 }
 
 function renderHamzaChats() {
   const el = document.getElementById('hamzaChatFeed');
   if (!state.hamzaChats.length) {
-    el.innerHTML = `<div class="empty-state">Hamza Ali Mazari is ready.<br/>Ask anything about private DMs, strangers meeting, coined ciphers, or OS files.</div>`;
+    el.innerHTML = `<div class="empty-state">Hamza Ali Mazari is ready.<br/>Ask anything about projects, private DMs, relationships, news discussions, or /shared files.</div>`;
     return;
   }
   el.innerHTML = state.hamzaChats
@@ -554,32 +580,45 @@ function renderHamzaChats() {
   el.scrollTop = el.scrollHeight;
 }
 
-function renderLexicon() {
-  const q = (document.getElementById('lexiconSearch').value || '').toLowerCase();
-  const filtered = state.lexicon.filter(
-    (w) =>
-      !q ||
-      w.token.toLowerCase().includes(q) ||
-      (w.meaning_en || '').toLowerCase().includes(q) ||
-      (w.meaning_bn || '').toLowerCase().includes(q)
-  );
-  const el = document.getElementById('lexiconList');
-  if (!filtered.length) {
-    el.innerHTML = `<div class="empty-state">No coined words, symbols, or bit-codes discovered yet.</div>`;
+function renderLifeEvents() {
+  const el = document.getElementById('lifeEventsList');
+  if (!el) return;
+  if (!state.lifeEvents.length) {
+    el.innerHTML = `<div class="empty-state">No major life milestones yet.</div>`;
     return;
   }
-  el.innerHTML = filtered
+  el.innerHTML = state.lifeEvents
     .map(
-      (w) => `
-      <div class="lex-card">
+      (ev) => `
+      <div class="event-card">
         <div class="lex-head">
-          <span class="lex-token">${esc(w.token)}</span>
-          <span class="ch-badge">${esc(w.token_kind)} · ${(w.known_by || []).length}/12 know</span>
+          <span class="event-type">${esc(ev.event_type)}</span>
+          <span class="ch-time">${fmtTime(ev.created_at)}</span>
         </div>
-        <div style="color:#e2e8f0">${esc(w.meaning_en)}</div>
-        <div style="color:#64748b;font-size:10.5px;margin-top:4px">
-          By <b>${esc(w.coined_by)}</b> in <code>${esc(w.origin_channel)}</code> (${w.usage_count}x)
+        <div style="font-weight:600;color:#e2e8f0">${esc(ev.title)}</div>
+        ${ev.description ? `<div style="color:#94a3b8;font-size:12px;margin-top:3px">${esc(ev.description)}</div>` : ''}
+      </div>`
+    )
+    .join('');
+}
+
+function renderSharedEvents() {
+  const el = document.getElementById('sharedEventsList');
+  if (!el) return;
+  if (!state.sharedEvents.length) {
+    el.innerHTML = `<div class="empty-state">No /shared file updates yet.</div>`;
+    return;
+  }
+  el.innerHTML = state.sharedEvents
+    .map(
+      (ev) => `
+      <div class="event-card">
+        <div class="lex-head">
+          <span class="shared-action action-${esc(ev.action)}">${esc(ev.action)}</span>
+          <span class="ch-time">${fmtTime(ev.created_at)}</span>
         </div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#e2e8f0">/shared/${esc(ev.file_path)}</div>
+        <div style="color:#94a3b8;font-size:11.5px;margin-top:3px">By <b>${esc(ev.author_name || 'Colony')}</b> · ${ev.size_bytes} B</div>
       </div>`
     )
     .join('');
@@ -594,19 +633,21 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
     const target = btn.dataset.centerTab;
     const appEl = document.querySelector('.app');
     appEl.classList.remove('in-chat');
-    appEl.classList.toggle('in-people', target === 'people');
+    appEl.classList.toggle('in-people', target === 'people' || target === 'hub');
     document.getElementById(`centerTab-${target}`).classList.add('active');
-    if (false) {
+    if (target === 'hub') {
       const [fresh, bStatus] = await Promise.all([
         apiFetch('/api/habitat/drives'),
         apiFetch('/api/backup/status')
       ]);
       state.drives = fresh.drives;
       state.osLogs = fresh.os_logs;
+      state.sharedEvents = fresh.shared_events || state.sharedEvents;
       state.llmPool = fresh.llm_pool;
       state.backup = bStatus;
       renderDrivesAndOs();
       renderPoolAndBonds();
+      renderSharedEvents();
     }
   });
 });
@@ -620,11 +661,10 @@ document.querySelectorAll('.rtab-btn').forEach((btn) => {
   });
 });
 
-document.getElementById('showGlossToggle').addEventListener('change', (e) => {
-  state.showGloss = e.target.checked;
+document.getElementById('showThoughtsToggle').addEventListener('change', (e) => {
+  state.showThoughts = e.target.checked;
   renderMessages();
 });
-
 
 document.getElementById('anomalyForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -663,7 +703,6 @@ document.getElementById('hamzaAskForm').addEventListener('submit', async (e) => 
   });
 });
 
-document.getElementById('lexiconSearch').addEventListener('input', renderLexicon);
 document.getElementById('channelSearch').addEventListener('input', renderChannels);
 document.getElementById('backBtn').addEventListener('click', () => {
   document.querySelector('.app').classList.remove('in-chat');
@@ -682,10 +721,10 @@ document.getElementById('tokenSubmitBtn').addEventListener('click', () => {
   initApp();
 });
 
-async function runManualBackup(mode) {
+async function runManualBackup() {
   const res = await apiFetch('/api/backup/run', {
     method: 'POST',
-    body: JSON.stringify({ mode })
+    body: JSON.stringify({ mode: 'standard' })
   });
   state.backup = res.status;
   renderPoolAndBonds();
