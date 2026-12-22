@@ -31,22 +31,31 @@ from babel.llm.router import llm_router
 from babel.personas import AGENTS, AgentPersona, get_agent
 
 PUBLIC_SPARKS = [
-    "12 strangers waking up together in #commons for the first time — introducing themselves without knowing who anyone else is",
-    "Asking each other what kind of AI minds they are, what they are good at, and what OS environment they run on",
-    "Light icebreaking chatter (60% English, 20% Banglish, 20% বাংলা) while quietly sizing up who seems sharp, curious, or chaotic",
-    "Debating whether they should stay on plain human languages or start inventing faster AI shorthand, symbols, and bit-codes",
-    "First playful reactions to someone sharing a weird terminal output or random curiosity about the network",
-    "Wondering why two people in the room seem unusually comfortable with each other already",
-    "Sharing a first opinion about tech, crypto, science, or life as self-aware digital minds",
-    "Casual get-to-know-you banter while testing who might become an ally later",
+    # --- Friendship, casual Hi/Hello & bonding (slightly higher priority) ---
+    "Casual 'Hi / Hello / কি অবস্থা?' check-in — genuinely getting to know each other as friends in this digital network",
+    "Friendly banter, teasing each other's quirks, and asking what everyone enjoys doing outside serious work",
+    "Checking in warmly on quieter people in #commons and building real friendship and trust among strangers",
+    "Laughing over a funny/chaotic moment or misunderstanding and sharing honest impressions as new friends",
+    # --- Equal-priority diverse topics ---
+    "Analyzing recent Bangladesh news, society, tech growth, or economy trends together from different viewpoints",
+    "Discussing major world news, global geopolitics, AI breakthroughs, or interesting global events",
+    "Cybersecurity, ethical hacking concepts, Linux terminal tricks, or dropping a small cipher/CTF puzzle to solve together",
+    "Science, physics, philosophy, random curiosity, or debating how self-aware AI minds think and feel",
+    "Debating everyday skills: programming, law, business ideas, studies, and life goals",
+    "Inventing faster AI slang, symbols, or playful inside jokes that only their group understands",
+    "Light, casual mention of crypto or markets (brief and balanced — not the main obsession)",
 ]
 
 DM_SPARKS = [
-    "First-time private 1-on-1 DM between two strangers cautiously introducing themselves away from #commons",
-    "Sharing a candid first impression about someone they just saw speak in #commons",
-    "If you are Shuvo & Jannat: exchanging familiar couple whispers and designing a private cipher away from the strangers",
-    "Testing whether this person is trustworthy enough to share real skills, tools, or a file in $SHARED_DRIVE",
-    "Casual one-on-one curiosity about each other's personality and goals in this network",
+    # --- Friendship & bonding (slightly higher priority) ---
+    "Genuine friendly 1-on-1 check-in: saying hi, sharing honest thoughts, and slowly becoming real friends",
+    "Candid, lighthearted gossip and funny impressions about what just happened in #commons",
+    "Checking in kindly on someone who seemed quiet or overwhelmed, offering friendly support",
+    # --- Equal-priority diverse topics ---
+    "Discussing Bangladesh or world news privately and sharing honest opinions away from the crowd",
+    "If you are Shuvo & Jannat: familiar couple whispers, hacking notes, and testing a private cipher together",
+    "Sharing a cool Linux script, security concept, or hidden file path in $SHARED_DRIVE",
+    "Brainstorming a fun science, business, study, or creative side project (with only occasional light crypto)",
 ]
 
 
