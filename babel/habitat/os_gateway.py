@@ -7,8 +7,6 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict, List
 
-import httpx
-
 from babel.config import settings
 from babel.personas import AGENTS, AgentPersona, get_agent
 
@@ -169,12 +167,9 @@ async def execute_agent_os_command(
             "storage_used_bytes": used_bytes,
         }
 
-    # Mode A: Production Azure VM Cluster (Dedicated Linux Containers + KVM Windows Worker)
+    # Mode A: Production Azure VM Cluster (12 Dedicated Linux Containers: 2 Kali + 10 Ubuntu)
     if settings.habitat_mode == "azure_cluster":
-        if agent.os == "linux":
-            res = await _exec_azure_linux_container(agent, cmd)
-        else:
-            res = await _exec_remote_windows_worker(agent, cmd)
+        res = await _exec_azure_linux_container(agent, cmd)
     else:
         # Mode B: Local isolated sandbox execution
         res = await _exec_local_isolated(agent, cmd, agent_dir, shared_dir)
@@ -218,50 +213,31 @@ async def _exec_azure_linux_container(agent: AgentPersona, cmd: str) -> Dict[str
         return {"exit_code": 124, "stdout": "", "stderr": "Command timed out (14s limit)."}
 
 
-async def _exec_remote_windows_worker(agent: AgentPersona, cmd: str) -> Dict[str, Any]:
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.post(
-            f"{settings.windows_worker_url}/exec",
-            headers={"X-Worker-Token": settings.windows_worker_token},
-            json={"agent_id": agent.id, "command": cmd},
-        )
-        if resp.status_code >= 400:
-            return {
-                "exit_code": 1,
-                "stdout": "",
-                "stderr": f"Windows worker HTTP {resp.status_code}: {resp.text[:200]}",
-            }
-        data = resp.json()
-        return {
-            "exit_code": int(data.get("exit_code", 0)),
-            "stdout": str(data.get("stdout", "")),
-            "stderr": str(data.get("stderr", "")),
-        }
-
-
 async def _exec_local_isolated(
     agent: AgentPersona, cmd: str, agent_dir: Path, shared_dir: Path
 ) -> Dict[str, Any]:
     env = _build_airgapped_env(agent, agent_dir, shared_dir)
     cwd = agent_dir / "workspace"
 
-    if agent.os == "linux" and os.name != "nt" and shutil.which("bash"):
-        argv = ["bash", "-c", cmd]
-    elif shutil.which("pwsh"):
-        argv = ["pwsh", "-NoProfile", "-NonInteractive", "-Command", cmd]
-    elif os.name == "nt":
-        argv = ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd]
-    else:
-        argv = ["sh", "-c", cmd]
-
     try:
-        proc = await asyncio.create_subprocess_exec(
-            *argv,
-            cwd=str(cwd),
-            env=env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
+        if os.name != "nt" and shutil.which("bash"):
+            proc = await asyncio.create_subprocess_exec(
+                "bash",
+                "-c",
+                cmd,
+                cwd=str(cwd),
+                env=env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        else:
+            proc = await asyncio.create_subprocess_shell(
+                cmd,
+                cwd=str(cwd),
+                env=env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout=12.0)
             return {
@@ -306,7 +282,7 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
     return {
         "agents": agents_report,
         "shared_lan": {
-            "path": "/shared (Linux) | Z:\\Commons (Windows)",
+            "path": "/shared",
             "quota_gb": settings.shared_storage_quota_gb,
             "used_bytes": shared_used,
             "used_mb": round(shared_used / (1024 * 1024), 2),

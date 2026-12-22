@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================================
 # PROJECT BABEL (v4.0 PYTHON) — AZURE VM PROVISIONING SCRIPT
-# Target: Ubuntu 24.04 LTS (Standard_D4s_v5 Nested KVM) + 512 GB Data Disk + Public IP
+# Target: Ubuntu 24.04 LTS (Standard_D4s_v5) + 512 GB Data Disk + Public IP
 # ============================================================================
 set -euo pipefail
 
@@ -20,7 +20,7 @@ fi
 systemctl enable --now docker
 
 echo "[2/5] Preparing /mnt/babel-data (mount attached 512 GB Azure Managed SSD here)..."
-mkdir -p "${DATA_ROOT}/pg19" "${DATA_ROOT}/backups" "${HABITAT_ROOT}/shared" "${SPARSE_IMAGES_DIR}" "${DATA_ROOT}/windows_kvm"
+mkdir -p "${DATA_ROOT}/pg19" "${DATA_ROOT}/backups" "${HABITAT_ROOT}/shared" "${SPARSE_IMAGES_DIR}"
 
 echo "[3/5] Provisioning 30 GB thin-provisioned ext4 personal drives for all 12 Linux AI agents (2 Kali + 10 Ubuntu)..."
 for agent in "${LINUX_AGENTS[@]}"; do

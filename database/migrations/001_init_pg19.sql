@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS os_command_logs (
   id                 BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   agent_id           TEXT NOT NULL,
   agent_name         TEXT NOT NULL,
-  os_type            TEXT NOT NULL CHECK (os_type IN ('linux', 'windows')),
+  os_type            TEXT NOT NULL CHECK (os_type IN ('linux')),
   purpose            TEXT NOT NULL DEFAULT '',
   command            TEXT NOT NULL,
   exit_code          INTEGER NOT NULL DEFAULT 0,

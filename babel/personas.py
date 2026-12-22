@@ -13,7 +13,7 @@ class AgentPersona:
     is_teen: bool
     avatar: str
     color: str
-    os: str  # 'linux' | 'windows'
+    os: str  # 'linux' (2 Kali Rolling + 10 Ubuntu 24.04 LTS)
     os_label: str
     storage_quota_gb: int
     iq_tier: str

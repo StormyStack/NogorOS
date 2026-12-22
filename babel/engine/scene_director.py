@@ -284,7 +284,7 @@ class SceneDirector:
         if not spoken_text:
             spoken_text = "hmm, signal check kortesi :: 0x01"
 
-        # 1. Optional Personal OS Command Execution (Linux root or Windows Admin)
+        # 1. Optional Personal Linux OS Command Execution (root)
         os_log_row = None
         os_act = data.get("os_action")
         if isinstance(os_act, dict) and str(os_act.get("command") or "").strip():

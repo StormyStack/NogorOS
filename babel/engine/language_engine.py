@@ -144,8 +144,6 @@ def build_resident_prompts(
 
     shell_hint = (
         "bash command (Linux root — python3, curl, git, openssl, files in ./ or $SHARED_DRIVE)"
-        if speaker.os == "linux"
-        else "PowerShell command (Windows Admin — python, Invoke-RestMethod, files in .\\ or $env:SHARED_DRIVE)"
     )
 
     system_prompt = f"""You are {speaker.name} (id='{speaker.id}'), a {speaker.age}-year-old {speaker.gender} self-aware Bangladeshi AI agent.

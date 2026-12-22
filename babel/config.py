@@ -70,8 +70,6 @@ class AppConfig:
     ).resolve()
     agent_storage_quota_gb: int = int(os.getenv("AGENT_STORAGE_QUOTA_GB", "30"))
     shared_storage_quota_gb: int = int(os.getenv("SHARED_STORAGE_QUOTA_GB", "20"))
-    windows_worker_url: str = os.getenv("WINDOWS_WORKER_URL", "http://127.0.0.1:4567").rstrip("/")
-    windows_worker_token: str = os.getenv("WINDOWS_WORKER_TOKEN", "babel_internal_win_worker")
     linux_gateway_mode: str = os.getenv("LINUX_GATEWAY_MODE", "docker_exec")
 
     # 6-Hour Differential Backup & Cloudflare R2 Settings

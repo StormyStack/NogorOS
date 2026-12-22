@@ -350,12 +350,6 @@ code, pre, .mono {
   border: 1px solid rgba(16, 185, 129, 0.38);
 }
 
-.os-windows {
-  background: rgba(56, 189, 248, 0.16);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.38);
-}
-
 /* Center Pane */
 .center-tabs {
   background: var(--bg-1);

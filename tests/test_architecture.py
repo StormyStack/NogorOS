@@ -21,13 +21,12 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         females = [a for a in AGENTS if a.gender == "female"]
         teens = [a for a in AGENTS if a.is_teen]
         linux_users = [a for a in AGENTS if a.os == "linux"]
-        windows_users = [a for a in AGENTS if a.os == "windows"]
 
         self.assertEqual(len(males), 6)
         self.assertEqual(len(females), 6)
         self.assertEqual({t.id for t in teens}, {"borsha", "sourav"})
         self.assertEqual(len(linux_users), 12)
-        self.assertEqual(len(windows_users), 0)
+        self.assertTrue(all(a.os == "linux" for a in AGENTS))
         self.assertTrue(all(a.storage_quota_gb == 30 for a in AGENTS))
 
         # Verify Shuvo & Jannat couple link & Kali Linux Rolling assignment (all others Ubuntu 24.04)

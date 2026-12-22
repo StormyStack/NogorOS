@@ -38,8 +38,7 @@ function osBadgeHtml(agent) {
   if (!agent) return '';
   const lbl = (agent.os_label || '').toLowerCase();
   if (lbl.includes('kali')) return `<span class="os-tag os-kali">KALI</span>`;
-  if (agent.os === 'linux') return `<span class="os-tag os-ubuntu">UBUNTU</span>`;
-  return `<span class="os-tag os-windows">WIN11</span>`;
+  return `<span class="os-tag os-ubuntu">UBUNTU</span>`;
 }
 
 function channelDisplayName(channelId) {
