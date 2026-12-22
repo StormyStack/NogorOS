@@ -533,6 +533,28 @@ class DifferentialBackupManager:
             return "full"
         return "diff"
 
+    async def _create_pg_dump_bytes(self) -> Optional[bytes]:
+        """Creates a native PostgreSQL custom-format .dump file via pg_dump -Fc (works in Docker or host)."""
+        if get_db_backend() != "postgresql_19":
+            return None
+        cmds = [
+            ["docker", "exec", "babel_pg19", "pg_dump", "-U", settings.pg_user, "-d", settings.pg_db, "-Fc"],
+            ["pg_dump", settings.database_url, "-Fc"],
+        ]
+        for argv in cmds:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *argv,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                out, _ = await asyncio.wait_for(proc.communicate(), timeout=60.0)
+                if proc.returncode == 0 and out:
+                    return out
+            except Exception:
+                continue
+        return None
+
     async def run_backup(self, mode: str = "auto") -> Dict[str, Any]:
         async with self._lock:
             settings.backup_local_dir.mkdir(parents=True, exist_ok=True)
@@ -624,6 +646,21 @@ class DifferentialBackupManager:
                     "row_counts": manifest["row_counts"],
                 }
 
+            # Optional native PostgreSQL .dump file (pg_dump -Fc) stored locally & synced to Cloudflare R2
+            dump_bytes = await self._create_pg_dump_bytes()
+            dump_name = f"babel_{stamp}.dump" if dump_bytes else ""
+            if dump_bytes:
+                dumps_dir = settings.backup_local_dir / "dumps"
+                dumps_dir.mkdir(parents=True, exist_ok=True)
+                (dumps_dir / dump_name).write_bytes(dump_bytes)
+                new_pointer["latest_dump"] = {
+                    "file_name": dump_name,
+                    "r2_key": f"backups/dumps/{dump_name}",
+                    "latest_r2_key": "backups/dumps/latest.dump",
+                    "size_bytes": len(dump_bytes),
+                    "created_at": now.isoformat(),
+                }
+
             new_pointer["updated_at"] = now.isoformat()
             history = list(new_pointer.get("history", []))
             history.append(
@@ -631,6 +668,7 @@ class DifferentialBackupManager:
                     "mode": actual_mode,
                     "cycle_id": cycle_id,
                     "archive_name": archive_name,
+                    "dump_file": dump_name or None,
                     "size_bytes": len(archive_bytes),
                     "created_at": now.isoformat(),
                 }
@@ -641,12 +679,25 @@ class DifferentialBackupManager:
 
             # Mirror to Cloudflare R2 & enforce <8GB retention cap
             r2_synced = False
+            dump_r2_synced = False
             r2_error = ""
             if r2_client.is_configured:
                 try:
                     await r2_client.put_bytes(
                         f"backups/{archive_name}", archive_bytes, "application/gzip"
                     )
+                    if dump_bytes:
+                        await r2_client.put_bytes(
+                            f"backups/dumps/{dump_name}",
+                            dump_bytes,
+                            "application/octet-stream",
+                        )
+                        await r2_client.put_bytes(
+                            "backups/dumps/latest.dump",
+                            dump_bytes,
+                            "application/octet-stream",
+                        )
+                        dump_r2_synced = True
                     await r2_client.put_bytes(
                         "backups/latest_pointer.json", pointer_bytes, "application/json"
                     )
@@ -659,6 +710,9 @@ class DifferentialBackupManager:
                 "mode": actual_mode,
                 "cycle_id": cycle_id,
                 "archive_name": archive_name,
+                "dump_file": dump_name or None,
+                "dump_size_kb": round(len(dump_bytes) / 1024, 2) if dump_bytes else 0,
+                "dump_r2_synced": dump_r2_synced,
                 "size_bytes": len(archive_bytes),
                 "size_kb": round(len(archive_bytes) / 1024, 2),
                 "files_packed": len(files_to_pack),
@@ -703,6 +757,18 @@ class DifferentialBackupManager:
                     local_fp.unlink(missing_ok=True)
             else:
                 remaining.append(a)
+
+        # Keep the newest 14 timestamped .dump files (plus latest.dump) on R2 & locally
+        dumps = [
+            o for o in objs if o["key"].startswith("backups/dumps/") and o["key"].endswith(".dump")
+            and not o["key"].endswith("/latest.dump")
+        ]
+        if len(dumps) > 14:
+            for old_dump in dumps[:-14]:
+                await r2_client.delete_object(old_dump["key"])
+                local_dump = settings.backup_local_dir / "dumps" / old_dump["key"].split("/")[-1]
+                if local_dump.exists():
+                    local_dump.unlink(missing_ok=True)
 
         # Hard ceiling guard (< 8 GB default) so Cloudflare R2 never exceeds 10 GB Free Tier
         max_bytes = int(settings.r2_max_total_size_gb * (1024**3))
