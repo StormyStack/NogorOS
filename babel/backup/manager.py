@@ -135,6 +135,9 @@ async def _export_full_db_payload() -> Dict[str, Any]:
                 "relationships": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM relationships")],
                 "life_events": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM life_events ORDER BY id ASC")],
                 "shared_file_events": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM shared_file_events ORDER BY id ASC")],
+                "knowledge_facts": [_serialize_row(r) for r in await conn.fetch("SELECT id, subject, predicate, object, category, status, confidence, source_agent_id, created_at, updated_at FROM knowledge_facts ORDER BY id ASC")],
+                "agent_tools": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM agent_tools")],
+                "relationship_memories": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM relationship_memories ORDER BY id ASC")],
                 "hamza_reports": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM hamza_reports ORDER BY id ASC")],
                 "hamza_chats": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM hamza_chats ORDER BY id ASC")],
             }
@@ -148,6 +151,9 @@ async def _export_full_db_payload() -> Dict[str, Any]:
         "relationships": list(_mem.relationships.values()),
         "life_events": list(_mem.life_events),
         "shared_file_events": list(_mem.shared_file_events),
+        "knowledge_facts": list(_mem.knowledge_facts),
+        "agent_tools": list(_mem.agent_tools.values()),
+        "relationship_memories": list(_mem.relationship_memories),
         "hamza_reports": list(_mem.hamza_reports),
         "hamza_chats": list(_mem.hamza_chats),
     }
@@ -161,6 +167,7 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
             async with conn.transaction():
                 await conn.execute(
                     "TRUNCATE hamza_chats, hamza_reports, shared_file_events, life_events, "
+                    "relationship_memories, agent_tools, knowledge_facts, "
                     "agent_memories, messages, os_command_logs, relationships, channels, agents RESTART IDENTITY CASCADE"
                 )
                 for ag in db_payload.get("agents", []):
@@ -340,6 +347,10 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
         _mem.relationships[r["pair_key"]] = r
     _mem.life_events.extend(db_payload.get("life_events", []))
     _mem.shared_file_events.extend(db_payload.get("shared_file_events", []))
+    _mem.knowledge_facts.extend(db_payload.get("knowledge_facts", []))
+    for t in db_payload.get("agent_tools", []):
+        _mem.agent_tools[t["tool_path"]] = t
+    _mem.relationship_memories.extend(db_payload.get("relationship_memories", []))
     _mem.hamza_reports.extend(db_payload.get("hamza_reports", []))
     _mem.hamza_chats.extend(db_payload.get("hamza_chats", []))
 

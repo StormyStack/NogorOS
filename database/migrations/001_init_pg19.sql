@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_channel_recent
   ON messages (channel_id, id DESC);
 
--- Associative Semantic Memory (pgvector HNSW + Epistemic JSONB Filter)
+-- Associative Semantic Memory (pgvector HNSW + Epistemic JSONB Filter + Decay/Consolidation)
 CREATE TABLE IF NOT EXISTS agent_memories (
   id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   source_message_id BIGINT REFERENCES messages(id) ON DELETE SET NULL,
@@ -100,6 +100,10 @@ CREATE TABLE IF NOT EXISTS agent_memories (
   embedding         vector(768),
   importance        SMALLINT NOT NULL DEFAULT 5,
   memory_kind       TEXT NOT NULL DEFAULT 'episodic',
+  decay_score       REAL NOT NULL DEFAULT 1.0,
+  recall_count      INTEGER NOT NULL DEFAULT 0,
+  consolidated      BOOLEAN NOT NULL DEFAULT FALSE,
+  last_recalled_at  TIMESTAMPTZ DEFAULT NULL,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -159,6 +163,57 @@ CREATE TABLE IF NOT EXISTS shared_file_events (
 
 CREATE INDEX IF NOT EXISTS idx_shared_events_recent
   ON shared_file_events (id DESC);
+
+-- Colony Knowledge Graph (Structured Facts: Discoveries, Tools, News, CVEs)
+CREATE TABLE IF NOT EXISTS knowledge_facts (
+  id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  subject         TEXT NOT NULL,
+  predicate       TEXT NOT NULL,
+  object          TEXT NOT NULL,
+  category        TEXT NOT NULL DEFAULT 'general',
+  status          TEXT NOT NULL DEFAULT 'active',
+  confidence      REAL NOT NULL DEFAULT 0.9,
+  source_agent_id TEXT NOT NULL DEFAULT 'colony',
+  embedding       vector(768),
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (subject, predicate, object)
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_facts_subject
+  ON knowledge_facts (subject, category);
+
+-- Agent Skill & Tool Registry (/shared verified scripts, DBs, usage & success rate)
+CREATE TABLE IF NOT EXISTS agent_tools (
+  tool_path       TEXT PRIMARY KEY,
+  name            TEXT NOT NULL,
+  author_id       TEXT NOT NULL DEFAULT 'colony',
+  description     TEXT NOT NULL DEFAULT '',
+  usage_example   TEXT NOT NULL DEFAULT '',
+  schema_info     TEXT NOT NULL DEFAULT '',
+  success_count   INTEGER NOT NULL DEFAULT 1,
+  fail_count      INTEGER NOT NULL DEFAULT 0,
+  verified        BOOLEAN NOT NULL DEFAULT TRUE,
+  last_tested_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Emotional & Social Memory (Why a bond grew or weakened)
+CREATE TABLE IF NOT EXISTS relationship_memories (
+  id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  pair_key        TEXT NOT NULL,
+  actor_id        TEXT NOT NULL,
+  target_id       TEXT NOT NULL,
+  event_summary   TEXT NOT NULL,
+  emotion         TEXT NOT NULL DEFAULT 'neutral',
+  affinity_delta  SMALLINT NOT NULL DEFAULT 0,
+  trust_delta     SMALLINT NOT NULL DEFAULT 0,
+  romance_delta   SMALLINT NOT NULL DEFAULT 0,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_rel_memories_pair_recent
+  ON relationship_memories (pair_key, id DESC);
 
 -- Undercover Operative "Hamza Ali Mazari" ("Hamza") Intelligence Tables
 CREATE TABLE IF NOT EXISTS hamza_reports (

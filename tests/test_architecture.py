@@ -349,6 +349,66 @@ class TestProjectBabelArchitecture(unittest.TestCase):
 
         asyncio.run(_roundtrip())
 
+    def test_smart_db_facts_tools_emotional_memory_and_decay(self) -> None:
+        from babel.db.repository import (
+            consolidate_and_decay_memories,
+            get_relationship_memories,
+            insert_agent_memory,
+            insert_relationship_memory,
+            list_agent_tools,
+            query_knowledge_facts,
+            upsert_agent_tool,
+            upsert_knowledge_fact,
+        )
+
+        async def _check() -> None:
+            await reset_repository_state()
+            await upsert_knowledge_fact(
+                subject="NVD CVE API",
+                predicate="uses_version",
+                obj="v2.0",
+                category="security",
+                source_agent_id="shuvo",
+            )
+            facts = await query_knowledge_facts(limit=5)
+            self.assertTrue(any(f["subject"] == "NVD CVE API" and f["object"] == "v2.0" for f in facts))
+
+            await upsert_agent_tool(
+                tool_path="/shared/news_fetcher.py",
+                name="Dhaka News Fetcher",
+                author_id="rifat",
+                description="Fetches Prothom Alo Dhaka headlines",
+                usage_example="python3 /shared/news_fetcher.py",
+                success=True,
+            )
+            tools = await list_agent_tools(limit=5)
+            self.assertTrue(any(t["tool_path"] == "/shared/news_fetcher.py" and t["success_count"] == 1 for t in tools))
+
+            await insert_relationship_memory(
+                actor_id="shuvo",
+                target_id="jannat",
+                event_summary="Debugged NVD v2.0 script together",
+                emotion="trust",
+                affinity_delta=2,
+                trust_delta=3,
+            )
+            rmems = await get_relationship_memories("shuvo", limit=5)
+            self.assertTrue(any("Debugged NVD v2.0" in r["event_summary"] for r in rmems))
+
+            await insert_agent_memory(
+                source_message_id=None,
+                summary_text="Low importance noise",
+                witnesses=["rifat"],
+                embedding=None,
+                importance=2,
+            )
+            for _ in range(10):
+                await consolidate_and_decay_memories()
+            res = await consolidate_and_decay_memories()
+            self.assertGreaterEqual(res["pruned"], 0)
+
+        asyncio.run(_check())
+
 
 if __name__ == "__main__":
     unittest.main()

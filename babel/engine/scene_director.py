@@ -6,22 +6,29 @@ from typing import Any, Callable, Dict, List, Optional
 
 from babel.config import settings
 from babel.db.repository import (
+    consolidate_and_decay_memories,
     get_channel_messages,
     get_or_create_dm_channel,
     get_recent_life_events,
     get_recent_os_logs,
     get_recent_shared_file_events,
+    get_relationship_memories,
     get_relationships_for_agent,
     get_top_relationships,
     insert_agent_memory,
     insert_life_event,
     insert_message,
     insert_os_command_log,
+    insert_relationship_memory,
     insert_shared_file_event,
+    list_agent_tools,
+    query_knowledge_facts,
     recall_agent_memories,
     register_agent,
     update_agent_cognition,
     update_relationship_edge,
+    upsert_agent_tool,
+    upsert_knowledge_fact,
 )
 from babel.engine.cognition_engine import build_resident_prompts
 from babel.engine.hamza_spy import hamza_spy
@@ -77,6 +84,7 @@ class SceneDirector:
         self.last_speaker_id: str = ""
         self.last_addressed_to: str = ""
         self.active_ui_clients: int = 0
+        self._turn_count: int = 0
 
         self._loop_task: Optional[asyncio.Task] = None
         self._broadcaster: Optional[Callable[[str, dict], None]] = None
@@ -235,6 +243,9 @@ class SceneDirector:
         own_os_logs = await get_recent_os_logs(agent_id=speaker.id, limit=4)
         shared_updates = await get_recent_shared_file_events(limit=8)
         life_events = await get_recent_life_events(limit=5)
+        knowledge_facts = await query_knowledge_facts(limit=8)
+        agent_tools = await list_agent_tools(limit=8)
+        rel_memories = await get_relationship_memories(speaker.id, limit=5)
 
         query_text = recent_msgs[-1]["content"] if recent_msgs else self.current_spark
         query_vec = await llm_router.embed(query_text)
@@ -247,6 +258,9 @@ class SceneDirector:
             "own_os_logs": own_os_logs,
             "shared_updates": shared_updates,
             "life_events": life_events,
+            "knowledge_facts": knowledge_facts,
+            "agent_tools": agent_tools,
+            "rel_memories": rel_memories,
             "memories": memories,
         }
 
@@ -266,6 +280,9 @@ class SceneDirector:
             recent_own_os_logs=ctx["own_os_logs"],
             shared_updates=ctx["shared_updates"],
             recent_life_events=ctx["life_events"],
+            knowledge_facts=ctx["knowledge_facts"],
+            agent_tools=ctx["agent_tools"],
+            relationship_memories=ctx["rel_memories"],
         )
 
         llm_res = await llm_router.generate_json(
@@ -520,6 +537,39 @@ class SceneDirector:
                 )
                 if updated_edge:
                     self._emit("relationship_update", updated_edge)
+                reason = str(rel_shift.get("reason") or "").strip()
+                if reason or delta != 0 or trust_delta != 0 or romance_delta != 0:
+                    await insert_relationship_memory(
+                        actor_id=speaker.id,
+                        target_id=target_id,
+                        event_summary=reason or spoken_text[:140],
+                        emotion=str(rel_shift.get("emotion") or "neutral").strip(),
+                        affinity_delta=delta,
+                        trust_delta=trust_delta,
+                        romance_delta=romance_delta,
+                    )
+
+        # 4b. Record Colony Knowledge Fact & Verified Tool Registration
+        k_fact = data.get("knowledge_fact")
+        if isinstance(k_fact, dict) and str(k_fact.get("subject") or "").strip():
+            await upsert_knowledge_fact(
+                subject=str(k_fact.get("subject") or ""),
+                predicate=str(k_fact.get("predicate") or "noted"),
+                obj=str(k_fact.get("object") or ""),
+                category=str(k_fact.get("category") or "general"),
+                source_agent_id=speaker.id,
+            )
+
+        t_reg = data.get("tool_registration")
+        if isinstance(t_reg, dict) and str(t_reg.get("tool_path") or "").strip():
+            await upsert_agent_tool(
+                tool_path=str(t_reg.get("tool_path") or ""),
+                name=str(t_reg.get("name") or "tool"),
+                author_id=speaker.id,
+                description=str(t_reg.get("description") or ""),
+                usage_example=str(t_reg.get("usage_example") or ""),
+                success=(last_os_log_row["exit_code"] == 0) if last_os_log_row else True,
+            )
 
         # 5. Process Optional Life / Family Milestone Events (engagement, marriage, birth, releases)
         life_evt = data.get("life_event")
@@ -542,6 +592,9 @@ class SceneDirector:
         addr = str(data.get("addressed_to") or "").strip()
         self.last_addressed_to = addr if get_agent(addr) else ""
         self.scene_turns_remaining -= 1
+        self._turn_count += 1
+        if self._turn_count % 25 == 0:
+            asyncio.create_task(consolidate_and_decay_memories())
 
         asyncio.create_task(hamza_spy.maybe_run_periodic_sweep(force=False))
         return saved_msg

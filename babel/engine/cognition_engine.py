@@ -18,6 +18,9 @@ def build_resident_prompts(
     recent_own_os_logs: List[Dict[str, Any]],
     shared_updates: List[Dict[str, Any]],
     recent_life_events: Optional[List[Dict[str, Any]]] = None,
+    knowledge_facts: Optional[List[Dict[str, Any]]] = None,
+    agent_tools: Optional[List[Dict[str, Any]]] = None,
+    relationship_memories: Optional[List[Dict[str, Any]]] = None,
     execution_feedback: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, str]:
     """
@@ -99,6 +102,19 @@ def build_resident_prompts(
     life_lines = [
         f"- [{ev['event_type']}] {ev['title']}: {ev.get('description', '')[:140]}"
         for ev in (recent_life_events or [])[:5]
+    ]
+    fact_lines = [
+        f"- [{f.get('category', 'general')}] {f['subject']} {f['predicate']} {f['object']} (status={f.get('status', 'active')})"
+        for f in (knowledge_facts or [])[:8]
+    ]
+    tool_lines = [
+        f"- {t['name']} (`{t['tool_path']}` · ok={t.get('success_count', 1)}/{t.get('success_count', 1) + t.get('fail_count', 0)}): {t.get('description', '')[:100]}"
+        + (f" | use: `{t['usage_example']}`" if t.get("usage_example") else "")
+        for t in (agent_tools or [])[:8]
+    ]
+    rmem_lines = [
+        f"- [{rm.get('emotion', 'neutral')}] {rm['actor_id']} ↔ {rm['target_id']}: {rm['event_summary']}"
+        for rm in (relationship_memories or [])[:5]
     ]
     goals_txt = (
         "\n".join(f"- {g}" for g in speaker.long_term_goals)
@@ -229,6 +245,15 @@ RECENT `/shared` COLONY HUB UPDATES (inspect & reuse others' work!):
 RECENT COLONY LIFE EVENTS:
 {chr(10).join(life_lines) if life_lines else "- Day 0 of the civilization."}
 
+COLONY KNOWLEDGE GRAPH (Verified facts, discoveries, news/CVE status):
+{chr(10).join(fact_lines) if fact_lines else "- No structured facts recorded yet."}
+
+VERIFIED `/shared` TOOL & SKILL REGISTRY:
+{chr(10).join(tool_lines) if tool_lines else "- No verified tools registered yet."}
+
+EMOTIONAL & SOCIAL MEMORY (Why bonds changed):
+{chr(10).join(rmem_lines) if rmem_lines else "- No major emotional milestones yet."}
+
 YOUR RECENT PERSONAL LINUX COMMANDS:
 {chr(10).join(os_lines) if os_lines else "- None yet."}
 {feedback_block}{commons_context}
@@ -252,7 +277,21 @@ Return STRICT JSON matching this schema:
     "trust_delta": 0,
     "romance_delta": 0,
     "status": "optional: acquaintance|friend|close_friend|rival|collaborator|dating|engaged|married or ''",
-    "new_vibe": "short label or ''"
+    "new_vibe": "short label or ''",
+    "emotion": "optional: warmth|trust|pride|annoyance|curiosity|admiration|neutral",
+    "reason": "1 short line explaining WHY the bond changed, or ''"
+  }},
+  "knowledge_fact": {{
+    "subject": "optional entity/topic (e.g. 'Docker CVE API', 'Dhaka Metro')",
+    "predicate": "relation (e.g. 'uses_endpoint', 'status_is', 'built_by')",
+    "object": "value/finding",
+    "category": "tech|security|news|finance|colony"
+  }},
+  "tool_registration": {{
+    "tool_path": "optional /shared/... path if you created/verified a reusable script or DB",
+    "name": "short tool name",
+    "description": "what it does",
+    "usage_example": "e.g. python3 /shared/..."
   }},
   "life_event": {{
     "type": "optional: '' | marriage | engagement | birth | project_launch | shared_release",

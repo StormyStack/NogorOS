@@ -110,9 +110,12 @@ class _MemoryMirror:
         self.relationships: Dict[str, Dict[str, Any]] = {}
         self.life_events: List[Dict[str, Any]] = []
         self.shared_file_events: List[Dict[str, Any]] = []
+        self.knowledge_facts: List[Dict[str, Any]] = []
+        self.agent_tools: Dict[str, Dict[str, Any]] = {}
+        self.relationship_memories: List[Dict[str, Any]] = []
         self.hamza_reports: List[Dict[str, Any]] = []
         self.hamza_chats: List[Dict[str, Any]] = []
-        self.seq = {"msg": 1, "os": 1, "mem": 1, "evt": 1, "sh": 1, "rep": 1, "chat": 1}
+        self.seq = {"msg": 1, "os": 1, "mem": 1, "evt": 1, "sh": 1, "fact": 1, "rmem": 1, "rep": 1, "chat": 1}
 
     def clear_all(self) -> None:
         self.agents.clear()
@@ -123,9 +126,12 @@ class _MemoryMirror:
         self.relationships.clear()
         self.life_events.clear()
         self.shared_file_events.clear()
+        self.knowledge_facts.clear()
+        self.agent_tools.clear()
+        self.relationship_memories.clear()
         self.hamza_reports.clear()
         self.hamza_chats.clear()
-        self.seq = {"msg": 1, "os": 1, "mem": 1, "evt": 1, "sh": 1, "rep": 1, "chat": 1}
+        self.seq = {"msg": 1, "os": 1, "mem": 1, "evt": 1, "sh": 1, "fact": 1, "rmem": 1, "rep": 1, "chat": 1}
 
 
 _mem = _MemoryMirror()
@@ -143,6 +149,7 @@ async def reset_repository_state() -> dict:
             await conn.execute(
                 """
                 TRUNCATE hamza_chats, hamza_reports, shared_file_events, life_events,
+                         relationship_memories, agent_tools, knowledge_facts,
                          agent_memories, messages, os_command_logs, relationships,
                          channels, agents, settings
                 RESTART IDENTITY CASCADE
@@ -1156,3 +1163,273 @@ async def get_hamza_chats(limit: int = 40) -> List[Dict[str, Any]]:
         return [_serialize_row(r) for r in rows]
 
     return _mem.hamza_chats[-limit:]
+
+
+async def consolidate_and_decay_memories() -> Dict[str, int]:
+    """Decays old low-importance memories and prunes faded noise."""
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE agent_memories
+                SET decay_score = GREATEST(0.05, decay_score * CASE WHEN importance >= 8 THEN 0.98 ELSE 0.85 END),
+                    consolidated = TRUE
+                WHERE created_at < NOW() - INTERVAL '6 hours'
+                """
+            )
+            deleted = await conn.fetchval(
+                """
+                WITH del AS (
+                  DELETE FROM agent_memories
+                  WHERE decay_score < 0.20 AND importance < 5 AND recall_count = 0
+                  RETURNING id
+                )
+                SELECT COUNT(*)::int FROM del
+                """
+            )
+            return {"pruned": int(deleted or 0)}
+
+    before = len(_mem.memories)
+    kept = []
+    for m in _mem.memories:
+        imp = int(m.get("importance", 5))
+        decay = float(m.get("decay_score", 1.0)) * (0.98 if imp >= 8 else 0.85)
+        m["decay_score"] = round(max(0.05, decay), 3)
+        m["consolidated"] = True
+        if not (m["decay_score"] < 0.20 and imp < 5 and int(m.get("recall_count", 0)) == 0):
+            kept.append(m)
+    _mem.memories = kept
+    return {"pruned": before - len(kept)}
+
+
+async def upsert_knowledge_fact(
+    *,
+    subject: str,
+    predicate: str,
+    obj: str,
+    category: str = "general",
+    status: str = "active",
+    confidence: float = 0.9,
+    source_agent_id: str = "colony",
+    embedding: Optional[List[float]] = None,
+) -> Optional[Dict[str, Any]]:
+    s = (subject or "").strip()[:120]
+    p = (predicate or "").strip()[:80]
+    o = (obj or "").strip()[:240]
+    if not (s and p and o):
+        return None
+
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        vec_lit = _to_vector_literal(embedding)
+        row = await pool.fetchrow(
+            """
+            INSERT INTO knowledge_facts
+              (subject, predicate, object, category, status, confidence, source_agent_id, embedding)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::vector)
+            ON CONFLICT (subject, predicate, object) DO UPDATE SET
+              status = EXCLUDED.status,
+              confidence = GREATEST(knowledge_facts.confidence, EXCLUDED.confidence),
+              source_agent_id = EXCLUDED.source_agent_id,
+              embedding = COALESCE(EXCLUDED.embedding, knowledge_facts.embedding),
+              updated_at = NOW()
+            RETURNING id, subject, predicate, object, category, status, confidence, source_agent_id, created_at, updated_at
+            """,
+            s, p, o, category[:40], status[:30], float(confidence), source_agent_id, vec_lit,
+        )
+        return _serialize_row(row)
+
+    for f in _mem.knowledge_facts:
+        if f["subject"] == s and f["predicate"] == p and f["object"] == o:
+            f["status"] = status
+            f["confidence"] = max(float(f["confidence"]), float(confidence))
+            f["updated_at"] = _now_iso()
+            return f
+    entry = {
+        "id": _mem.seq["fact"],
+        "subject": s,
+        "predicate": p,
+        "object": o,
+        "category": category[:40],
+        "status": status[:30],
+        "confidence": float(confidence),
+        "source_agent_id": source_agent_id,
+        "embedding": embedding,
+        "created_at": _now_iso(),
+        "updated_at": _now_iso(),
+    }
+    _mem.seq["fact"] += 1
+    _mem.knowledge_facts.append(entry)
+    return entry
+
+
+async def query_knowledge_facts(limit: int = 12) -> List[Dict[str, Any]]:
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        rows = await pool.fetch(
+            """
+            SELECT id, subject, predicate, object, category, status, confidence, source_agent_id, updated_at
+            FROM knowledge_facts
+            ORDER BY updated_at DESC, confidence DESC
+            LIMIT $1
+            """,
+            limit,
+        )
+        return [_serialize_row(r) for r in rows]
+
+    return list(reversed(_mem.knowledge_facts[-limit:]))
+
+
+async def upsert_agent_tool(
+    *,
+    tool_path: str,
+    name: str,
+    author_id: str,
+    description: str = "",
+    usage_example: str = "",
+    schema_info: str = "",
+    success: bool = True,
+) -> Optional[Dict[str, Any]]:
+    tp = (tool_path or "").strip()[:200]
+    nm = (name or "").strip()[:80]
+    if not tp or not nm:
+        return None
+
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        row = await pool.fetchrow(
+            """
+            INSERT INTO agent_tools
+              (tool_path, name, author_id, description, usage_example, schema_info,
+               success_count, fail_count, verified, last_tested_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN 1 ELSE 0 END, CASE WHEN $7 THEN 0 ELSE 1 END, $7, NOW(), NOW())
+            ON CONFLICT (tool_path) DO UPDATE SET
+              name = EXCLUDED.name,
+              description = CASE WHEN EXCLUDED.description <> '' THEN EXCLUDED.description ELSE agent_tools.description END,
+              usage_example = CASE WHEN EXCLUDED.usage_example <> '' THEN EXCLUDED.usage_example ELSE agent_tools.usage_example END,
+              schema_info = CASE WHEN EXCLUDED.schema_info <> '' THEN EXCLUDED.schema_info ELSE agent_tools.schema_info END,
+              success_count = agent_tools.success_count + CASE WHEN $7 THEN 1 ELSE 0 END,
+              fail_count = agent_tools.fail_count + CASE WHEN $7 THEN 0 ELSE 1 END,
+              verified = $7,
+              last_tested_at = NOW(),
+              updated_at = NOW()
+            RETURNING *
+            """,
+            tp, nm, author_id, description[:300], usage_example[:240], schema_info[:240], bool(success),
+        )
+        return _serialize_row(row)
+
+    cur = _mem.agent_tools.get(
+        tp,
+        {
+            "tool_path": tp,
+            "name": nm,
+            "author_id": author_id,
+            "description": description[:300],
+            "usage_example": usage_example[:240],
+            "schema_info": schema_info[:240],
+            "success_count": 0,
+            "fail_count": 0,
+            "verified": bool(success),
+        },
+    )
+    if description:
+        cur["description"] = description[:300]
+    if usage_example:
+        cur["usage_example"] = usage_example[:240]
+    if schema_info:
+        cur["schema_info"] = schema_info[:240]
+    cur["success_count"] += 1 if success else 0
+    cur["fail_count"] += 0 if success else 1
+    cur["verified"] = bool(success)
+    cur["last_tested_at"] = _now_iso()
+    cur["updated_at"] = _now_iso()
+    _mem.agent_tools[tp] = cur
+    return cur
+
+
+async def list_agent_tools(limit: int = 12) -> List[Dict[str, Any]]:
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        rows = await pool.fetch(
+            "SELECT * FROM agent_tools ORDER BY verified DESC, success_count DESC, updated_at DESC LIMIT $1",
+            limit,
+        )
+        return [_serialize_row(r) for r in rows]
+
+    tools = list(_mem.agent_tools.values())
+    tools.sort(key=lambda t: (t["verified"], t["success_count"]), reverse=True)
+    return tools[:limit]
+
+
+async def insert_relationship_memory(
+    *,
+    actor_id: str,
+    target_id: str,
+    event_summary: str,
+    emotion: str = "neutral",
+    affinity_delta: int = 0,
+    trust_delta: int = 0,
+    romance_delta: int = 0,
+) -> Optional[Dict[str, Any]]:
+    if not actor_id or not target_id or not event_summary.strip():
+        return None
+    pk = make_pair_key(actor_id, target_id)
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        row = await pool.fetchrow(
+            """
+            INSERT INTO relationship_memories
+              (pair_key, actor_id, target_id, event_summary, emotion, affinity_delta, trust_delta, romance_delta)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            RETURNING *
+            """,
+            pk, actor_id, target_id, event_summary.strip()[:260], emotion[:30],
+            int(affinity_delta), int(trust_delta), int(romance_delta),
+        )
+        return _serialize_row(row)
+
+    entry = {
+        "id": _mem.seq["rmem"],
+        "pair_key": pk,
+        "actor_id": actor_id,
+        "target_id": target_id,
+        "event_summary": event_summary.strip()[:260],
+        "emotion": emotion[:30],
+        "affinity_delta": int(affinity_delta),
+        "trust_delta": int(trust_delta),
+        "romance_delta": int(romance_delta),
+        "created_at": _now_iso(),
+    }
+    _mem.seq["rmem"] += 1
+    _mem.relationship_memories.append(entry)
+    return entry
+
+
+async def get_relationship_memories(agent_id: str, limit: int = 8) -> List[Dict[str, Any]]:
+    if get_db_backend() == "postgresql_19":
+        pool = get_pool()
+        assert pool is not None
+        rows = await pool.fetch(
+            """
+            SELECT * FROM relationship_memories
+            WHERE actor_id = $1 OR target_id = $1
+            ORDER BY id DESC LIMIT $2
+            """,
+            agent_id,
+            limit,
+        )
+        return [_serialize_row(r) for r in rows]
+
+    items = [
+        m for m in _mem.relationship_memories
+        if m["actor_id"] == agent_id or m["target_id"] == agent_id
+    ]
+    return list(reversed(items[-limit:]))
