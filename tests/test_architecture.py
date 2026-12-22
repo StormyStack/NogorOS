@@ -203,7 +203,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         telemetry = llm_router.get_telemetry()
         self.assertEqual(
             set(telemetry.keys()),
-            {"gemini", "cloudflare", "zai", "groq", "cohere", "openrouter"},
+            {"gemini", "cloudflare", "zai", "groq", "cohere", "openrouter", "cerebras"},
         )
         configured_count = sum(1 for v in telemetry.values() if v["configured"])
         self.assertEqual(

@@ -71,7 +71,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Project Babel v5.0 — Autonomous AI Civilization Console",
+    title="NogorOS (নগর) — Autonomous AI Civilization Console",
     version="5.0.0",
     lifespan=lifespan,
 )

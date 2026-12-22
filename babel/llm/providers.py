@@ -328,6 +328,44 @@ async def embed_text_768(text: str) -> Optional[List[float]]:
     return None
 
 
+async def call_cerebras(system_prompt: str, user_prompt: str, model: str) -> str:
+    cfg = settings.providers["cerebras"]
+    if not cfg.api_key:
+        raise ProviderHttpError("CEREBRAS_API_KEY missing", 401)
+
+    client = get_http_client()
+    resp = await client.post(
+        f"{cfg.base_url}/chat/completions",
+        headers={"Authorization": f"Bearer {cfg.api_key}"},
+        json={
+            "model": model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": f"{system_prompt}\nReturn ONLY a single valid JSON object.",
+                },
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": 0.75,
+            "max_tokens": 1800,
+        },
+    )
+    if resp.status_code >= 400:
+        raise ProviderHttpError(
+            f"Cerebras {resp.status_code}: {resp.text[:220]}", resp.status_code
+        )
+    data = resp.json()
+    text = (
+        data.get("choices", [{}])[0]
+        .get("message", {})
+        .get("content", "")
+        .strip()
+    )
+    if not text:
+        raise ProviderHttpError("Cerebras returned empty text", 502)
+    return text
+
+
 AdapterFn = Callable[[str, str, str], Coroutine[Any, Any, str]]
 
 PROVIDER_ADAPTERS: Dict[str, AdapterFn] = {
@@ -337,4 +375,5 @@ PROVIDER_ADAPTERS: Dict[str, AdapterFn] = {
     "groq": call_groq,
     "cohere": call_cohere,
     "openrouter": call_openrouter,
+    "cerebras": call_cerebras,
 }
