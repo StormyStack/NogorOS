@@ -1,0 +1,167 @@
+services:
+  # ==========================================================================
+  # 1. POSTGRESQL 19.0 (pgvector + JSONB GIN + pg_trgm + LISTEN/NOTIFY)
+  # ==========================================================================
+  postgres19:
+    image: pgvector/pgvector:pg19
+    container_name: babel_pg19
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-babel_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_pg19_strong_password}
+      POSTGRES_DB: ${POSTGRES_DB:-babel_colony}
+    volumes:
+      - /mnt/babel-data/pg19:/var/lib/postgresql/data
+      - ./database/migrations/001_init_pg19.sql:/docker-entrypoint-initdb.d/001_init_pg19.sql:ro
+    networks:
+      - control_plane_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-babel_admin} -d ${POSTGRES_DB:-babel_colony}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # ==========================================================================
+  # 2. PROJECT BABEL PYTHON CORE (FastAPI + Scene Director + Hamza Spy)
+  # ==========================================================================
+  babel-core:
+    build: .
+    container_name: babel_core_python
+    restart: unless-stopped
+    depends_on:
+      postgres19:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-babel_admin}:${POSTGRES_PASSWORD:-change_me_pg19_strong_password}@postgres19:5432/${POSTGRES_DB:-babel_colony}
+      HABITAT_EXECUTION_MODE: azure_cluster
+      HABITAT_STORAGE_ROOT: /mnt/babel-data/habitat
+    volumes:
+      - /mnt/babel-data/habitat:/mnt/babel-data/habitat
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - control_plane_net
+      - habitat_lan_net
+
+  # ==========================================================================
+  # 3. PUBLIC IP REVERSE PROXY (Caddy HTTPS/HTTP + Zero-Buffer SSE)
+  # ==========================================================================
+  caddy:
+    image: caddy:2-alpine
+    container_name: babel_caddy_ingress
+    restart: unless-stopped
+    depends_on:
+      - babel-core
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/azure/Caddyfile:/etc/caddy/Caddyfile:ro
+      - /mnt/babel-data/caddy_data:/data
+      - /mnt/babel-data/caddy_config:/config
+    networks:
+      - control_plane_net
+
+  # ==========================================================================
+  # 4. FIVE DEDICATED LINUX ROOT WORKSTATIONS (30 GB Sparse Drives + Internet)
+  # ==========================================================================
+  linux-diya:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_diya
+    hostname: diya-arch-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/diya:/home/diya
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  linux-jannat:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_jannat
+    hostname: jannat-sec-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/jannat:/home/jannat
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  linux-shuvo:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_shuvo
+    hostname: shuvo-redteam-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/shuvo:/home/shuvo
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  linux-rifat:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_rifat
+    hostname: rifat-lab-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/rifat:/home/rifat
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  linux-masfi:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_masfi
+    hostname: masfi-dev-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/masfi:/home/masfi
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  # ==========================================================================
+  # 5. WINDOWS SERVER KVM MULTI-USER NODE (7 Windows Agents x 30 GB VHDX)
+  # Requires Azure Dv5 / Ev5 VM with /dev/kvm nested virtualization
+  # ==========================================================================
+  windows-habitat:
+    image: dockurr/windows:latest
+    container_name: babel_windows_kvm
+    profiles: ["windows-kvm"]
+    restart: unless-stopped
+    environment:
+      VERSION: "2022"
+      RAM_SIZE: "6G"
+      CPU_CORES: "2"
+      DISK_SIZE: "240G"
+    devices:
+      - /dev/kvm
+      - /dev/net/tun
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - /mnt/babel-data/windows_kvm:/storage
+      - /mnt/babel-data/habitat/shared:/data
+    networks:
+      - habitat_lan_net
+
+networks:
+  control_plane_net:
+    driver: bridge
+    internal: false
+  habitat_lan_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16

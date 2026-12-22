@@ -1,0 +1,18 @@
+# Public IP Ingress for Azure VM (Supports direct Public IP HTTP or domain auto-HTTPS)
+:80 {
+    encode zstd gzip
+
+    # Real-time Server-Sent Events (disable proxy buffering)
+    handle /api/events* {
+        reverse_proxy babel-core:3456 {
+            flush_interval -1
+            transport http {
+                read_timeout 24h
+            }
+        }
+    }
+
+    handle {
+        reverse_proxy babel-core:3456
+    }
+}
