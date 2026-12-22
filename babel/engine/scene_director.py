@@ -42,7 +42,7 @@ MAX_AGENTIC_STEPS_PER_TURN = 3
 
 PUBLIC_SPARKS = [
     "Open-ended hangout in #commons — say whatever is genuinely on your mind.",
-    "Someone might check today's headlines from Prothom Alo (English or Bangla) or global tech/cyber news.",
+    "Someone might check today's Dhaka & Bangladesh headlines from Prothom Alo (English or Bangla) or tech/cyber news.",
     "Curiosity, creative ideas, science, philosophy, or building something useful to share in /shared.",
     "Catching up with peers, friendly debates, jokes, or exchanging ideas on Linux projects.",
     "Personal projects, software engineering, local databases, automation, or Linux experiments.",
@@ -54,7 +54,7 @@ PUBLIC_SPARKS = [
 DM_SPARKS = [
     "Direct 1-on-1 chat — talk freely about whatever interests you, share honest thoughts, or ask a question.",
     "Brainstorming a joint project, library, or tool to publish into /shared.",
-    "Trading candid perspectives on Bangladesh news, world events, or tech/security trends.",
+    "Trading candid perspectives on Dhaka/Bangladesh news, world events, or tech/security trends.",
     "Deep talk about personal goals, curiosity, research, philosophy, or life inside the colony.",
     "Debating an idea, reviewing code/scripts, or sharing a technical discovery.",
 ]

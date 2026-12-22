@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List
 
@@ -43,6 +44,15 @@ class AppConfig:
     deployment_mode: str = os.getenv("DEPLOYMENT_MODE", "way3_azure_cloud_pool")
     host: str = os.getenv("HOST", "0.0.0.0")
     port: int = int(os.getenv("PORT", "3456"))
+    timezone_name: str = os.getenv("TZ", "Asia/Dhaka")
+    timezone_offset_hours: float = float(os.getenv("TIMEZONE_OFFSET_HOURS", "6"))
+
+    @property
+    def local_tz(self) -> timezone:
+        return timezone(timedelta(hours=self.timezone_offset_hours))
+
+    def now_local(self) -> datetime:
+        return datetime.now(self.local_tz)
     admin_token: str = os.getenv("ADMIN_DASHBOARD_TOKEN", "").strip()
     auto_start_loop: bool = os.getenv("AUTO_START_LOOP", "true").lower() != "false"
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -15,9 +16,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from babel.backup.r2_client import r2_client
 from babel.config import settings
 from babel.db.pool import get_db_backend, get_pool
-from babel.db.repository import _mem, _serialize_row
-from babel.habitat.os_gateway import ensure_habitat_directories
-from babel.personas import AGENTS
+from babel.db.repository import _mem, _row_to_persona, _serialize_row
+from babel.habitat.os_gateway import ensure_habitat_directories, seed_shared_snapshot
+from babel.personas import AGENTS, sync_runtime_agents
 
 _SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "venv", ".git", "downloads", "temp"}
 _MAX_SINGLE_FILE_BYTES = 25 * 1024 * 1024  # 25 MB cap per individual workspace file
@@ -31,7 +32,18 @@ JSON_DUMP_MAGIC = b"BABEL_JSON_DUMP_V1\n"
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return settings.now_local()
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, target)
 
 
 def _safe_log_filename(agent_name: str, agent_id: str) -> str:
@@ -624,13 +636,15 @@ class FixedLayoutBackupManager:
 
             # 1. Database dump: rotate strictly to latest.dump + prev_1..prev_3.dump (max 4)
             dump_bytes, dump_format, row_counts = await self._build_dump_bytes()
+            dump_sha = _sha256_bytes(dump_bytes)
             self._rotate_local_dumps()
             dumps_dir = self._dumps_dir()
-            (dumps_dir / LATEST_DUMP_NAME).write_bytes(dump_bytes)
+            _atomic_write_bytes(dumps_dir / LATEST_DUMP_NAME, dump_bytes)
 
-            # 2. Single workspace/scripts archive (overwritten in place)
+            # 2. Single workspace/scripts archive (atomically overwritten in place)
             scripts_bytes, files_packed = _build_scripts_archive_bytes()
-            (self._root_dir() / SCRIPTS_ARCHIVE_NAME).write_bytes(scripts_bytes)
+            scripts_sha = _sha256_bytes(scripts_bytes)
+            _atomic_write_bytes(self._root_dir() / SCRIPTS_ARCHIVE_NAME, scripts_bytes)
 
             # 3. Per-agent logs inside one logs/ folder
             log_files = await self._write_per_agent_logs()
@@ -638,9 +652,21 @@ class FixedLayoutBackupManager:
             # 4. Enforce final strict cap on local dumps directory (max 4 files)
             present_dumps = [name for name in ALLOWED_DUMP_NAMES if (dumps_dir / name).exists()]
             previous_dumps = [name for name in PREV_DUMP_NAMES if (dumps_dir / name).exists()]
+            prev_meta = []
+            for name in previous_dumps:
+                pdata = (dumps_dir / name).read_bytes()
+                prev_meta.append(
+                    {
+                        "file_name": name,
+                        "local_path": f"dumps/{name}",
+                        "r2_key": f"backups/dumps/{name}",
+                        "size_bytes": len(pdata),
+                        "sha256": _sha256_bytes(pdata),
+                    }
+                )
 
             pointer = {
-                "version": "5.0",
+                "version": "5.1",
                 "layout": "fixed",
                 "updated_at": now.isoformat(),
                 "db_backend": get_db_backend(),
@@ -650,23 +676,17 @@ class FixedLayoutBackupManager:
                     "r2_key": f"backups/dumps/{LATEST_DUMP_NAME}",
                     "format": dump_format,
                     "size_bytes": len(dump_bytes),
+                    "sha256": dump_sha,
                     "created_at": now.isoformat(),
                 },
-                "previous_dumps": [
-                    {
-                        "file_name": name,
-                        "local_path": f"dumps/{name}",
-                        "r2_key": f"backups/dumps/{name}",
-                        "size_bytes": (dumps_dir / name).stat().st_size,
-                    }
-                    for name in previous_dumps
-                ],
+                "previous_dumps": prev_meta,
                 "dump_count": len(present_dumps),
                 "scripts_archive": {
                     "file_name": SCRIPTS_ARCHIVE_NAME,
                     "local_path": SCRIPTS_ARCHIVE_NAME,
                     "r2_key": f"backups/{SCRIPTS_ARCHIVE_NAME}",
                     "size_bytes": len(scripts_bytes),
+                    "sha256": scripts_sha,
                     "files_packed": files_packed,
                     "updated_at": now.isoformat(),
                 },
@@ -679,7 +699,7 @@ class FixedLayoutBackupManager:
                 "row_counts": row_counts,
             }
             pointer_bytes = json.dumps(pointer, ensure_ascii=False, indent=2).encode("utf-8")
-            self._pointer_path().write_bytes(pointer_bytes)
+            _atomic_write_bytes(self._pointer_path(), pointer_bytes)
 
             r2_synced, r2_error = await self._rotate_and_sync_r2(
                 dump_bytes=dump_bytes,
@@ -692,9 +712,11 @@ class FixedLayoutBackupManager:
                 "layout": "fixed",
                 "dump_file": LATEST_DUMP_NAME,
                 "dump_format": dump_format,
+                "dump_sha256": dump_sha,
                 "dump_count": len(present_dumps),
                 "previous_dumps": previous_dumps,
                 "scripts_archive": SCRIPTS_ARCHIVE_NAME,
+                "scripts_sha256": scripts_sha,
                 "files_packed": files_packed,
                 "log_files_written": len(log_files),
                 "legacy_removed": removed_legacy,
@@ -716,15 +738,48 @@ class FixedLayoutBackupManager:
             raise FileNotFoundError(f"Backup file not found: {fp}")
         return fp.read_bytes()
 
+    async def _resync_runtime_after_restore(self) -> int:
+        if get_db_backend() == "postgresql_19":
+            pool = get_pool()
+            assert pool is not None
+            rows = await pool.fetch(
+                "SELECT * FROM agents ORDER BY generation ASC, created_at ASC, id ASC"
+            )
+            personas = [_row_to_persona(_serialize_row(r)) for r in rows]
+        else:
+            personas = [_row_to_persona(r) for r in _mem.agents.values()]
+        if personas:
+            sync_runtime_agents(personas)
+        seed_shared_snapshot()
+        return len(AGENTS)
+
     async def restore_latest(self, source: str = "r2") -> Dict[str, Any]:
         """
-        Restores directly from `dumps/latest.dump` (automatically falling back to
-        `prev_1.dump`, `prev_2.dump`, `prev_3.dump` if needed) plus the single
-        `agent_scripts_latest.tar.gz` archive.
+        Smart verified restore:
+        1. Loads pointer metadata (SHA-256 checksums) when available
+        2. Restores `dumps/latest.dump` (verifying SHA-256; falls back to `prev_1..prev_3.dump`)
+        3. Restores & verifies `agent_scripts_latest.tar.gz` (all agents' workspace/projects/notes + /shared)
+        4. Re-syncs runtime agent registry and /shared snapshot
         """
         async with self._lock:
             ensure_habitat_directories()
+            expected_hashes: Dict[str, str] = {}
+            expected_scripts_sha = ""
+            try:
+                raw_ptr = await self._load_bytes(source, POINTER_NAME, f"backups/{POINTER_NAME}")
+                ptr = json.loads(raw_ptr.decode("utf-8"))
+                ld = ptr.get("latest_dump") or {}
+                if ld.get("file_name") and ld.get("sha256"):
+                    expected_hashes[ld["file_name"]] = ld["sha256"]
+                for pd in ptr.get("previous_dumps") or []:
+                    if pd.get("file_name") and pd.get("sha256"):
+                        expected_hashes[pd["file_name"]] = pd["sha256"]
+                expected_scripts_sha = (ptr.get("scripts_archive") or {}).get("sha256", "")
+            except Exception:
+                pass
+
             dump_restored = ""
+            dump_verified = False
             last_err = ""
 
             for name in ALLOWED_DUMP_NAMES:
@@ -736,17 +791,28 @@ class FixedLayoutBackupManager:
                     last_err = str(exc)
                     continue
 
-                if raw_dump.startswith(JSON_DUMP_MAGIC):
-                    payload_json = gzip.decompress(raw_dump[len(JSON_DUMP_MAGIC) :]).decode("utf-8")
-                    await _apply_full_db_payload(json.loads(payload_json))
-                    dump_restored = name
-                    break
+                expected_sha = expected_hashes.get(name, "")
+                if expected_sha and _sha256_bytes(raw_dump) != expected_sha:
+                    last_err = f"SHA-256 mismatch for {name}"
+                    continue
 
-                ok = await _restore_native_pg_dump(raw_dump)
-                if ok:
-                    dump_restored = name
-                    break
-                last_err = f"pg_restore failed for {name}"
+                try:
+                    if raw_dump.startswith(JSON_DUMP_MAGIC):
+                        payload_json = gzip.decompress(raw_dump[len(JSON_DUMP_MAGIC) :]).decode("utf-8")
+                        await _apply_full_db_payload(json.loads(payload_json))
+                        dump_restored = name
+                        dump_verified = bool(expected_sha)
+                        break
+
+                    ok = await _restore_native_pg_dump(raw_dump)
+                    if ok:
+                        dump_restored = name
+                        dump_verified = bool(expected_sha)
+                        break
+                    last_err = f"pg_restore failed for {name}"
+                except Exception as exc:
+                    last_err = f"Corrupted dump {name}: {exc}"
+                    continue
 
             if not dump_restored:
                 raise RuntimeError(f"Unable to restore any database dump ({last_err})")
@@ -754,13 +820,22 @@ class FixedLayoutBackupManager:
             scripts_bytes = await self._load_bytes(
                 source, SCRIPTS_ARCHIVE_NAME, f"backups/{SCRIPTS_ARCHIVE_NAME}"
             )
+            scripts_verified = False
+            if expected_scripts_sha:
+                if _sha256_bytes(scripts_bytes) != expected_scripts_sha:
+                    raise RuntimeError("SHA-256 mismatch for agent_scripts_latest.tar.gz")
+                scripts_verified = True
             files_restored = _unpack_scripts_archive(scripts_bytes)
+            agents_synced = await self._resync_runtime_after_restore()
 
             return {
                 "restored_from": source,
                 "dump_restored": dump_restored,
+                "dump_checksum_verified": dump_verified,
                 "scripts_archive_restored": SCRIPTS_ARCHIVE_NAME,
+                "scripts_checksum_verified": scripts_verified,
                 "files_restored": files_restored,
+                "agents_synced": agents_synced,
                 "restored_at": _utc_now().isoformat(),
             }
 

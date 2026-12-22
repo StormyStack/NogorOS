@@ -1,18 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <defs>
-    <linearGradient id="g_rafi" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#713f12"/>
-      <stop offset="100%" stop-color="#facc15"/>
-    </linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a16207"/><stop offset="100%" stop-color="#1e1b4b"/></linearGradient>
   </defs>
-  <rect width="100" height="100" rx="24" fill="url(#g_rafi)"/>
-  <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.5"/>
-  <path d="M20 100 C22 78 34 70 50 70 C66 70 78 78 80 100 Z" fill="#312e81"/>
-  <rect x="43" y="60" width="14" height="14" rx="6" fill="#d59a6e"/>
-  <ellipse cx="50" cy="46" rx="21" ry="23" fill="#d59a6e"/>
-  <circle cx="41" cy="46" r="2.4" fill="#18181b"/>
-  <circle cx="59" cy="46" r="2.4" fill="#18181b"/>
-  <path d="M44 55 Q50 59 56 55" fill="none" stroke="#7c2d12" stroke-width="2" stroke-linecap="round"/>
-  <path d="M25 43 C23 25 35 16 50 17 C65 17 76 26 75 43 C70 34 62 30 50 30 C38 30 30 34 25 43 Z" fill="#292524"/>
-  <path d="M26 34 C27 17 38 12 50 12 C62 12 73 17 74 34 Z" fill="#facc15"/><rect x="25" y="30" width="50" height="6" rx="3" fill="#1e1b4b" opacity="0.45"/>
+  <rect width="100" height="100" rx="24" fill="url(#bg)"/>
+  <g transform="rotate(-10 50 52)">
+    <rect x="22" y="24" width="56" height="54" rx="14" fill="#1e1b4b" stroke="#facc15" stroke-width="3.5"/>
+    <circle cx="39" cy="46" r="8" fill="#facc15"/>
+    <circle cx="39" cy="46" r="3" fill="#1e1b4b"/>
+    <line x1="56" y1="40" x2="68" y2="52" stroke="#fde047" stroke-width="3.5" stroke-linecap="round"/>
+    <line x1="68" y1="40" x2="56" y2="52" stroke="#fde047" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M34 65 Q42 59 50 65 T66 65" fill="none" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <polygon points="74,14 78,24 88,24 80,30 83,40 74,34 65,40 68,30 60,24 70,24" fill="#fef08a"/>
 </svg>

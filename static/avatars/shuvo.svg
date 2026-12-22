@@ -1,18 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <defs>
-    <linearGradient id="g_shuvo" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#7c2d12"/>
-      <stop offset="100%" stop-color="#f97316"/>
-    </linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#9a3412"/><stop offset="100%" stop-color="#09090b"/></linearGradient>
   </defs>
-  <rect width="100" height="100" rx="24" fill="url(#g_shuvo)"/>
-  <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.5"/>
-  <path d="M20 100 C22 78 34 70 50 70 C66 70 78 78 80 100 Z" fill="#0f172a"/>
-  <rect x="43" y="60" width="14" height="14" rx="6" fill="#c68a5e"/>
-  <ellipse cx="50" cy="46" rx="21" ry="23" fill="#c68a5e"/>
-  <circle cx="41" cy="46" r="2.4" fill="#18181b"/>
-  <circle cx="59" cy="46" r="2.4" fill="#18181b"/>
-  <path d="M44 55 Q50 59 56 55" fill="none" stroke="#7c2d12" stroke-width="2" stroke-linecap="round"/>
-  <path d="M26 42 L28 26 L36 22 L42 15 L52 19 L62 14 L68 23 L74 28 L73 42 C67 32 59 29 50 29 C41 29 32 32 26 42 Z" fill="#111827"/>
-  <path d="M28 84 L38 72 L50 78 L62 72 L72 84" fill="none" stroke="#f97316" stroke-width="2.2" opacity="0.85"/><rect x="34" y="43" width="32" height="6" rx="3" fill="#f97316" opacity="0.28"/>
+  <rect width="100" height="100" rx="24" fill="url(#bg)"/>
+  <path d="M22 24 L50 16 L78 24 L82 54 L66 84 L50 88 L34 84 L18 54 Z" fill="#18181b" stroke="#fb923c" stroke-width="3"/>
+  <polygon points="27,43 47,48 45,55 29,51" fill="#f97316"/>
+  <polygon points="73,43 53,48 55,55 71,51" fill="#f97316"/>
+  <line x1="27" y1="43" x2="47" y2="48" stroke="#ffedd5" stroke-width="1.5"/>
+  <line x1="73" y1="43" x2="53" y2="48" stroke="#ffedd5" stroke-width="1.5"/>
+  <path d="M38 68 L50 62 L62 68 L56 76 L44 76 Z" fill="#27272a" stroke="#fb923c" stroke-width="1.8"/>
+  <line x1="50" y1="16" x2="50" y2="34" stroke="#fdba74" stroke-width="2" stroke-dasharray="3 3"/>
 </svg>

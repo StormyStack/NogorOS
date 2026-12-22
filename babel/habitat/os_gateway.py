@@ -258,6 +258,7 @@ def _build_airgapped_env(agent: AgentPersona, agent_dir: Path, shared_dir: Path)
             "HOME": str(agent_dir),
             "USERPROFILE": str(agent_dir),
             "PYTHONIOENCODING": "utf-8",
+            "TZ": settings.timezone_name,
         }
     )
     return clean_env

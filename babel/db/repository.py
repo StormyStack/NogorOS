@@ -5,6 +5,7 @@ import math
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from babel.config import settings
 from babel.db.pool import emit_wiretap_event, get_db_backend, get_pool, init_pg_pool
 from babel.personas import (
     AGENTS,
@@ -32,14 +33,16 @@ _JSON_COLS = (
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return settings.now_local().isoformat()
 
 
 def _serialize_row(record: Any) -> Dict[str, Any]:
     d = dict(record)
     for k, v in list(d.items()):
         if isinstance(v, datetime):
-            d[k] = v.isoformat()
+            if v.tzinfo is None:
+                v = v.replace(tzinfo=timezone.utc)
+            d[k] = v.astimezone(settings.local_tz).isoformat()
         elif k in _JSON_COLS and isinstance(v, str):
             try:
                 d[k] = json.loads(v)
@@ -160,6 +163,18 @@ async def initialize_repository() -> dict:
             if existing_count == 0:
                 for a in SEED_AGENTS:
                     await _insert_agent_pg(conn, a)
+            else:
+                # Ensure founding agents use their unique /static/avatars/<id>.svg portraits
+                for a in SEED_AGENTS:
+                    await conn.execute(
+                        """
+                        UPDATE agents
+                        SET avatar = $2, updated_at = NOW()
+                        WHERE id = $1 AND (avatar IS NULL OR avatar NOT LIKE '/static/avatars/%')
+                        """,
+                        a.id,
+                        a.avatar,
+                    )
 
             rows = await conn.fetch("SELECT * FROM agents ORDER BY generation ASC, created_at ASC, id ASC")
             personas = [_row_to_persona(_serialize_row(r)) for r in rows]

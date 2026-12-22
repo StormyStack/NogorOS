@@ -30,18 +30,29 @@ function esc(str) {
     .replace(/>/g, '&gt;');
 }
 
+const LOCAL_TIMEZONE = 'Asia/Dhaka';
+
 function fmtTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return d.toLocaleTimeString([], {
+    timeZone: LOCAL_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
 }
 
 function shortTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleTimeString([], {
+    timeZone: LOCAL_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit'
+  });
 }
 
 function toast(msg) {
@@ -54,11 +65,26 @@ function toast(msg) {
   setTimeout(() => el.remove(), 2800);
 }
 
-function renderAvatarHtml(avatar, altName = 'Agent') {
+const AVATAR_VERSION = '2';
+
+function agentAvatarUrl(avatar, agentId = '') {
   if (avatar && (avatar.startsWith('/static/') || avatar.startsWith('http') || avatar.startsWith('data:'))) {
-    return `<img class="avatar-img" src="${esc(avatar)}" alt="${esc(altName)}" loading="lazy" />`;
+    const sep = avatar.includes('?') ? '&' : '?';
+    return avatar.startsWith('/static/avatars/') ? `${avatar}${sep}v=${AVATAR_VERSION}` : avatar;
   }
-  return `<img class="avatar-img" src="/static/avatars/rifat.svg" alt="${esc(altName)}" loading="lazy" />`;
+  if (agentId) {
+    return `/static/avatars/${encodeURIComponent(agentId)}.svg?v=${AVATAR_VERSION}`;
+  }
+  return '';
+}
+
+function renderAvatarHtml(avatar, altName = 'Agent', agentId = '') {
+  const url = agentAvatarUrl(avatar, agentId);
+  if (url) {
+    return `<img class="avatar-img" src="${esc(url)}" alt="${esc(altName)}" loading="lazy" />`;
+  }
+  const initial = (altName || 'A').trim().charAt(0).toUpperCase();
+  return `<span style="font-weight:600;font-size:13px">${esc(initial)}</span>`;
 }
 
 function applyTheme(theme) {
@@ -185,6 +211,7 @@ async function loadBootstrap() {
   renderEngineControls();
   renderChannels();
   renderAgents();
+  renderActivityFilters();
   renderMessages();
   renderKpis();
   renderDrivesAndOs();
@@ -366,7 +393,9 @@ function channelAvatarHtml(ch) {
     .map((id) => state.agentsById[id])
     .filter(Boolean);
   if (ids.length >= 2) {
-    return `<div class="ch-avatar pair"><img class="pair-img" src="${esc(ids[0].avatar)}" alt="${esc(ids[0].name)}" /><img class="pair-img" src="${esc(ids[1].avatar)}" alt="${esc(ids[1].name)}" /></div>`;
+    const u0 = agentAvatarUrl(ids[0].avatar, ids[0].id);
+    const u1 = agentAvatarUrl(ids[1].avatar, ids[1].id);
+    return `<div class="ch-avatar pair"><img class="pair-img" src="${esc(u0)}" alt="${esc(ids[0].name)}" /><img class="pair-img" src="${esc(u1)}" alt="${esc(ids[1].name)}" /></div>`;
   }
   return `<div class="ch-avatar">#</div>`;
 }
@@ -444,7 +473,7 @@ function renderAgents() {
         : '';
       return `
         <div class="person-card" data-agent="${esc(a.id)}">
-          <div class="avatar-circle">${renderAvatarHtml(a.avatar, a.name)}</div>
+          <div class="avatar-circle">${renderAvatarHtml(a.avatar, a.name, a.id)}</div>
           <div style="min-width:0;flex:1">
             <div class="person-name" style="color:${esc(a.color)}">${esc(a.name)}${partnerBadge}<small>${a.age}${(a.gender || ' ')[0].toUpperCase()}${genBadge}</small></div>
             <div class="person-sub">${esc(a.archetype)}</div>
@@ -476,7 +505,7 @@ function renderMessages() {
         prev.sender_id === m.sender_id && prev.channel_id === m.channel_id;
       const ag = state.agentsById[m.sender_id];
       const color = ag ? ag.color : '#38bdf8';
-      const avatarHtml = ag ? renderAvatarHtml(ag.avatar, ag.name) : '◈';
+      const avatarHtml = ag ? renderAvatarHtml(ag.avatar, ag.name, ag.id) : '◈';
       const isDm = m.channel_id && m.channel_id.startsWith('dm:');
       const isEvent = Boolean(m.is_event);
       const routeLabel = state.selectedChannelId === '__all__' ? channelDisplayName(m.channel_id) : '';
@@ -512,23 +541,34 @@ function renderMessages() {
   forceScroll = false;
 }
 
-function renderDrivesAndOs() {
-  const logsEl = document.getElementById('osLogsList');
-  if (!logsEl) return;
+function renderActivityFilters() {
+  const sel = document.getElementById('activityAgentFilter');
+  if (!sel) return;
+  const current = sel.value;
+  const opts = ['<option value="">All agents</option>']
+    .concat(state.agents.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`));
+  sel.innerHTML = opts.join('');
+  sel.value = current;
+}
 
+function renderDrivesAndOs() {
   if (state.drives?.shared_lan) {
     const sh = state.drives.shared_lan;
     const filesTxt = (sh.files || []).map((f) => f.path).join(', ') || 'No shared files yet';
-    document.getElementById('sharedDriveCard').innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <strong>Colony Shared Storage (${esc(sh.path)})</strong>
-        <span class="muted-meta">${sh.used_mb} MB / ${sh.quota_gb} GB</span>
-      </div>
-      <div style="color:#a1a1aa;font-size:11.5px;margin-top:6px"><code>${esc(filesTxt)}</code></div>`;
+    const card = document.getElementById('sharedDriveCard');
+    if (card) {
+      card.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong>Colony Shared Storage (${esc(sh.path)})</strong>
+          <span class="muted-meta">${sh.used_mb} MB / ${sh.quota_gb} GB</span>
+        </div>
+        <div style="color:#a1a1aa;font-size:11.5px;margin-top:6px"><code>${esc(filesTxt)}</code></div>`;
+    }
   }
 
-  if (state.drives?.agents) {
-    document.getElementById('drivesGrid').innerHTML = state.drives.agents
+  const grid = document.getElementById('drivesGrid');
+  if (grid && state.drives?.agents) {
+    grid.innerHTML = state.drives.agents
       .map((d) => {
         const ag = state.agentsById[d.agent_id];
         return `
@@ -547,29 +587,41 @@ function renderDrivesAndOs() {
       .join('');
   }
 
-  logsEl.innerHTML = state.osLogs.length
-    ? state.osLogs.slice(0, 25).map((l) => `
+  const logsEl = document.getElementById('osLogsList');
+  if (!logsEl) return;
+  const agentFilter = document.getElementById('activityAgentFilter')?.value || '';
+  const exitFilter = document.getElementById('activityExitFilter')?.value || 'all';
+  const filtered = state.osLogs.filter((l) => {
+    if (agentFilter && l.agent_id !== agentFilter) return false;
+    if (exitFilter === 'ok' && l.exit_code !== 0) return false;
+    if (exitFilter === 'err' && l.exit_code === 0) return false;
+    return true;
+  });
+
+  logsEl.innerHTML = filtered.length
+    ? filtered.slice(0, 60).map((l) => `
         <div class="os-log-card">
           <div class="os-log-head">
-            <span><strong>${esc(l.agent_name)}</strong> <span class="muted-meta">· step ${l.step_number || 1} · ${esc(l.purpose || 'cmd')}</span></span>
+            <span><strong>${esc(l.agent_name)}</strong> <span class="muted-meta">· step ${l.step_number || 1} · ${esc(l.purpose || 'cmd')} · ${shortTime(l.created_at)}</span></span>
             <span class="${l.exit_code === 0 ? 'exit-ok' : 'exit-err'}">exit ${l.exit_code}</span>
           </div>
           <div style="color:var(--code-cmd)">$ ${esc(l.command)}</div>
           ${l.stdout_snippet ? `<pre style="color:var(--code-out);margin-top:5px;white-space:pre-wrap">${esc(l.stdout_snippet)}</pre>` : ''}
           ${l.stderr_snippet ? `<pre style="color:var(--code-err);margin-top:5px;white-space:pre-wrap">${esc(l.stderr_snippet)}</pre>` : ''}
         </div>`).join('')
-    : `<div class="empty-state">No terminal commands executed yet.</div>`;
+    : `<div class="empty-state">No matching terminal activity yet.</div>`;
 }
 
 function renderPoolAndBonds() {
   const bCard = document.getElementById('backupStatusCard');
   if (bCard && state.backup) {
     const b = state.backup;
+    const dumpSha = b.latest_dump?.sha256 ? ` · ${b.latest_dump.sha256.slice(0, 8)}` : '';
     const dumpTxt = b.latest_dump
-      ? `${b.latest_dump.file_name} (${Math.round(b.latest_dump.size_bytes / 1024)} KB) · ${b.dump_count || 0}/4`
+      ? `${b.latest_dump.file_name} (${Math.round(b.latest_dump.size_bytes / 1024)} KB${dumpSha}) · ${b.dump_count || 0}/4`
       : 'None yet';
     const archTxt = b.scripts_archive
-      ? `${b.scripts_archive.file_name} (${Math.round(b.scripts_archive.size_bytes / 1024)} KB)`
+      ? `${b.scripts_archive.file_name} (${Math.round(b.scripts_archive.size_bytes / 1024)} KB, ${b.scripts_archive.files_packed || 0} files)`
       : 'None yet';
     const logsTxt = b.logs ? `${b.logs.dir} (${b.logs.agent_count})` : 'logs/';
     bCard.innerHTML = `
@@ -577,7 +629,7 @@ function renderPoolAndBonds() {
         <div>
           <strong>Cloudflare R2 · ${esc(b.r2_bucket || 'local')}</strong>
           <div style="font-size:11.5px;color:#a1a1aa;margin-top:4px">
-            ${b.r2_used_mb} MB / ${b.r2_cap_gb} GB cap · ${b.r2_object_count} objects · every ${b.interval_hours || 6}h
+            ${b.r2_used_mb} MB / ${b.r2_cap_gb} GB cap · ${b.r2_object_count} objects · every ${b.interval_hours || 6}h · SHA-256 verified
           </div>
           <div style="font-size:11px;color:#71717a;margin-top:3px">
             DB <code>${esc(dumpTxt)}</code> · Files <code>${esc(archTxt)}</code> · Logs <code>${esc(logsTxt)}</code>
@@ -696,8 +748,8 @@ async function switchCenterTab(target) {
   if (view) view.classList.add('active');
   const appEl = document.querySelector('.app');
   appEl.classList.remove('in-chat');
-  appEl.classList.toggle('in-people', target === 'people' || target === 'hub');
-  if (target === 'hub') await refreshHub();
+  appEl.classList.toggle('in-people', target === 'people' || target === 'activity' || target === 'hub');
+  if (target === 'hub' || target === 'activity') await refreshHub();
 }
 
 async function refreshHub() {
@@ -721,6 +773,7 @@ function getCommandActions() {
   return [
     { label: 'Go to Chats', hint: 'View', run: () => switchCenterTab('chat') },
     { label: 'Go to Residents & Bonds', hint: 'View', run: () => switchCenterTab('people') },
+    { label: 'Go to Terminal Activity', hint: 'View', run: () => switchCenterTab('activity') },
     { label: 'Go to Colony Hub & Backups', hint: 'View', run: () => switchCenterTab('hub') },
     { label: 'Open #commons', hint: 'Chat', run: () => selectChannel('commons') },
     { label: 'Open All chats', hint: 'Chat', run: () => selectChannel('__all__') },
@@ -811,6 +864,9 @@ document.getElementById('showThoughtsToggle').addEventListener('change', (e) => 
 document.getElementById('engineToggleBtn').addEventListener('click', toggleEngine);
 document.getElementById('engineStepBtn').addEventListener('click', stepEngine);
 document.getElementById('hubRefreshBtn').addEventListener('click', refreshHub);
+document.getElementById('activityRefreshBtn').addEventListener('click', refreshHub);
+document.getElementById('activityAgentFilter').addEventListener('change', renderDrivesAndOs);
+document.getElementById('activityExitFilter').addEventListener('change', renderDrivesAndOs);
 
 document.getElementById('anomalyForm').addEventListener('submit', async (e) => {
   e.preventDefault();
