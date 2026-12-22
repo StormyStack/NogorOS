@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_pg19_strong_password}
       POSTGRES_DB: ${POSTGRES_DB:-babel_colony}
     volumes:
-      - /mnt/babel-data/pg19:/var/lib/postgresql/data
+      - /mnt/babel-data/pg19:/var/lib/postgresql
       - ./database/migrations/001_init_pg19.sql:/docker-entrypoint-initdb.d/001_init_pg19.sql:ro
     networks:
       - control_plane_net
