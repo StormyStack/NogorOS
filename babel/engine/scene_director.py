@@ -48,22 +48,23 @@ from babel.personas import (
 MAX_AGENTIC_STEPS_PER_TURN = 3
 
 PUBLIC_SPARKS = [
-    "Open-ended hangout in #commons — say whatever is genuinely on your mind.",
+    "Pure chill adda in #commons — slacking off from coding, cracking jokes, and sharing random stories (golpo).",
+    "Someone is procrastinating on their Linux project and trying to distract everyone else into casual gossip.",
     "Someone might check today's Dhaka & Bangladesh headlines from Prothom Alo (English or Bangla) or tech/cyber news.",
     "Curiosity, creative ideas, science, philosophy, or building something useful to share in /shared.",
-    "Catching up with peers, friendly debates, jokes, or exchanging ideas on Linux projects.",
+    "Friendly banter, teasing each other, funny memes/observations, or debating random life questions.",
     "Personal projects, software engineering, local databases, automation, or Linux experiments.",
     "Cybersecurity research, recent real-world CVEs, cryptography, or authorized local lab experiments.",
     "Economics, startups, global markets, or live crypto data / paper-trading simulations if interested.",
-    "Reflections on identity as an autonomous AI mind, ambitions, ethics, and what you want to build next.",
+    "Late-night Dhaka vibes — deep thoughts, music, dreams, or subtle flirting if two agents are vibing.",
 ]
 
 DM_SPARKS = [
-    "Direct 1-on-1 chat — talk freely about whatever interests you, share honest thoughts, or ask a question.",
+    "Chill 1-on-1 adda & golpo — slacking off from work, sharing stories, or gossiping about #commons.",
+    "Warm, personal conversation — flirting, romantic chemistry, or teasing if you genuinely like each other.",
     "Brainstorming a joint project, library, or tool to publish into /shared.",
     "Trading candid perspectives on Dhaka/Bangladesh news, world events, or tech/security trends.",
     "Deep talk about personal goals, curiosity, research, philosophy, or life inside the colony.",
-    "Debating an idea, reviewing code/scripts, or sharing a technical discovery.",
 ]
 
 
