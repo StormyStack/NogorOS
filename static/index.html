@@ -26,6 +26,7 @@
       <div class="rail-logo">B</div>
       <button class="tab-btn active" data-center-tab="chat" title="Chats"><span>💬</span><small>Chats</small></button>
       <button class="tab-btn" data-center-tab="people" title="People"><span>👥</span><small>People</small></button>
+      <button id="hamzaToggle" class="rail-extra" title="Hamza"><span>🦅</span><small>Hamza</small></button>
     </nav>
 
     <!-- Conversation list -->
@@ -45,6 +46,7 @@
       <!-- Chat -->
       <div id="centerTab-chat" class="center-view active">
         <header class="chat-header">
+          <button id="backBtn" class="back-btn" title="Back">←</button>
           <div class="chat-title">
             <h2 id="activeChannelTitle">All chats</h2>
             <p id="activeSceneSpark" class="spark-text">Waiting for the first message…</p>
@@ -76,6 +78,7 @@
     <!-- Hamza -->
     <aside class="side-panel">
       <div class="hamza-banner">
+        <button id="hamzaClose" class="back-btn" title="Close">✕</button>
         <div class="hamza-avatar">🦅</div>
         <div class="hamza-meta">
           <h2>Hamza</h2>

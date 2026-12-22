@@ -20,6 +20,8 @@ const state = {
   sse: null
 };
 
+let forceScroll = true;
+
 function esc(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -301,6 +303,8 @@ function renderChannels() {
 }
 
 async function selectChannel(channelId) {
+  document.querySelector('.app').classList.add('in-chat');
+  forceScroll = true;
   state.selectedChannelId = channelId;
   document.getElementById('activeChannelTitle').textContent =
     channelId === '__all__' ? 'All chats' : channelDisplayName(channelId);
@@ -332,6 +336,7 @@ function renderAgents() {
 
 function renderMessages() {
   const feed = document.getElementById('messageFeed');
+  const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
   const list =
     state.selectedChannelId === '__all__'
       ? state.allMessages
@@ -390,7 +395,8 @@ function renderMessages() {
     })
     .join('');
 
-  feed.scrollTop = feed.scrollHeight;
+  if (nearBottom || forceScroll) feed.scrollTop = feed.scrollHeight;
+  forceScroll = false;
 }
 
 function renderDrivesAndOs() {
@@ -586,6 +592,9 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
     document.querySelectorAll('.center-view').forEach((v) => v.classList.remove('active'));
     btn.classList.add('active');
     const target = btn.dataset.centerTab;
+    const appEl = document.querySelector('.app');
+    appEl.classList.remove('in-chat');
+    appEl.classList.toggle('in-people', target === 'people');
     document.getElementById(`centerTab-${target}`).classList.add('active');
     if (false) {
       const [fresh, bStatus] = await Promise.all([
@@ -656,6 +665,15 @@ document.getElementById('hamzaAskForm').addEventListener('submit', async (e) => 
 
 document.getElementById('lexiconSearch').addEventListener('input', renderLexicon);
 document.getElementById('channelSearch').addEventListener('input', renderChannels);
+document.getElementById('backBtn').addEventListener('click', () => {
+  document.querySelector('.app').classList.remove('in-chat');
+});
+document.getElementById('hamzaToggle').addEventListener('click', () => {
+  document.querySelector('.app').classList.toggle('show-hamza');
+});
+document.getElementById('hamzaClose').addEventListener('click', () => {
+  document.querySelector('.app').classList.remove('show-hamza');
+});
 
 document.getElementById('tokenSubmitBtn').addEventListener('click', () => {
   const val = document.getElementById('tokenInput').value.trim();
