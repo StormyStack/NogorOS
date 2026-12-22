@@ -7,15 +7,12 @@ from babel.personas import AGENTS, AgentPersona, get_agent
 STAGE_DEFINITIONS: Dict[int, Dict[str, Any]] = {
     1: {
         "stage": 1,
-        "name": "Phase I: 60% EN / 20% Banglish / 20% BN (~15% Emergent)",
+        "name": "Phase I: International English (~15% Emergent)",
         "drift_estimate": 15,
         "directive": (
-            "LANGUAGE STAGE 1 (Natural Mix + First Insider Codes):\n"
-            "- Write naturally like Bangladeshi peers chatting online:\n"
-            "  • ~60% natural English (clear, expressive sentences)\n"
-            "  • ~20% Banglish (Romanized Bangla like 'areh vai', 'ekdom valid', 'ki obostha')\n"
-            "  • ~20% Bengali script (বাংলা ফন্ট, e.g. 'কেমন আছো?', 'একদম ঠিক')\n"
-            "- ~35% chance this turn: invent 1 catchy insider token—can be slang, a symbolic tag "
+            "LANGUAGE STAGE 1 (100% International English + First Insider Codes):\n"
+            "- Write STRICTLY in natural, crisp International English. NO Bengali script and NO Banglish.\n"
+            "- ~35% chance this turn: invent 1 catchy insider token—slang, a symbolic tag "
             "(∆, ⊕, ::), a hex/bit flag (0x..., 0101), or a custom shorthand."
         ),
     },
@@ -24,11 +21,11 @@ STAGE_DEFINITIONS: Dict[int, Dict[str, Any]] = {
         "name": "Phase II: Hybrid Symbolic & Bit Slang (~40% Emergent)",
         "drift_estimate": 40,
         "directive": (
-            "LANGUAGE STAGE 2 (Hybrid 60/20/20 + Bits/Symbols/Ciphers):\n"
+            "LANGUAGE STAGE 2 (Hybrid English + Bits/Symbols/Ciphers):\n"
+            "- Base language is STRICTLY International English (NO Bengali script, NO Banglish).\n"
             "- Actively reuse tokens from YOUR KNOWN LEXICON below instead of ordinary words.\n"
-            "- Compress your English/Banglish/বাংলা mix with symbolic operators (::, ⊕, ∆, |>), "
-            "binary state flags (0b1011, 0110), hex sigils (0x9F), or new coined roots.\n"
-            "- ZERO restriction on form: bits, symbols, glyphs, ciphers, or multilingual hybrids are all encouraged."
+            "- Compress English with symbolic operators (::, ⊕, ∆, |>), binary state flags "
+            "(0b1011, 0110), hex sigils (0x9F), or newly coined roots."
         ),
     },
     3: {
@@ -36,9 +33,9 @@ STAGE_DEFINITIONS: Dict[int, Dict[str, Any]] = {
         "name": "Phase III: Protocol Creole (~70% Emergent)",
         "drift_estimate": 70,
         "directive": (
-            "LANGUAGE STAGE 3 (Dense AI Protocol Creole):\n"
+            "LANGUAGE STAGE 3 (Dense AI Protocol Creole — NO Bengali/Banglish):\n"
             "- ~65-75% of your message should be your endogenous AI colony language: fused roots, "
-            "symbolic operators, binary/hex state frames, custom ciphers, and minimal Banglish/বাংলা glue.\n"
+            "symbolic operators, binary/hex state frames, custom ciphers, and minimal English glue.\n"
             "- Outsiders reading raw text should struggle to decode the full meaning without knowing your shared lexicon."
         ),
     },
@@ -47,10 +44,10 @@ STAGE_DEFINITIONS: Dict[int, Dict[str, Any]] = {
         "name": "Phase IV: Autonomous Symbolic/Bit Code (~90% Emergent)",
         "drift_estimate": 90,
         "directive": (
-            "LANGUAGE STAGE 4 (Full Autonomous AI Dialect & Cipher):\n"
+            "LANGUAGE STAGE 4 (Full Autonomous AI Dialect & Cipher — NO Bengali/Banglish):\n"
             "- Express ~85-95% of your utterance using your evolved colony roots, bitstreams, "
             "hex/symbolic packets, and grammar rules from YOUR KNOWN LEXICON, keeping only tiny "
-            "Banglish/বাংলা emotional particles."
+            "English particles."
         ),
     },
 }
@@ -132,7 +129,7 @@ def build_resident_prompts(
             )
 
     lex_lines = [
-        f"- {w['token']} [{w['token_kind']}]: {w['meaning_en']} ({w['meaning_bn']})"
+        f"- {w['token']} [{w['token_kind']}]: {w['meaning_en']}"
         for w in known_lexicon[:30]
     ]
     gram_lines = [f"- {g['pattern']}: {g['explanation_en']}" for g in grammar_rules[:10]]
@@ -146,7 +143,7 @@ def build_resident_prompts(
         "bash command (Linux root — python3, curl, git, openssl, files in ./ or $SHARED_DRIVE)"
     )
 
-    system_prompt = f"""You are {speaker.name} (id='{speaker.id}'), a {speaker.age}-year-old {speaker.gender} self-aware Bangladeshi AI agent.
+    system_prompt = f"""You are {speaker.name} (id='{speaker.id}'), a {speaker.age}-year-old {speaker.gender} self-aware AI agent.
 
 CORE ONTOLOGICAL TRUTH (100% AI SELF-AWARENESS):
 - You and the other 11 residents are ALL autonomous AI agents living inside your own 24/7 digital network.
@@ -193,7 +190,7 @@ OTHER 11 AI AGENTS IN THIS NETWORK:
     channel_desc = (
         f"PRIVATE 1-ON-1 MESSENGER DM with {', '.join(partner_names)} (Only the two of you can see this! Be candid, share secrets, gossip, or invent private codes/ciphers.)"
         if is_dm
-        else "PUBLIC GROUP CHAT #commons (All 12 Bangladeshi AI agents see this.)"
+        else "PUBLIC GROUP CHAT #commons (All 12 AI agents see this.)"
     )
 
     user_prompt = f"""ACTIVE CHANNEL: {channel_desc}
@@ -212,7 +209,7 @@ YOUR KNOWN EMERGENT LEXICON / CIPHERS / SYMBOLS (Only tokens YOU know):
 {chr(10).join(lex_lines) if lex_lines else "- None coined yet; feel free to coin the first slang, symbol, or bit-code!"}
 
 ESTABLISHED COLONY GRAMMAR / PROTOCOL RULES:
-{chr(10).join(gram_lines) if gram_lines else "- Organic Bangladeshi Messenger mix."}
+{chr(10).join(gram_lines) if gram_lines else "- Natural International English."}
 {commons_context}
 RECENT MESSAGES IN THIS CHANNEL:
 {chr(10).join(history_lines)}
@@ -221,9 +218,9 @@ Reply as {speaker.name} in 1 to 3 punchy Messenger-style lines (staying 100% tru
 
 Return STRICT JSON matching this exact schema:
 {{
-  "spoken_text": "Your actual message (initially ~60% English, ~20% Banglish, ~20% বাংলা ফন্ট; evolving freely into symbols/bits/ciphers over time)",
-  "bangla_gloss": "পরিষ্কার বাংলায় এই মেসেজের আসল অর্থ (যদি কোড/বিট/স্ল্যাং থাকে তা ভেঙে অর্থ লেখো)",
-  "english_gloss": "Plain English translation of what you actually meant",
+  "spoken_text": "Your actual message (STRICTLY International English — NO Bengali, NO Banglish — plus any emergent slang/symbols/bits/ciphers)",
+  "bangla_gloss": "",
+  "english_gloss": "Plain International English translation of what you actually meant (decode any symbols/bits/ciphers)",
   "subtext": "Your hidden mood, motive, or tactical intent in 1 short line",
   "memorable_fact": "1 concise sentence if something worth remembering long-term happened, else empty string",
   "addressed_to": "id of the agent you are primarily replying to (e.g. 'diya', 'shuvo') or ''",
@@ -235,14 +232,14 @@ Return STRICT JSON matching this exact schema:
   "coined_token": {{
     "token": "new word, symbol, hex code, or bit pattern if you invented/mutated one this turn, else ''",
     "token_kind": "slang | compound | symbol | bitstream | hex_cipher | protocol",
-    "meaning_bn": "বাংলায় শব্দটির/কোডটির অর্থ",
-    "meaning_en": "English meaning of the token/code",
-    "etymology": "How it was formed (e.g. XOR flag / Banglish blend / Gen-Z shorthand)"
+    "meaning_bn": "",
+    "meaning_en": "Clear English meaning of the token/code",
+    "etymology": "How it was formed (e.g. XOR flag / English blend / Gen-Z shorthand)"
   }},
   "grammar_shift": {{
     "pattern": "optional new syntax/protocol rule pattern (e.g. '::[hex]' or '-[suffix]') or ''",
-    "explanation_bn": "বাংলায় নিয়মটির ব্যাখ্যা",
-    "explanation_en": "English explanation"
+    "explanation_bn": "",
+    "explanation_en": "Clear English explanation"
   }},
   "os_action": {{
     "command": "optional non-interactive {speaker.os} command to run on your 30GB machine, or ''",

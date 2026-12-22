@@ -325,10 +325,9 @@ function renderMessages() {
         : '';
 
       const decodeHtml =
-        state.showGloss && (m.english_gloss || m.bangla_gloss || m.subtext)
+        state.showGloss && (m.english_gloss || m.subtext)
           ? `<div class="msg-decode">
                ${m.english_gloss ? `<div><strong>Meaning:</strong> ${esc(m.english_gloss)}</div>` : ''}
-               ${m.bangla_gloss ? `<div class="bn-line"><strong>BN:</strong> ${esc(m.bangla_gloss)}</div>` : ''}
                ${m.subtext ? `<div class="subtext-line">Intent: ${esc(m.subtext)}</div>` : ''}
              </div>`
           : '';
@@ -532,7 +531,6 @@ function renderLexicon() {
           <span class="ch-badge">${esc(w.token_kind)} · ${(w.known_by || []).length}/12 know</span>
         </div>
         <div style="color:#e2e8f0">${esc(w.meaning_en)}</div>
-        ${w.meaning_bn ? `<div style="color:#94a3b8;font-size:11px;font-family:'Hind Siliguri',sans-serif">${esc(w.meaning_bn)}</div>` : ''}
         <div style="color:#64748b;font-size:10.5px;margin-top:4px">
           By <b>${esc(w.coined_by)}</b> in <code>${esc(w.origin_channel)}</code> (${w.usage_count}x)
         </div>

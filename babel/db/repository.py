@@ -88,7 +88,7 @@ async def initialize_repository() -> dict:
             await conn.execute(
                 """
                 INSERT INTO channels (id, type, name, participants, last_activity_at, message_count)
-                VALUES ('commons', 'group', '#commons (সবাই)', $1::jsonb, NOW(), 0)
+                VALUES ('commons', 'group', '#commons (Public)', $1::jsonb, NOW(), 0)
                 ON CONFLICT (id) DO NOTHING
                 """,
                 json.dumps(all_ids),
@@ -116,7 +116,7 @@ async def initialize_repository() -> dict:
             _mem.channels["commons"] = {
                 "id": "commons",
                 "type": "group",
-                "name": "#commons (সবাই)",
+                "name": "#commons (Public)",
                 "participants": all_ids,
                 "last_activity_at": _now_iso(),
                 "message_count": 0,

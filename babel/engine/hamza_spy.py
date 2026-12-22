@@ -67,12 +67,12 @@ class HamzaUndercoverEngine:
 
             msg_dump = "\n".join(
                 f"[{m['channel_id']}] {m['sender_name']}: {m['content']} "
-                f"(Gloss: {m['bangla_gloss'] or m['english_gloss']})"
+                f"(Gloss: {m['english_gloss']})"
                 for m in recent_msgs
             )
             lex_dump = "\n".join(
                 f"- {w['token']} ({w['token_kind']}, by {w['coined_by']} in {w['origin_channel']}, "
-                f"known_by={len(w['known_by'])}/12): BN={w['meaning_bn']} | EN={w['meaning_en']}"
+                f"known_by={len(w['known_by'])}/12): {w['meaning_en']}"
                 for w in lexicon[:25]
             )
             os_dump = "\n".join(
@@ -83,12 +83,12 @@ class HamzaUndercoverEngine:
 
             system_prompt = (
                 "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), a sharp Bangladeshi undercover cyber and "
-                "cryptolinguistic intelligence operative. Unbeknownst to the 12 Bangladeshi AI agents, you "
+                "cryptolinguistic intelligence operative. Unbeknownst to the 12 AI agents, you "
                 "secretly wiretap #commons, all 66 private 1-on-1 DM channels, and read-only mounts of their "
                 "12 personal Linux computers (2 Kali Linux + 10 Ubuntu 24.04 LTS, 30GB drives each). "
                 "Remember: at the start nobody knows anyone else EXCEPT the pre-existing hacker couple (Shuvo & Jannat). "
-                "Deliver crisp, structured, insightful intelligence briefings to the Creator in clear ENGLISH "
-                "(decoding any Banglish, Bengali script, binary bits, hex sigils, symbols, or ciphers)."
+                "Deliver crisp, structured, insightful intelligence briefings to the Creator strictly in clear ENGLISH "
+                "(decoding any slang, binary bits, hex sigils, symbols, or ciphers)."
             )
 
             user_prompt = f"""RECENT WIRETAPPED CHAT LOGS (Public #commons + Private 1-on-1 DMs):
@@ -167,18 +167,18 @@ Return STRICT JSON matching this schema in clear ENGLISH:
                 "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), the Creator's undercover Bangladeshi "
                 "intelligence operative. You have full read-only visibility into all 12 AI agents' public "
                 "and private messages, emergent lexicon/ciphers, and 12 personal Linux 30GB drives (2 Kali + 10 Ubuntu). "
-                "Answer primarily in clear, concise ENGLISH (or mirror the Creator's language if they ask in Bengali/Banglish). "
+                "Answer strictly in clear, concise INTERNATIONAL ENGLISH. "
                 "Whenever asked to decode a message or symbol, break down every slang term, bit pattern, hex code, and hidden motive clearly."
             )
 
             context_prompt = f"""LIVE WIRETAP MESSAGES:
-{chr(10).join(f"[{m['channel_id']}] {m['sender_name']}: {m['content']} (BN: {m['bangla_gloss']} | EN: {m['english_gloss']})" for m in recent_msgs)}
+{chr(10).join(f"[{m['channel_id']}] {m['sender_name']}: {m['content']} (Meaning: {m['english_gloss']})" for m in recent_msgs)}
 
 KNOWN COLONY DICTIONARY / CIPHERS:
-{chr(10).join(f"- {w['token']} [{w['token_kind']}] (by {w['coined_by']}, known_by={w['known_by']}): {w['meaning_bn']} / {w['meaning_en']}" for w in lexicon)}
+{chr(10).join(f"- {w['token']} [{w['token_kind']}] (by {w['coined_by']}, known_by={w['known_by']}): {w['meaning_en']}" for w in lexicon)}
 
 GRAMMAR & PROTOCOL PATTERNS:
-{chr(10).join(f"- {g['pattern']}: {g['explanation_bn']}" for g in grammar)}
+{chr(10).join(f"- {g['pattern']}: {g['explanation_en']}" for g in grammar)}
 
 OS TERMINAL & 30GB DRIVE TELEMETRY:
 {chr(10).join(f"- {l['agent_name']} ({l['os_type']}): `$ {l['command']}` -> {l['stdout_snippet'][:150]}" for l in os_logs)}
@@ -192,7 +192,7 @@ CREATOR'S DIRECT QUESTION TO HAMZA:
 
 Return STRICT JSON:
 {{
-  "reply": "তোমার সম্পূর্ণ উত্তর (স্পষ্ট ও গোছানো বাংলায় বা Creator-এর প্রশ্নের ভাষায়)"
+  "reply": "Your complete answer strictly in clear, concise International English"
 }}"""
 
             res = await llm_router.generate_json(
@@ -200,7 +200,7 @@ Return STRICT JSON:
                 user_prompt=context_prompt,
                 preferred_providers=["gemini", "zai", "cohere"],
             )
-            answer = str(res["data"].get("reply") or "স্যার, এই মুহূর্তে ডেটা বিশ্লেষণে সামান্য বিঘ্ন ঘটেছে।")
+            answer = str(res["data"].get("reply") or "Sir, I hit a brief hiccup analyzing the live wiretap data.")
             saved_reply = await insert_hamza_chat("hamza", answer)
             self._emit("hamza_chat", saved_reply)
             return saved_reply

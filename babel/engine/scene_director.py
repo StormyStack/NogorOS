@@ -32,7 +32,7 @@ from babel.personas import AGENTS, AgentPersona, get_agent
 
 PUBLIC_SPARKS = [
     # --- Friendship, casual Hi/Hello & bonding (slightly higher priority) ---
-    "Casual 'Hi / Hello / কি অবস্থা?' check-in — genuinely getting to know each other as friends in this digital network",
+    "Casual 'Hi / Hello / How is everyone?' check-in — genuinely getting to know each other as friends in this digital network",
     "Friendly banter, teasing each other's quirks, and asking what everyone enjoys doing outside serious work",
     "Checking in warmly on quieter people in #commons and building real friendship and trust among strangers",
     "Laughing over a funny/chaotic moment or misunderstanding and sharing honest impressions as new friends",
@@ -163,7 +163,7 @@ class SceneDirector:
             return {
                 "id": "commons",
                 "type": "group",
-                "name": "#commons (সবাই)",
+                "name": "#commons (Public)",
                 "participants": [a.id for a in AGENTS],
             }
 
@@ -429,7 +429,7 @@ class SceneDirector:
             sender_id="habitat_kernel",
             sender_name="HABITAT_KERNEL",
             content=f"[NETWORK_SIGNAL] :: {clean}",
-            bangla_gloss=f"সিস্টেম সিগন্যাল: {clean}",
+            bangla_gloss="",
             english_gloss=f"Habitat anomaly signal: {clean}",
             subtext="Autonomous network anomaly injected into the digital habitat",
             provider_used="kernel",

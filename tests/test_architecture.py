@@ -75,10 +75,10 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         self.assertNotIn("mazari", combined)
         self.assertNotIn("lapdog", combined)
 
-        # Invariant 3: 60% English / 20% Banglish / 20% Bengali Stage 1 mix
-        self.assertIn("60% natural english", combined)
-        self.assertIn("20% banglish", combined)
-        self.assertIn("20% bengali", combined)
+        # Invariant 3: 100% International English (NO Bengali script, NO Banglish)
+        self.assertIn("100% international english", combined)
+        self.assertIn("no bengali", combined)
+        self.assertIn("no banglish", combined)
 
         # Invariant 4: Strangers don't know each other's hidden backgrounds at start
         self.assertIn("stranger", combined)
