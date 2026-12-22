@@ -38,7 +38,6 @@ services:
       HABITAT_EXECUTION_MODE: azure_cluster
       HABITAT_STORAGE_ROOT: /mnt/babel-data/habitat
       BACKUP_LOCAL_DIR: /mnt/babel-data/backups
-      WINDOWS_WORKER_URL: http://windows-habitat:4567
     volumes:
       - /mnt/babel-data/habitat:/mnt/babel-data/habitat
       - /mnt/babel-data/backups:/mnt/babel-data/backups
@@ -96,7 +95,7 @@ services:
       - habitat_lan_net
 
   # ==========================================================================
-  # 4B. UBUNTU 24.04 LTS WORKSTATIONS — Engineers & Polymath (Diya, Rifat, Masfi)
+  # 4B. UBUNTU 24.04 LTS WORKSTATIONS — All Other 10 AI Residents (root, 30 GB)
   # ==========================================================================
   linux-diya:
     build:
@@ -137,32 +136,94 @@ services:
     networks:
       - habitat_lan_net
 
-  # ==========================================================================
-  # 5. WINDOWS 11 LTSC 2024 KVM NODE — 7 Windows Agents x 30 GB Workspaces
-  #    (Durjoy, Prodipti, Prity, Borsha, Sourav, Riya, Rafi)
-  #    Requires Azure Dv5 / Das_v5 VM with /dev/kvm nested virtualization
-  # ==========================================================================
-  windows-habitat:
-    image: dockurr/windows:latest
-    container_name: babel_win11_ltsc_kvm
-    profiles: ["windows-kvm"]
+  linux-durjoy:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_durjoy
+    hostname: durjoy-ubuntu-box
     restart: unless-stopped
-    environment:
-      VERSION: "11l"
-      RAM_SIZE: "5G"
-      CPU_CORES: "2"
-      DISK_SIZE: "220G"
-    devices:
-      - /dev/kvm
-      - /dev/net/tun
-    cap_add:
-      - NET_ADMIN
-    ports:
-      # Bound strictly to 127.0.0.1 so only Admin via SSH tunnel (-L 8006:127.0.0.1:8006) can view NoVNC setup
-      - "127.0.0.1:8006:8006"
     volumes:
-      - /mnt/babel-data/windows_kvm:/storage
-      - /mnt/babel-data/habitat/shared:/data
+      - /mnt/babel-data/habitat/agents/durjoy:/home/durjoy
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  linux-prodipti:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_prodipti
+    hostname: prodipti-ubuntu-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/prodipti:/home/prodipti
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  linux-prity:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_prity
+    hostname: prity-ubuntu-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/prity:/home/prity
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  linux-borsha:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_borsha
+    hostname: borsha-ubuntu-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/borsha:/home/borsha
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  linux-sourav:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_sourav
+    hostname: sourav-ubuntu-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/sourav:/home/sourav
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  linux-riya:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_riya
+    hostname: riya-ubuntu-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/riya:/home/riya
+      - /mnt/babel-data/habitat/shared:/shared
+    networks:
+      - habitat_lan_net
+
+  linux-rafi:
+    build:
+      context: ./infra/linux-habitat
+      dockerfile: Dockerfile.linux-agent
+    container_name: babel_linux_rafi
+    hostname: rafi-ubuntu-box
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/habitat/agents/rafi:/home/rafi
+      - /mnt/babel-data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 

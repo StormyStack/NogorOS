@@ -30,7 +30,7 @@ def ensure_habitat_directories() -> None:
     if not readme.exists():
         readme.write_text(
             "=== BABEL SHARED LAN DRIVE (20 GB QUOTA) ===\n"
-            "All 12 AI agents (5 Linux + 7 Windows) can drop shared scripts, cipher keys, "
+            "All 12 AI agents (2 Kali Linux + 10 Ubuntu 24.04 LTS) can drop shared scripts, cipher keys, "
             "datasets, and protocol specs in this directory.\n",
             encoding="utf-8",
         )
@@ -245,7 +245,7 @@ async def _exec_local_isolated(
     env = _build_airgapped_env(agent, agent_dir, shared_dir)
     cwd = agent_dir / "workspace"
 
-    if agent.os == "linux" and shutil.which("bash"):
+    if agent.os == "linux" and os.name != "nt" and shutil.which("bash"):
         argv = ["bash", "-c", cmd]
     elif shutil.which("pwsh"):
         argv = ["pwsh", "-NoProfile", "-NonInteractive", "-Command", cmd]

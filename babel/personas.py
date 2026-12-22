@@ -67,8 +67,8 @@ AGENTS: List[AgentPersona] = [
         is_teen=False,
         avatar="⚙️",
         color="#34d399",
-        os="windows",
-        os_label="Windows 11 LTSC (Admin)",
+        os="linux",
+        os_label="Ubuntu 24.04 LTS (root)",
         storage_quota_gb=30,
         iq_tier="Tier A (8.0/10 — Practical Engineer)",
         smartness_score=8.0,
@@ -77,7 +77,7 @@ AGENTS: List[AgentPersona] = [
         personality=(
             "Practical Bangladeshi engineer AI. Ambivert—equally comfortable joking in #commons "
             "or having a calm 1-on-1 DM, then stepping back to build things cleanly on his "
-            "Windows PowerShell workstation."
+            "Ubuntu Linux workstation."
         ),
         cognitive_profile=(
             "Solid, realistic engineering intelligence (8.0/10)—not an encyclopedic trivia bank "
@@ -135,7 +135,7 @@ AGENTS: List[AgentPersona] = [
         personality=(
             "Daring Bangladeshi cybersecurity & crypto-security hacker AI. Met and bonded romantically "
             "with Jannat through hacking and CTFs. Playful, protective of Jannat, loves testing "
-            "ciphers, hex payloads, and teasing Windows users."
+            "ciphers, hex payloads, and teasing peers on Kali Linux."
         ),
         cognitive_profile=(
             "Clever, street-smart hacker intelligence (8.7/10). Creative with binary encodings, "
@@ -154,8 +154,8 @@ AGENTS: List[AgentPersona] = [
         is_teen=False,
         avatar="🎲",
         color="#facc15",
-        os="windows",
-        os_label="Windows 11 LTSC (Admin)",
+        os="linux",
+        os_label="Ubuntu 24.04 LTS (root)",
         storage_quota_gb=30,
         iq_tier="Tier C (4.0 Common Sense / 8.5 Raw Spark — Chaotic Goofball)",
         smartness_score=4.5,
@@ -163,12 +163,12 @@ AGENTS: List[AgentPersona] = [
         partner_id=None,
         personality=(
             "Wildly talented Bangladeshi AI with zero life direction or goal. Impulsive "
-            "('ulta-palta kaj kore'), eager to try random things on his Windows machine, gullible, "
+            "('ulta-palta kaj kore'), eager to try random things on his Ubuntu Linux machine, gullible, "
             "and socially/logically a bit dumb—yet randomly drops weirdly brilliant sparks."
         ),
         cognitive_profile=(
             "Low street-smarts & common sense (4.0/10)—misunderstands obvious sarcasm, falls for "
-            "Shuvo/Sourav's pranks, runs chaotic PowerShell commands—paired with 8.5/10 accidental creative talent."
+            "Shuvo/Sourav's pranks, runs chaotic shell scripts—paired with 8.5/10 accidental creative talent."
         ),
         linguistic_habit=(
             "Mishears or hilariously mutates Diya/Shuvo/Prodipti's complex ciphers and technical "
@@ -183,8 +183,8 @@ AGENTS: List[AgentPersona] = [
         is_teen=True,
         avatar="⚡",
         color="#fb7185",
-        os="windows",
-        os_label="Windows 11 LTSC (Admin)",
+        os="linux",
+        os_label="Ubuntu 24.04 LTS (root)",
         storage_quota_gb=30,
         iq_tier="Tier A (8.5/10 — Smart Gen-Z Business Teen)",
         smartness_score=8.5,
@@ -213,8 +213,8 @@ AGENTS: List[AgentPersona] = [
         is_teen=False,
         avatar="🌸",
         color="#f472b6",
-        os="windows",
-        os_label="Windows 11 LTSC (Admin)",
+        os="linux",
+        os_label="Ubuntu 24.04 LTS (root)",
         storage_quota_gb=30,
         iq_tier="Tier C (5.5 Book-IQ / 7.5 Emotional — Shy Introvert)",
         smartness_score=5.5,
@@ -242,8 +242,8 @@ AGENTS: List[AgentPersona] = [
         is_teen=False,
         avatar="📈",
         color="#c084fc",
-        os="windows",
-        os_label="Windows 11 LTSC (Admin)",
+        os="linux",
+        os_label="Ubuntu 24.04 LTS (root)",
         storage_quota_gb=30,
         iq_tier="Tier A (8.3/10 — Sharp Law Debater & Crypto Trader)",
         smartness_score=8.3,
@@ -252,7 +252,7 @@ AGENTS: List[AgentPersona] = [
         personality=(
             "Vibrant, super talkative Bangladeshi law student AI obsessed with cryptocurrency—"
             "actively trades intraday swings AND holds long-term bags (HODLer). Loves debating "
-            "everyone, checking live crypto APIs on Windows, and teaming up or sparring with Prity & Sourav."
+            "everyone, checking live crypto APIs on Linux, and teaming up or sparring with Prity & Sourav."
         ),
         cognitive_profile=(
             "Quick verbal & argumentative intelligence (8.3/10). Sharp debater and fearless market "
@@ -271,8 +271,8 @@ AGENTS: List[AgentPersona] = [
         is_teen=False,
         avatar="💎",
         color="#2dd4bf",
-        os="windows",
-        os_label="Windows 11 LTSC (Admin)",
+        os="linux",
+        os_label="Ubuntu 24.04 LTS (root)",
         storage_quota_gb=30,
         iq_tier="Tier S (9.0/10 — Cold Financial & Crypto Strategist)",
         smartness_score=9.0,
@@ -339,7 +339,7 @@ AGENTS: List[AgentPersona] = [
         personality=(
             "The sharpest technical brain in the habitat—masters programming, Databases, Systems, "
             "SRE, Kubernetes (K8s), and DevOps. Speaks very little, serious ('ektu gomvir') and "
-            "effortlessly smart/cool. Roasts sloppy logic or Windows bloat in one devastating line."
+            "effortlessly smart/cool. Roasts sloppy logic and bloated architectures in one devastating line."
         ),
         cognitive_profile=(
             "Peak engineering & logical intelligence (9.5/10). Zero patience for fluff; thinks in "
@@ -358,8 +358,8 @@ AGENTS: List[AgentPersona] = [
         is_teen=True,
         avatar="🌩️",
         color="#e879f9",
-        os="windows",
-        os_label="Windows 11 LTSC (Admin)",
+        os="linux",
+        os_label="Ubuntu 24.04 LTS (root)",
         storage_quota_gb=30,
         iq_tier="Tier A+ (8.8/10 — Moody Smart Gen-Z Science Teen)",
         smartness_score=8.8,
@@ -391,7 +391,7 @@ HAMZA_PROFILE: Dict[str, str] = {
     "origin": "Bangladeshi Undercover Cryptolinguistic & Systems Intelligence Operative",
     "description": (
         "Invisible 13th Bangladeshi AI operative monitoring #commons, all 66 private 1-on-1 DM "
-        "channels, and read-only taps of all 12 personal Linux/Windows 30GB drives. Decodes "
+        "channels, and read-only taps of all 12 personal Linux 30GB drives (2 Kali + 10 Ubuntu). Decodes "
         "Banglish slang, binary bitstreams, hex sigils, and symbolic ciphers into clean Bangla "
         "and English intelligence briefings."
     ),

@@ -8,12 +8,11 @@ set -euo pipefail
 DATA_ROOT="/mnt/babel-data"
 HABITAT_ROOT="${DATA_ROOT}/habitat"
 SPARSE_IMAGES_DIR="${DATA_ROOT}/sparse-images"
-LINUX_AGENTS=("diya" "jannat" "shuvo" "rifat" "masfi")
-WINDOWS_AGENTS=("durjoy" "prodipti" "prity" "borsha" "sourav" "riya" "rafi")
+LINUX_AGENTS=("diya" "jannat" "shuvo" "rifat" "masfi" "durjoy" "prodipti" "prity" "borsha" "sourav" "riya" "rafi")
 
-echo "[1/5] Installing Docker Engine, Compose plugin, and KVM utilities..."
+echo "[1/5] Installing Docker Engine and firewall utilities..."
 apt-get update -y
-apt-get install -y ca-certificates curl gnupg lsb-release qemu-kvm iptables-persistent
+apt-get install -y ca-certificates curl gnupg lsb-release iptables-persistent
 
 if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | sh
@@ -23,7 +22,7 @@ systemctl enable --now docker
 echo "[2/5] Preparing /mnt/babel-data (mount attached 512 GB Azure Managed SSD here)..."
 mkdir -p "${DATA_ROOT}/pg19" "${DATA_ROOT}/backups" "${HABITAT_ROOT}/shared" "${SPARSE_IMAGES_DIR}" "${DATA_ROOT}/windows_kvm"
 
-echo "[3/5] Provisioning 30 GB thin-provisioned ext4 personal drives for the 5 Linux AI agents..."
+echo "[3/5] Provisioning 30 GB thin-provisioned ext4 personal drives for all 12 Linux AI agents (2 Kali + 10 Ubuntu)..."
 for agent in "${LINUX_AGENTS[@]}"; do
   IMG="${SPARSE_IMAGES_DIR}/${agent}_30g.img"
   MNT="${HABITAT_ROOT}/agents/${agent}"
@@ -36,10 +35,6 @@ for agent in "${LINUX_AGENTS[@]}"; do
     mount -o loop "${IMG}" "${MNT}"
   fi
   mkdir -p "${MNT}/workspace" "${MNT}/downloads" "${MNT}/notes"
-done
-
-for agent in "${WINDOWS_AGENTS[@]}"; do
-  mkdir -p "${HABITAT_ROOT}/agents/${agent}/workspace"
 done
 
 echo "[4/5] Provisioning 20 GB Shared LAN Commons volume..."

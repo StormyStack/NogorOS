@@ -26,11 +26,11 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         self.assertEqual(len(males), 6)
         self.assertEqual(len(females), 6)
         self.assertEqual({t.id for t in teens}, {"borsha", "sourav"})
-        self.assertEqual(len(linux_users), 5)
-        self.assertEqual(len(windows_users), 7)
+        self.assertEqual(len(linux_users), 12)
+        self.assertEqual(len(windows_users), 0)
         self.assertTrue(all(a.storage_quota_gb == 30 for a in AGENTS))
 
-        # Verify Shuvo & Jannat couple link & Kali Linux Rolling assignment
+        # Verify Shuvo & Jannat couple link & Kali Linux Rolling assignment (all others Ubuntu 24.04)
         shuvo = get_agent("shuvo")
         jannat = get_agent("jannat")
         diya = get_agent("diya")
@@ -40,7 +40,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         self.assertIn("Kali Linux", shuvo.os_label)
         self.assertIn("Kali Linux", jannat.os_label)
         self.assertIn("Ubuntu 24.04", diya.os_label)
-        self.assertIn("Windows 11 LTSC", prodipti.os_label)
+        self.assertIn("Ubuntu 24.04", prodipti.os_label)
         self.assertEqual(shuvo.partner_id, "jannat")
         self.assertEqual(jannat.partner_id, "shuvo")
         self.assertEqual(make_dm_channel_id("shuvo", "jannat"), "dm:jannat_shuvo")

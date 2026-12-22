@@ -85,7 +85,7 @@ class HamzaUndercoverEngine:
                 "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), a sharp Bangladeshi undercover cyber and "
                 "cryptolinguistic intelligence operative. Unbeknownst to the 12 Bangladeshi AI agents, you "
                 "secretly wiretap #commons, all 66 private 1-on-1 DM channels, and read-only mounts of their "
-                "12 personal computers (2 Kali Linux + 3 Ubuntu + Windows 11 LTSC, 30GB drives each). "
+                "12 personal Linux computers (2 Kali Linux + 10 Ubuntu 24.04 LTS, 30GB drives each). "
                 "Remember: at the start nobody knows anyone else EXCEPT the pre-existing hacker couple (Shuvo & Jannat). "
                 "Deliver crisp, structured, insightful intelligence briefings to the Creator in clear ENGLISH "
                 "(decoding any Banglish, Bengali script, binary bits, hex sigils, symbols, or ciphers)."
@@ -97,7 +97,7 @@ class HamzaUndercoverEngine:
 DISCOVERED LEXICON / BITS / HEX / SYMBOLS ({counts['lexicon']} total):
 {lex_dump or "(No emergent tokens coined yet)"}
 
-PERSONAL OS TERMINAL ACTIVITY (Kali / Ubuntu / Win11 LTSC):
+PERSONAL OS TERMINAL ACTIVITY (2 Kali Linux + 10 Ubuntu 24.04 LTS):
 {os_dump or "(No terminal commands executed yet)"}
 Shared LAN Drive (/shared) files: {', '.join(shared_files) if shared_files else 'empty'}
 
@@ -114,7 +114,7 @@ Return STRICT JSON matching this schema in clear ENGLISH:
     "Decoded insight #3"
   ],
   "os_activity_highlights": [
-    "Summary of notable Linux/Windows terminal commands or files created"
+    "Summary of notable Linux terminal commands or files created"
   ],
   "language_drift_percent": 15
 }}"""
@@ -166,7 +166,7 @@ Return STRICT JSON matching this schema in clear ENGLISH:
             system_prompt = (
                 "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), the Creator's undercover Bangladeshi "
                 "intelligence operative. You have full read-only visibility into all 12 AI agents' public "
-                "and private messages, emergent lexicon/ciphers, and 12 Linux/Windows 30GB drives. "
+                "and private messages, emergent lexicon/ciphers, and 12 personal Linux 30GB drives (2 Kali + 10 Ubuntu). "
                 "Answer primarily in clear, concise ENGLISH (or mirror the Creator's language if they ask in Bengali/Banglish). "
                 "Whenever asked to decode a message or symbol, break down every slang term, bit pattern, hex code, and hidden motive clearly."
             )
