@@ -1,0 +1,20 @@
+{
+  "name": "project-babel-colony",
+  "version": "4.0.0",
+  "description": "24/7 Autonomous 12-Agent Bangladeshi AI Civilization (Dual-OS Linux/Windows, 30GB Personal Drives, Unrestricted Symbolic/Bit Emergent Language) with Undercover Intelligence Agent Hamza Ali Mazari on PostgreSQL 19.0 & Microsoft Azure VM",
+  "main": "src/server/index.js",
+  "scripts": {
+    "start": "node src/server/index.js",
+    "worker:windows": "node infra/windows-habitat/windows-worker.js",
+    "worker:linux": "node infra/linux-habitat/linux-worker.js",
+    "db:init": "node scripts/init-db.js",
+    "verify:apis": "node scripts/verify-apis.js",
+    "test": "node tests/smoke-test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "pg": "^8.14.1"
+  }
+}

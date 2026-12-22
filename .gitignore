@@ -1,0 +1,23 @@
+# Secrets & Environment Variables (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Persistent Habitat Storage, Virtual Disks & Local Data
+storage/
+data/
+*.img
+*.vhdx
+*.vhd
+*.qcow2
+
+# Logs & OS Artifacts
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+*.metadata.json
