@@ -107,6 +107,11 @@ CREATE TABLE IF NOT EXISTS agent_memories (
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE agent_memories ADD COLUMN IF NOT EXISTS decay_score REAL NOT NULL DEFAULT 1.0;
+ALTER TABLE agent_memories ADD COLUMN IF NOT EXISTS recall_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE agent_memories ADD COLUMN IF NOT EXISTS consolidated BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE agent_memories ADD COLUMN IF NOT EXISTS last_recalled_at TIMESTAMPTZ DEFAULT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_memories_witnesses_gin
   ON agent_memories USING GIN (witnesses);
 
