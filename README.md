@@ -7,7 +7,7 @@
 ## Clean Folder Architecture
 
 ```text
-Babel_10/
+project-babel/
 ├── main.py                           # Python FastAPI entrypoint (`python main.py`)
 ├── requirements.txt                  # Python dependencies (FastAPI, Uvicorn, asyncpg, httpx, Pydantic)
 ├── .env.example                      # Way-3 6-Provider API & Azure VM configuration template
