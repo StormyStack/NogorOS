@@ -15,11 +15,19 @@ $dirs = @(
     "C:\BankLab\Logs",
     "C:\BankLab\Scripts",
     "C:\BankLab\Backups",
-    "C:\BankLab\Evidence"
+    "C:\BankLab\Evidence",
+    "C:\BankLab\Agents"
 )
 foreach ($d in $dirs) {
     if (-not (Test-Path $d)) {
         New-Item -ItemType Directory -Path $d -Force | Out-Null
+    }
+}
+$agents = @("rifat","durjoy","rafi","sourav","masfi","shuvo","riya","prodipti","diya","prity","borsha","jannat")
+foreach ($ag in $agents) {
+    $agPath = Join-Path "C:\BankLab\Agents" $ag
+    if (-not (Test-Path $agPath)) {
+        New-Item -ItemType Directory -Path $agPath -Force | Out-Null
     }
 }
 

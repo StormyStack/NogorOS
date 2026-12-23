@@ -197,12 +197,8 @@ async def call_zai(system_prompt: str, user_prompt: str, model: str) -> str:
             f"Z.ai {resp.status_code}: {resp.text[:220]}", resp.status_code
         )
     data = resp.json()
-    text = (
-        data.get("choices", [{}])[0]
-        .get("message", {})
-        .get("content", "")
-        .strip()
-    )
+    msg_obj = data.get("choices", [{}])[0].get("message", {})
+    text = (msg_obj.get("content") or msg_obj.get("reasoning") or "").strip()
     if not text:
         raise ProviderHttpError("Z.ai returned empty text", 502)
     return text
@@ -413,12 +409,8 @@ async def call_cerebras(system_prompt: str, user_prompt: str, model: str) -> str
             f"Cerebras {resp.status_code}: {resp.text[:220]}", resp.status_code
         )
     data = resp.json()
-    text = (
-        data.get("choices", [{}])[0]
-        .get("message", {})
-        .get("content", "")
-        .strip()
-    )
+    msg_obj = data.get("choices", [{}])[0].get("message", {})
+    text = (msg_obj.get("content") or msg_obj.get("reasoning") or "").strip()
     if not text:
         raise ProviderHttpError("Cerebras returned empty text", 502)
     return text

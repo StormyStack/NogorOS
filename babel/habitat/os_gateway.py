@@ -61,8 +61,10 @@ def ensure_agent_directories(agent_id: str) -> Path:
 
 def ensure_windows_lab_directories() -> Path:
     win_dir = settings.win_server_storage_dir
-    for sub in ("lab", "scripts", "exports", "logs"):
+    for sub in ("lab", "scripts", "exports", "logs", "agents"):
         (win_dir / sub).mkdir(parents=True, exist_ok=True)
+    for agent in AGENTS:
+        (win_dir / "agents" / agent.id).mkdir(parents=True, exist_ok=True)
     readme = win_dir / "README_WIN2025_LAB.txt"
     if not readme.exists():
         readme.write_text(
@@ -72,11 +74,18 @@ def ensure_windows_lab_directories() -> Path:
             "Mode: Strictly headless CLI/PowerShell (NO Desktop Experience / NO GUI)\n"
             "License: Free 180-day Microsoft Evaluation ($0 cost)\n"
             f"Resources: {settings.win_server_cpus} vCPU | {settings.win_server_ram_gb} GB RAM | "
-            f"{settings.win_server_disk_gb} GB thin-provisioned storage\n"
+            f"{settings.win_server_disk_gb} GB thin-provisioned storage ({settings.win_server_agent_quota_gb} GB per agent)\n"
             "Network: habitat_lan_net (172.29.0.0/16) — isolated from IMDS & PostgreSQL.\n",
             encoding="utf-8",
         )
     return win_dir
+
+
+def get_windows_agent_drive_path(agent_id: str) -> Path:
+    win_dir = ensure_windows_lab_directories()
+    agent_win_dir = win_dir / "agents" / agent_id
+    agent_win_dir.mkdir(parents=True, exist_ok=True)
+    return agent_win_dir
 
 
 def ensure_habitat_directories() -> None:
@@ -202,12 +211,17 @@ def detect_shared_changes(
     return events
 
 
-def get_directory_size_bytes(directory: Path) -> int:
+_VM_DISK_EXTENSIONS = {".img", ".qcow2", ".raw", ".vhd", ".vhdx", ".vmdk", ".iso", ".fd", ".vars"}
+
+
+def get_directory_size_bytes(directory: Path, *, exclude_vm_disks: bool = False) -> int:
     if not directory.exists():
         return 0
     total = 0
     for dirpath, _, filenames in os.walk(directory):
         for fname in filenames:
+            if exclude_vm_disks and Path(fname).suffix.lower() in _VM_DISK_EXTENSIONS:
+                continue
             fp = Path(dirpath) / fname
             try:
                 total += fp.stat().st_size
@@ -315,29 +329,36 @@ async def execute_agent_os_command(
     os_type = "windows" if norm_target == "windows" else agent.os
     target_host = settings.win_server_host if norm_target == "windows" else f"{agent.id}-linux-box"
 
+    win_agent_dir = get_windows_agent_drive_path(agent.id)
     used_bytes = get_directory_size_bytes(
-        get_windows_lab_path() if norm_target == "windows" else agent_dir
+        win_agent_dir if norm_target == "windows" else agent_dir,
+        exclude_vm_disks=True,
     )
     quota_gb = (
-        settings.win_server_disk_gb
+        settings.win_server_agent_quota_gb
         if norm_target == "windows"
         else settings.agent_storage_quota_gb
     )
     quota_bytes = quota_gb * (1024**3)
     if used_bytes >= quota_bytes:
-        return {
-            "executed": True,
-            "target": norm_target,
-            "target_host": target_host,
-            "os_type": os_type,
-            "command": cmd,
-            "purpose": purpose,
-            "exit_code": 122,
-            "stdout": "",
-            "stderr": f"Disk quota exceeded: {quota_gb} GB storage full.",
-            "storage_used_bytes": used_bytes,
-            "shared_changes": [],
-        }
+        # Still allow cleanup/deletion commands (Remove-Item / rm) when over quota!
+        is_cleanup = bool(
+            re.search(r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE)
+        )
+        if not is_cleanup:
+            return {
+                "executed": True,
+                "target": norm_target,
+                "target_host": target_host,
+                "os_type": os_type,
+                "command": cmd,
+                "purpose": purpose,
+                "exit_code": 122,
+                "stdout": "",
+                "stderr": f"Disk quota exceeded: {quota_gb} GB personal storage full.",
+                "storage_used_bytes": used_bytes,
+                "shared_changes": [],
+            }
 
     violation = _validate_command_safety(agent, cmd, target=norm_target)
     if violation:
@@ -363,7 +384,7 @@ async def execute_agent_os_command(
                 "stderr": "Windows Server 2025 Core lab (win2025-bank-lab) is disabled by configuration.",
             }
         elif settings.habitat_mode == "azure_cluster":
-            res = await _exec_azure_windows_powershell(cmd)
+            res = await _exec_azure_windows_powershell(cmd, agent_id=agent.id)
         else:
             res = await _exec_local_windows_isolated(agent, cmd, shared_dir)
     elif settings.habitat_mode == "azure_cluster":
@@ -372,7 +393,8 @@ async def execute_agent_os_command(
         res = await _exec_local_isolated(agent, cmd, agent_dir, shared_dir)
 
     updated_bytes = get_directory_size_bytes(
-        get_windows_lab_path() if norm_target == "windows" else agent_dir
+        win_agent_dir if norm_target == "windows" else agent_dir,
+        exclude_vm_disks=True,
     )
     shared_changes = detect_shared_changes(author_id=agent.id, author_name=agent.name)
 
@@ -391,11 +413,31 @@ async def execute_agent_os_command(
     }
 
 
-async def _exec_azure_windows_powershell(cmd: str) -> Dict[str, Any]:
-    """Executes non-interactive PowerShell over OpenSSH on shared headless win2025-bank-lab."""
+async def _exec_azure_windows_powershell(
+    cmd: str, agent_id: Optional[str] = None
+) -> Dict[str, Any]:
+    """Executes non-interactive PowerShell over OpenSSH on shared headless win2025-bank-lab, enforcing 5GB per-agent quota."""
     import base64
 
-    encoded = base64.b64encode(cmd.encode("utf-16le")).decode("ascii")
+    if agent_id:
+        quota_bytes = settings.win_server_agent_quota_gb * (1024**3)
+        is_cleanup = "1" if re.search(
+            r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE
+        ) else "0"
+        wrapped_cmd = (
+            f"$agDir = 'C:\\BankLab\\Agents\\{agent_id}'; "
+            "New-Item -ItemType Directory -Force -Path $agDir -ErrorAction SilentlyContinue | Out-Null; "
+            "$agUsed = [int64]((Get-ChildItem -Path $agDir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum); "
+            f"if (($agUsed -ge {quota_bytes}) -and ('{is_cleanup}' -ne '1')) {{ "
+            f"[Console]::Error.WriteLine('Disk quota exceeded on win2025-bank-lab: {agent_id} used ' + [math]::Round($agUsed/1GB,2) + ' GB / {settings.win_server_agent_quota_gb} GB limit in ' + $agDir); "
+            "exit 122 }; "
+            "$env:AGENT_WIN_DIR = $agDir; "
+            f"{cmd}"
+        )
+    else:
+        wrapped_cmd = cmd
+
+    encoded = base64.b64encode(wrapped_cmd.encode("utf-16le")).decode("ascii")
     ssh_args = [
         "ssh",
         "-o",
@@ -448,14 +490,15 @@ async def _exec_azure_windows_powershell(cmd: str) -> Dict[str, Any]:
 async def _exec_local_windows_isolated(
     agent: AgentPersona, cmd: str, shared_dir: Path
 ) -> Dict[str, Any]:
-    """Runs non-interactive PowerShell inside local windows_server/lab sandbox directory."""
-    win_lab = get_windows_lab_path() / "lab"
+    """Runs non-interactive PowerShell inside the agent's 5GB local windows_server/agents/<id> sandbox directory."""
+    win_lab = get_windows_agent_drive_path(agent.id)
     win_lab.mkdir(parents=True, exist_ok=True)
     env = _build_airgapped_env(agent, win_lab, shared_dir)
     env["TARGET_OS"] = "windows"
     env["WIN_SERVER_HOST"] = settings.win_server_host
     env["WIN_SERVER_EDITION"] = settings.win_server_edition
-    env["BANK_LAB_ROOT"] = str(win_lab)
+    env["BANK_LAB_ROOT"] = str(get_windows_lab_path() / "lab")
+    env["AGENT_WIN_DIR"] = str(win_lab)
 
     shell_bin = shutil.which("pwsh") or shutil.which("powershell")
     if not shell_bin:
@@ -563,9 +606,12 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
     shared_quota_bytes = settings.shared_storage_quota_gb * (1024**3)
 
     agents_report: List[Dict[str, Any]] = []
+    win_agent_quota_bytes = max(1, settings.win_server_agent_quota_gb) * (1024**3)
     for agent in AGENTS:
         drive = get_agent_drive_path(agent.id)
         used = get_directory_size_bytes(drive)
+        win_drive = get_windows_agent_drive_path(agent.id)
+        win_ag_used = get_directory_size_bytes(win_drive, exclude_vm_disks=True)
         files = list_directory_files(drive, max_files=12)
         agents_report.append(
             {
@@ -578,6 +624,10 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
                 "used_bytes": used,
                 "used_mb": round(used / (1024 * 1024), 2),
                 "percent_used": round((used / quota_bytes) * 100, 4),
+                "win_quota_gb": settings.win_server_agent_quota_gb,
+                "win_used_bytes": win_ag_used,
+                "win_used_mb": round(win_ag_used / (1024 * 1024), 2),
+                "win_percent_used": round((win_ag_used / win_agent_quota_bytes) * 100, 4),
                 "recent_files": files,
             }
         )
@@ -585,7 +635,7 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
     shared_dir = get_shared_drive_path()
     shared_used = get_directory_size_bytes(shared_dir)
     win_dir = get_windows_lab_path()
-    win_used = get_directory_size_bytes(win_dir)
+    win_used = get_directory_size_bytes(win_dir, exclude_vm_disks=True)
     win_quota_bytes = max(1, settings.win_server_disk_gb) * (1024**3)
     return {
         "agents": agents_report,
@@ -607,9 +657,14 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
             "vcpu": settings.win_server_cpus,
             "ram_gb": settings.win_server_ram_gb,
             "quota_gb": settings.win_server_disk_gb,
+            "per_agent_quota_gb": settings.win_server_agent_quota_gb,
             "used_bytes": win_used,
             "used_mb": round(win_used / (1024 * 1024), 2),
             "percent_used": round((win_used / win_quota_bytes) * 100, 4),
-            "files": list_directory_files(win_dir, max_files=25),
+            "files": [
+                f
+                for f in list_directory_files(win_dir, max_files=35)
+                if Path(f["path"]).suffix.lower() not in _VM_DISK_EXTENSIONS
+            ][:25],
         },
     }

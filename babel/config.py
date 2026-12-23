@@ -123,9 +123,10 @@ class AppConfig:
     win_server_admin_user: str = os.getenv("WIN_SERVER_ADMIN_USER", "babeladmin").strip()
     win_server_admin_password: str = os.getenv("WIN_SERVER_ADMIN_PASSWORD", "").strip()
     win_server_ssh_key_path: str = os.getenv("WIN_SERVER_SSH_KEY_PATH", "").strip()
-    win_server_cpus: int = int(os.getenv("WIN_SERVER_CPUS", "6"))
-    win_server_ram_gb: int = int(os.getenv("WIN_SERVER_RAM_GB", "24"))
+    win_server_cpus: int = int(os.getenv("WIN_SERVER_CPUS", "3"))
+    win_server_ram_gb: int = int(os.getenv("WIN_SERVER_RAM_GB", "8"))
     win_server_disk_gb: int = int(os.getenv("WIN_SERVER_DISK_GB", "140"))
+    win_server_agent_quota_gb: int = int(os.getenv("WIN_SERVER_AGENT_QUOTA_GB", "5"))
     win_server_edition: str = os.getenv(
         "WIN_SERVER_EDITION",
         "Windows Server 2025 Datacenter (Server Core — Headless Evaluation)",
@@ -211,7 +212,7 @@ def load_config() -> AppConfig:
             api_key=os.getenv("GROQ_API_KEY", "").strip(),
             models=_split_csv(
                 os.getenv("GROQ_MODELS"),
-                ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+                ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
             ),
             daily_budget=350,
         ),

@@ -546,8 +546,8 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         wl = drives["windows_server_lab"]
         self.assertEqual(wl["hostname"], "win2025-bank-lab")
         self.assertTrue(wl["headless"])
-        self.assertGreaterEqual(wl["vcpu"], 4)
-        self.assertGreaterEqual(wl["ram_gb"], 16)
+        self.assertGreaterEqual(wl["vcpu"], 3)
+        self.assertGreaterEqual(wl["ram_gb"], 8)
         self.assertGreaterEqual(wl["quota_gb"], 120)
 
     def test_windows_server_dedicated_backup_whitelist_and_restore(self) -> None:

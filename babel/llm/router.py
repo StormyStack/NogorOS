@@ -167,35 +167,44 @@ class MultiLlmRouter:
             if not cfg.models:
                 continue
 
-            model = cfg.models[st.model_cursor % len(cfg.models)]
+            models_to_try = [
+                cfg.models[(st.model_cursor + idx) % len(cfg.models)]
+                for idx in range(len(cfg.models))
+            ]
             st.model_cursor = (st.model_cursor + 1) % len(cfg.models)
 
-            t0 = time.monotonic()
-            try:
-                raw = await PROVIDER_ADAPTERS[provider_name](
-                    system_prompt, user_prompt, model
-                )
-                parsed = extract_json_object(raw)
-                st.calls_today += 1
-                st.success_count += 1
-                st.last_latency_ms = int((time.monotonic() - t0) * 1000)
-                st.cooldown_until = 0.0
-                return {
-                    "data": parsed,
-                    "provider": provider_name,
-                    "model": model,
-                    "latency_ms": st.last_latency_ms,
-                }
-            except Exception as exc:
-                st.error_count += 1
-                st.last_error = str(exc)[:240]
-                cooldown_sec = (
-                    90.0
-                    if isinstance(exc, ProviderHttpError) and exc.status_code == 429
-                    else 45.0
-                )
-                st.cooldown_until = time.monotonic() + cooldown_sec
-                errors.append(f"{provider_name}({model}): {st.last_error}")
+            for model_idx, model in enumerate(models_to_try):
+                t0 = time.monotonic()
+                try:
+                    raw = await PROVIDER_ADAPTERS[provider_name](
+                        system_prompt, user_prompt, model
+                    )
+                    parsed = extract_json_object(raw)
+                    st.calls_today += 1
+                    st.success_count += 1
+                    st.last_latency_ms = int((time.monotonic() - t0) * 1000)
+                    st.cooldown_until = 0.0
+                    return {
+                        "data": parsed,
+                        "provider": provider_name,
+                        "model": model,
+                        "latency_ms": st.last_latency_ms,
+                    }
+                except Exception as exc:
+                    st.error_count += 1
+                    st.last_error = str(exc)[:240]
+                    errors.append(f"{provider_name}({model}): {st.last_error}")
+                    # Try the next model on this provider on model-specific 413/503/502/empty errors
+                    is_auth_or_acct_429 = isinstance(exc, ProviderHttpError) and exc.status_code in (401, 403)
+                    if not is_auth_or_acct_429 and model_idx + 1 < len(models_to_try):
+                        continue
+                    cooldown_sec = (
+                        90.0
+                        if isinstance(exc, ProviderHttpError) and exc.status_code == 429
+                        else 45.0
+                    )
+                    st.cooldown_until = time.monotonic() + cooldown_sec
+                    break
 
         raise RuntimeError("All configured LLM providers failed -> " + " | ".join(errors))
 

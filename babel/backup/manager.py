@@ -21,6 +21,7 @@ from babel.habitat.os_gateway import ensure_habitat_directories, seed_shared_sna
 from babel.personas import AGENTS, sync_runtime_agents
 
 _SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "venv", ".git", "downloads", "temp"}
+_SKIP_WIN_EXTS = {".img", ".qcow2", ".raw", ".vhd", ".vhdx", ".vmdk", ".iso", ".fd", ".vars"}
 _MAX_SINGLE_FILE_BYTES = 25 * 1024 * 1024  # 25 MB cap per individual workspace file
 
 LATEST_DUMP_NAME = "latest.dump"
@@ -112,6 +113,8 @@ def _collect_windows_server_files() -> List[Tuple[str, Path]]:
     for dirpath, dirnames, filenames in os.walk(win_root):
         dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
         for fname in filenames:
+            if Path(fname).suffix.lower() in _SKIP_WIN_EXTS:
+                continue
             fp = Path(dirpath) / fname
             try:
                 if fp.stat().st_size > _MAX_SINGLE_FILE_BYTES:
