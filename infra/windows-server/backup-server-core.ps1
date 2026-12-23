@@ -19,8 +19,14 @@ foreach ($s in $SubDirs) {
     New-Item -ItemType Directory -Path (Join-Path $BackupRoot $s) -Force | Out-Null
 }
 
-# 1. AD DS / System State & GPO Exports (best-effort when roles are installed)
+# 1. AD DS / Users / Groups / OUs / System State & GPO Exports (best-effort when roles are installed)
 try {
+    if (Get-Module -ListAvailable -Name ActiveDirectory) {
+        Import-Module ActiveDirectory -ErrorAction SilentlyContinue
+        Get-ADUser -Filter * -Properties * -ErrorAction SilentlyContinue | Export-Clixml (Join-Path $BackupRoot "ad_gpo\ad_users.xml")
+        Get-ADGroup -Filter * -Properties * -ErrorAction SilentlyContinue | Export-Clixml (Join-Path $BackupRoot "ad_gpo\ad_groups.xml")
+        Get-ADOrganizationalUnit -Filter * -ErrorAction SilentlyContinue | Export-Clixml (Join-Path $BackupRoot "ad_gpo\ad_ous.xml")
+    }
     if (Get-Module -ListAvailable -Name GroupPolicy) {
         Import-Module GroupPolicy -ErrorAction SilentlyContinue
         Backup-GPO -All -Path (Join-Path $BackupRoot "ad_gpo") -ErrorAction SilentlyContinue | Out-Null
@@ -55,10 +61,19 @@ if (Get-Command sqlcmd -ErrorAction SilentlyContinue) {
     }
 }
 
-# 4. Exchange / Service Config Inventory
+# 4. Exchange / Mailpit DB & Service Config Inventory
 Get-Service | Select-Object Name, Status, StartType | ConvertTo-Json -Depth 2 | Out-File (Join-Path $BackupRoot "exchange_services\services.json") -Encoding utf8
 if (Test-Path "C:\BankLab\Exchange") {
-    Copy-Item -Path "C:\BankLab\Exchange\*" -Destination (Join-Path $BackupRoot "exchange_services") -Recurse -Force -ErrorAction SilentlyContinue
+    $mpTask = Get-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
+    if ($mpTask) {
+        Stop-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
+        Stop-Process -Name "mailpit" -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+    }
+    Copy-Item -Path "C:\BankLab\Exchange\mailpit.db*" -Destination (Join-Path $BackupRoot "exchange_services") -Force -ErrorAction SilentlyContinue
+    if ($mpTask) {
+        Start-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
+    }
 }
 
 # 5. Windows Security & Sysmon .evtx Event Logs
@@ -86,4 +101,7 @@ $manifest = @{
     staging_path = $BackupRoot
 }
 $manifest | ConvertTo-Json -Depth 3 | Out-File (Join-Path $BackupRoot "export_manifest.json") -Encoding utf8
-Write-Output "WIN2025_BACKUP_STAGED:$BackupRoot"
+$ZipOut = "C:\BankLab\Backups\win2025_staging.zip"
+if (Test-Path $ZipOut) { Remove-Item -Path $ZipOut -Force -ErrorAction SilentlyContinue }
+Compress-Archive -Path "$BackupRoot\*" -DestinationPath $ZipOut -Force -ErrorAction SilentlyContinue
+Write-Output "WIN2025_BACKUP_STAGED:$ZipOut"

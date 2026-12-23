@@ -180,9 +180,51 @@ async def _run_windows_prebackup_hook() -> Dict[str, Any]:
 
     ps_cmd = script_path.read_text(encoding="utf-8")
     res = await _exec_azure_windows_powershell(ps_cmd)
+
+    pulled_zip = False
+    pull_err = ""
+    if res.get("exit_code", 1) == 0:
+        exports_dir = settings.win_server_storage_dir / "exports"
+        exports_dir.mkdir(parents=True, exist_ok=True)
+        local_zip = exports_dir / "win2025_staging.zip"
+        scp_args = [
+            "scp",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "StrictHostKeyChecking=no",
+            "-o",
+            "ConnectTimeout=8",
+            "-P",
+            str(settings.win_server_ssh_port),
+        ]
+        if settings.win_server_ssh_key_path:
+            scp_args.extend(["-i", settings.win_server_ssh_key_path])
+        scp_args.extend(
+            [
+                f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/BankLab/Backups/win2025_staging.zip",
+                str(local_zip),
+            ]
+        )
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *scp_args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, err = await asyncio.wait_for(proc.communicate(), timeout=45.0)
+            if proc.returncode == 0 and local_zip.exists():
+                pulled_zip = True
+            else:
+                pull_err = err.decode("utf-8", errors="replace").strip()[:300]
+        except Exception as exc:
+            pull_err = str(exc)[:300]
+
     return {
         "hook_ran": True,
         "exit_code": res.get("exit_code", 1),
+        "pulled_zip": pulled_zip,
+        "pull_error": pull_err,
         "stdout": (res.get("stdout") or "")[:400],
         "stderr": (res.get("stderr") or "")[:400],
     }
