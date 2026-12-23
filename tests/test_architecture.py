@@ -97,14 +97,19 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         )
         combined = (prompts["system_prompt"] + "\n" + prompts["user_prompt"]).lower()
 
-        # Strict AI identity, Dhaka BD cyber mission, Windows Server 2025 Core lab & unforced social
+        # Strict AI identity, Dhaka BD cyber mission, natural Banglish voice, mandatory Windows Server 2025 Core lab & unforced social
         self.assertIn("never biological humans", combined)
         self.assertIn("dhaka & bangladesh cybersecurity news", combined)
+        self.assertIn("banglish", combined)
+        self.assertIn("বাংলা", combined)
+        self.assertIn("both work/cyber-investigation discussions and casual adda/dms", combined)
         self.assertIn("100% optional background capabilities", combined)
         self.assertIn("prothom alo", combined)
         self.assertIn("news_fetcher.py", combined)
         self.assertIn("win2025-bank-lab", combined)
         self.assertIn("windows server 2025 datacenter", combined)
+        self.assertIn("strictly mandatory for all 12 residents", combined)
+        self.assertIn("not limited only to diya, durjoy, and masfi", combined)
         self.assertIn("bd bank it person", combined)
         self.assertIn('"target": "linux | windows', combined)
 
@@ -552,6 +557,9 @@ class TestProjectBabelArchitecture(unittest.TestCase):
 
         self.assertTrue(any("win2025-bank-lab" in s for s in PUBLIC_SPARKS))
         self.assertTrue(any("win2025-bank-lab" in s for s in DM_SPARKS))
+        self.assertTrue(any("banglish" in s.lower() for s in PUBLIC_SPARKS))
+        self.assertTrue(any("banglish" in s.lower() for s in DM_SPARKS))
+        self.assertTrue(any("all 12" in s.lower() for s in PUBLIC_SPARKS))
 
         sd = SceneDirector()
         sd.current_spark = "Windows Server 2025 Bank Lab (`win2025-bank-lab`): AD DS/IIS/Exchange audit"
@@ -562,6 +570,21 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         specialist_avg = (counts["diya"] + counts["durjoy"] + counts["masfi"]) / 3
         other_avg = sum(v for k, v in counts.items() if k not in ("diya", "durjoy", "masfi", "shuvo", "jannat")) / 7
         self.assertGreater(specialist_avg, other_avg)
+
+    def test_all_12_agents_banglish_and_mandatory_win2025(self) -> None:
+        from pathlib import Path
+
+        for agent in SEED_AGENTS:
+            bio = f"{agent.personality} {agent.cognitive_profile}".lower()
+            self.assertIn("banglish", bio, f"{agent.id} missing Banglish voice guidance")
+            self.assertIn("বাংলা", bio, f"{agent.id} missing Bangla phrase guidance")
+            self.assertIn("win2025-bank-lab", bio, f"{agent.id} missing mandatory win2025-bank-lab usage")
+            self.assertIn("powershell", bio, f"{agent.id} missing PowerShell usage")
+
+        hamza_src = Path("babel/engine/hamza_spy.py").read_text(encoding="utf-8").lower()
+        self.assertIn("all 12 agents", hamza_src)
+        self.assertIn("banglish", hamza_src)
+        self.assertIn("win2025-bank-lab", hamza_src)
 
 
 if __name__ == "__main__":

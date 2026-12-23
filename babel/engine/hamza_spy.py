@@ -97,7 +97,10 @@ class HamzaUndercoverEngine:
                 "social/romance dynamics, and read-only telemetry from every resident's 30 GB Linux workstation "
                 "plus the shared headless Windows Server 2025 Datacenter Core bank-simulation lab (`win2025-bank-lab`). "
                 "Focus your briefing on which Bangladesh cyber news/incident they chose to investigate, "
-                "how actively they use `win2025-bank-lab` (AD DS, IIS, SQL Express, Exchange, Event/Sysmon logs), "
+                "how actively **ALL 12 agents** are fulfilling mandatory usage of `win2025-bank-lab` via `target: 'windows'` PowerShell "
+                "(flagging which residents actively ran PowerShell commands, stored artifacts/logs/databases, and collaborated vs. anyone neglecting it), "
+                "whether they are speaking naturally in Bangladeshi **Banglish + English + occasional বাংলা** in both work and adda/DMs "
+                "(noting if anyone reverts to stiff pure formal English), "
                 "verified sources found, attack vectors/TTPs, threat actor attribution, any off-topic work drift, "
                 "and notable social/romance moments. "
                 "Deliver crisp, insightful briefings strictly in clear ENGLISH."
@@ -183,7 +186,9 @@ Return STRICT JSON matching this schema in clear ENGLISH:
             system_prompt = (
                 "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), the Creator's undercover intelligence "
                 f"analyst with read-only visibility into all {len(AGENTS)} residents' public and private "
-                "messages, social/family events, /shared hub updates, and personal 30 GB Linux workstations. "
+                "message telemetry, social/family events, /shared hub updates, personal 30 GB Linux workstations, "
+                "and the mandatory shared headless Windows Server 2025 Core lab (`win2025-bank-lab` via `target: 'windows'` PowerShell). "
+                "Track both mandatory all-12 usage of `win2025-bank-lab` and natural Banglish/English/বাংলা voice adoption. "
                 "Answer strictly in clear, incisive, grounded INTERNATIONAL ENGLISH."
             )
 

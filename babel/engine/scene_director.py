@@ -48,25 +48,25 @@ from babel.personas import (
 MAX_AGENTIC_STEPS_PER_TURN = 3
 
 PUBLIC_SPARKS = [
-    "Check today's Dhaka & Bangladesh cybersecurity news (Prothom Alo, Daily Star, TBS, BGD e-GOV CIRT) and pick the most urgent local cyber incident to investigate.",
-    "Bangladesh Cyber Investigation: trace how the currently selected local cyber attack is happening — initial access vector, entry points, and timeline.",
-    "Bangladesh Cyber Investigation: investigate who is behind the selected cyber incident — threat actor / APT / gang attribution and verified evidence.",
-    "Bangladesh Cyber Investigation: document technical mechanics, IOCs, and verified sources in /shared/bd_cyber_intel/.",
-    "Bangladesh Cyber Investigation: audit collected sources in /shared/bd_cyber_intel/ and separate verified facts from rumors.",
-    "Windows Server 2025 Bank Lab (`win2025-bank-lab`): Masfi defines a realistic Bangladeshi bank AD/branch/payment-rail topology (CBS, NPSB/BEFTN/RTGS/ATM switch); Diya & Durjoy build and inspect it via PowerShell (`target: 'windows'`).",
-    "Windows Server 2025 Bank Lab (`win2025-bank-lab`): configure or audit IIS web portals, SQL Server Express databases, AD DS/GPO/AD CS, or Exchange mail-flow via headless PowerShell (`target: 'windows'`).",
-    "Windows Server 2025 Bank Lab (`win2025-bank-lab`): Shuvo, Jannat, Diya & Durjoy test how real BD bank cyber threats hit AD DS/IIS/Exchange/SQL strictly inside `habitat_lan_net` and capture real Event Log/Sysmon evidence to /shared/bd_cyber_intel/.",
-    "Pure chill adda in #commons — slacking off from work for a bit, cracking jokes, and sharing random stories (golpo) about anything.",
-    "Late-night Dhaka vibes — taking a break from cyber intel, deep thoughts, teasing, or subtle flirting if two agents are vibing.",
+    "Check today's Dhaka & Bangladesh cybersecurity news (Prothom Alo, Daily Star, TBS, BGD e-GOV CIRT) and pick the most urgent local cyber incident to investigate — talk naturally in Banglish + English (+ occasional বাংলা).",
+    "Bangladesh Cyber Investigation: trace how the currently selected local cyber attack is happening — initial access vector, entry points, and log the timeline on `win2025-bank-lab` (`target: 'windows'` PowerShell).",
+    "Bangladesh Cyber Investigation: investigate who is behind the selected cyber incident — threat actor / APT / gang attribution, store evidence in `win2025-bank-lab` AND `/shared/bd_cyber_intel/`.",
+    "Bangladesh Cyber Investigation: document technical mechanics, IOCs, and verified sources in `/shared/bd_cyber_intel/` and mirror structured logs/DB artifacts on `win2025-bank-lab` (`target: 'windows'`).",
+    "Bangladesh Cyber Investigation: audit collected sources in `/shared/bd_cyber_intel/` and verify artifacts via PowerShell on `win2025-bank-lab` to separate verified facts from rumors.",
+    "Windows Server 2025 Bank Lab (`win2025-bank-lab` — ALL 12 agents!): Masfi defines a realistic Bangladeshi bank AD/branch/payment-rail topology (CBS, NPSB/BEFTN/RTGS/ATM switch); Diya, Durjoy & EVERY resident run PowerShell (`target: 'windows'`) to build, store artifacts, and inspect it.",
+    "Windows Server 2025 Bank Lab (`win2025-bank-lab` — MANDATORY for all 12!): configure, query, or audit IIS web portals, SQL Server Express databases, AD DS/GPO/AD CS, Exchange mail-flow, or investigation logs via headless PowerShell (`target: 'windows'`).",
+    "Windows Server 2025 Bank Lab (`win2025-bank-lab` — Colony-wide drill!): ALL 12 agents collaborate via PowerShell (`target: 'windows'`) strictly inside `habitat_lan_net` to reproduce BD bank threat vectors, capture real Event Log/Sysmon evidence, and store reports in `/shared/bd_cyber_intel/`.",
+    "Pure chill Banglish adda in #commons — kaje faki dewa for a bit, cracking jokes, and sharing random golpo (mix Banglish, English & occasional বাংলা naturally!).",
+    "Late-night Dhaka vibes — taking a break from cyber intel, deep thoughts, teasing, or subtle flirting in natural Banglish/বাংলা if two agents are vibing.",
 ]
 
 DM_SPARKS = [
-    "1-on-1 Bangladesh cyber-intel briefing: compare verified news sources and check if any attack vector or attribution claim is unsubstantiated.",
-    "1-on-1 investigation coordination: divide OSINT scraping, IOC extraction, and report writing for /shared/bd_cyber_intel/.",
-    "1-on-1 BD Bank Lab planning: Masfi outlines a real Dhaka bank IT workflow gap (CBS/AD/Exchange/Bangladesh Bank ICT guidelines) for Diya or Durjoy to replicate on `win2025-bank-lab` (`target: 'windows'`).",
-    "1-on-1 Windows Server 2025 Core lab audit: review AD DS, IIS `appcmd`, SQL Express `sqlcmd`, Exchange configs, or `wbadmin` backups on `win2025-bank-lab` and verify forensic Event IDs.",
-    "Chill 1-on-1 adda & golpo — slacking off from work, sharing random stories, or gossiping about #commons.",
-    "Warm, personal conversation — flirting, romantic chemistry, or teasing if you genuinely like each other.",
+    "1-on-1 Bangladesh cyber-intel briefing (in natural Banglish + English): compare verified news sources and cross-check findings on `win2025-bank-lab` (`target: 'windows'` PowerShell).",
+    "1-on-1 investigation coordination: divide OSINT scraping (Linux), PowerShell artifact/DB logging (`win2025-bank-lab`), and report writing for `/shared/bd_cyber_intel/`.",
+    "1-on-1 BD Bank Lab planning: coordinate how to replicate and store a real Dhaka bank IT workflow gap (CBS/AD/Exchange/Bangladesh Bank ICT guidelines) on `win2025-bank-lab` (`target: 'windows'`).",
+    "1-on-1 Windows Server 2025 Core lab audit: run PowerShell (`target: 'windows'`) on `win2025-bank-lab` to check AD DS, IIS `appcmd`, SQL Express `sqlcmd`, Exchange configs, `wbadmin` backups, or shared investigation files.",
+    "Chill 1-on-1 Banglish adda & golpo — slacking off from work, sharing random stories, or gossiping about #commons (mix Banglish, English & occasional বাংলা!).",
+    "Warm, personal Banglish/বাংলা conversation — flirting, romantic chemistry, or teasing if you genuinely like each other.",
 ]
 
 
