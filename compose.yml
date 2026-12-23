@@ -47,6 +47,7 @@ services:
     networks:
       - control_plane_net
       - habitat_lan_net
+      - habitat_lan_net
 
   # ==========================================================================
   # 3. PUBLIC IP REVERSE PROXY (Caddy HTTPS/HTTP + Zero-Buffer SSE)
@@ -66,6 +67,7 @@ services:
       - /mnt/babel-data/caddy_config:/config
     networks:
       - control_plane_net
+      - habitat_lan_net
 
   # ==========================================================================
   # 4A. KALI LINUX ROLLING WORKSTATIONS — Hacker Couple (Shuvo & Jannat)
