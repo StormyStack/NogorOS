@@ -60,7 +60,9 @@ async def close_http_client() -> None:
         _client = None
 
 
-async def call_gemini(system_prompt: str, user_prompt: str, model: str) -> str:
+async def call_gemini(
+    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+) -> str:
     cfg = settings.providers["gemini"]
     keys = cfg.active_keys
     if not keys:
@@ -79,7 +81,7 @@ async def call_gemini(system_prompt: str, user_prompt: str, model: str) -> str:
                     ],
                 }
             ],
-            "generationConfig": {"temperature": 0.78, "maxOutputTokens": 1800},
+            "generationConfig": {"temperature": 0.78, "maxOutputTokens": max_tokens},
         }
     else:
         payload = {
@@ -87,7 +89,7 @@ async def call_gemini(system_prompt: str, user_prompt: str, model: str) -> str:
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
                 "temperature": 0.78,
-                "maxOutputTokens": 1800,
+                "maxOutputTokens": max_tokens,
                 "responseMimeType": "application/json",
             },
         }
@@ -132,7 +134,9 @@ async def call_gemini(system_prompt: str, user_prompt: str, model: str) -> str:
     raise last_exc or ProviderHttpError("All Gemini API keys failed", 502)
 
 
-async def call_cloudflare(system_prompt: str, user_prompt: str, model: str) -> str:
+async def call_cloudflare(
+    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+) -> str:
     cfg = settings.providers["cloudflare"]
     if not cfg.is_configured:
         raise ProviderHttpError("Cloudflare credentials missing", 401)
@@ -151,7 +155,7 @@ async def call_cloudflare(system_prompt: str, user_prompt: str, model: str) -> s
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": 0.75,
-            "max_tokens": 1800,
+            "max_tokens": max_tokens,
         },
     )
     if resp.status_code >= 400:
@@ -170,7 +174,9 @@ async def call_cloudflare(system_prompt: str, user_prompt: str, model: str) -> s
     return text
 
 
-async def call_zai(system_prompt: str, user_prompt: str, model: str) -> str:
+async def call_zai(
+    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+) -> str:
     cfg = settings.providers["zai"]
     if not cfg.api_key:
         raise ProviderHttpError("ZAI_API_KEY missing", 401)
@@ -189,7 +195,7 @@ async def call_zai(system_prompt: str, user_prompt: str, model: str) -> str:
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": 0.75,
-            "max_tokens": 1800,
+            "max_tokens": max_tokens,
         },
     )
     if resp.status_code >= 400:
@@ -204,7 +210,9 @@ async def call_zai(system_prompt: str, user_prompt: str, model: str) -> str:
     return text
 
 
-async def call_groq(system_prompt: str, user_prompt: str, model: str) -> str:
+async def call_groq(
+    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+) -> str:
     cfg = settings.providers["groq"]
     if not cfg.api_key:
         raise ProviderHttpError("GROQ_API_KEY missing", 401)
@@ -219,7 +227,7 @@ async def call_groq(system_prompt: str, user_prompt: str, model: str) -> str:
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.75,
-        "max_tokens": 2000,
+        "max_tokens": max(max_tokens, 2000),
     }
     if any(tag in model.lower() for tag in ("gpt-oss", "qwq", "qwen3")):
         payload["reasoning_effort"] = "medium"
@@ -246,7 +254,9 @@ async def call_groq(system_prompt: str, user_prompt: str, model: str) -> str:
     return text
 
 
-async def call_cohere(system_prompt: str, user_prompt: str, model: str) -> str:
+async def call_cohere(
+    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+) -> str:
     cfg = settings.providers["cohere"]
     if not cfg.api_key:
         raise ProviderHttpError("COHERE_API_KEY missing", 401)
@@ -290,7 +300,9 @@ async def call_cohere(system_prompt: str, user_prompt: str, model: str) -> str:
     return text
 
 
-async def call_openrouter(system_prompt: str, user_prompt: str, model: str) -> str:
+async def call_openrouter(
+    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+) -> str:
     cfg = settings.providers["openrouter"]
     if not cfg.api_key:
         raise ProviderHttpError("OPENROUTER_API_KEY missing", 401)
@@ -313,7 +325,7 @@ async def call_openrouter(system_prompt: str, user_prompt: str, model: str) -> s
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": 0.75,
-            "max_tokens": 1800,
+            "max_tokens": max_tokens,
         },
     )
     if resp.status_code >= 400:
@@ -382,7 +394,9 @@ async def embed_text_768(text: str) -> Optional[List[float]]:
     return None
 
 
-async def call_cerebras(system_prompt: str, user_prompt: str, model: str) -> str:
+async def call_cerebras(
+    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+) -> str:
     cfg = settings.providers["cerebras"]
     if not cfg.api_key:
         raise ProviderHttpError("CEREBRAS_API_KEY missing", 401)
@@ -401,7 +415,7 @@ async def call_cerebras(system_prompt: str, user_prompt: str, model: str) -> str
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": 0.75,
-            "max_tokens": 1800,
+            "max_tokens": max_tokens,
         },
     )
     if resp.status_code >= 400:
@@ -416,7 +430,7 @@ async def call_cerebras(system_prompt: str, user_prompt: str, model: str) -> str
     return text
 
 
-AdapterFn = Callable[[str, str, str], Coroutine[Any, Any, str]]
+AdapterFn = Callable[[str, str, str, int], Coroutine[Any, Any, str]]
 
 PROVIDER_ADAPTERS: Dict[str, AdapterFn] = {
     "gemini": call_gemini,

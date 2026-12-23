@@ -231,11 +231,15 @@ class SceneDirector:
             for kw in ("win2025", "windows server", "bd bank", "ad ds", "iis", "exchange", "sql")
         )
         for c in candidates:
-            if c.id in ("diya", "durjoy", "masfi"):
+            if c.id == "diya":
+                weights.append(2.25 if is_bank_lab_spark else 2.0)
+            elif c.id == "rifat":
+                weights.append(2.0 if is_bank_lab_spark else 1.75)
+            elif c.id in ("durjoy", "masfi"):
                 weights.append(2.2 if is_bank_lab_spark else 1.35)
             elif c.id in ("shuvo", "jannat") and is_bank_lab_spark:
                 weights.append(1.5)
-            elif c.id in ("prodipti", "sourav", "rifat"):
+            elif c.id in ("prodipti", "sourav"):
                 weights.append(1.3)
             elif c.id == "riya":
                 weights.append(0.7)
@@ -299,6 +303,7 @@ class SceneDirector:
         llm_res = await llm_router.generate_json(
             system_prompt=prompts["system_prompt"],
             user_prompt=prompts["user_prompt"],
+            max_tokens=3600 if speaker.id == "diya" else (2800 if speaker.id == "rifat" else 1800),
         )
         return {
             "channel": channel,
@@ -494,6 +499,7 @@ class SceneDirector:
             llm_res = await llm_router.generate_json(
                 system_prompt=followup_prompts["system_prompt"],
                 user_prompt=followup_prompts["user_prompt"],
+                max_tokens=3600 if speaker.id == "diya" else (2800 if speaker.id == "rifat" else 1800),
             )
             data = llm_res["data"]
 
