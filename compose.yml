@@ -244,8 +244,9 @@ services:
       EDITION: "Datacenter Evaluation (Server Core — Headless, No GUI)"
       CPU_CORES: ${WIN_SERVER_CPUS:-6}
       RAM_SIZE: ${WIN_SERVER_RAM:-24G}
+      RAM_CHECK: "N"
       DISK_SIZE: ${WIN_SERVER_DISK_SIZE:-140G}
-      USERNAME: ${WIN_SERVER_ADMIN_USER:-Administrator}
+      USERNAME: ${WIN_SERVER_ADMIN_USER:-babeladmin}
       PASSWORD: ${WIN_SERVER_ADMIN_PASSWORD:-change_me_win2025_lab_password}
       LANGUAGE: "English"
       REGION: "en-US"

@@ -87,7 +87,7 @@ class AppConfig:
     win_server_host: str = os.getenv("WIN_SERVER_HOST", "win2025-bank-lab").strip()
     win_server_ssh_port: int = int(os.getenv("WIN_SERVER_SSH_PORT", "22"))
     win_server_winrm_port: int = int(os.getenv("WIN_SERVER_WINRM_PORT", "5985"))
-    win_server_admin_user: str = os.getenv("WIN_SERVER_ADMIN_USER", "Administrator").strip()
+    win_server_admin_user: str = os.getenv("WIN_SERVER_ADMIN_USER", "babeladmin").strip()
     win_server_admin_password: str = os.getenv("WIN_SERVER_ADMIN_PASSWORD", "").strip()
     win_server_ssh_key_path: str = os.getenv("WIN_SERVER_SSH_KEY_PATH", "").strip()
     win_server_cpus: int = int(os.getenv("WIN_SERVER_CPUS", "6"))
