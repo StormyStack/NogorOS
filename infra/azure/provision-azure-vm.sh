@@ -71,6 +71,11 @@ chmod 700 "${SSH_PRIV_DIR}"
 chmod 600 "${SSH_PRIV_DIR}/win2025_key"
 cp -f "${SSH_PRIV_DIR}/win2025_key.pub" "${SSH_PUB_DIR}/win2025_key.pub"
 chmod 644 "${SSH_PUB_DIR}/win2025_key.pub"
+SCRIPT_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [ -d "${SCRIPT_REPO_ROOT}/infra/windows-server" ]; then
+  cp -f "${SSH_PRIV_DIR}/win2025_key.pub" "${SCRIPT_REPO_ROOT}/infra/windows-server/win2025_key.pub"
+  chmod 644 "${SCRIPT_REPO_ROOT}/infra/windows-server/win2025_key.pub"
+fi
 
 echo "[7/7] Applying DOCKER-USER Air-Gap Firewall (Full Internet ON, Azure IMDS & PG19 BLOCKED from Habitat & win2025-bank-lab)..."
 # Block all 12 AI agents + win2025-bank-lab (172.29.0.0/16) from querying Azure Instance Metadata Service (169.254.169.254)

@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+infra/windows-server/win2025_key.pub
 
 # Python Bytecode & Virtual Environments
 __pycache__/

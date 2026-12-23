@@ -263,7 +263,6 @@ services:
       - /mnt/babel-data/habitat/windows_server:/storage
       - /mnt/babel-data/habitat/shared:/shared
       - ./infra/windows-server:/oem:ro
-      - /mnt/babel-data/ssh_pub/win2025_key.pub:/oem/win2025_key.pub:ro
     networks:
       habitat_lan_net:
         aliases:
