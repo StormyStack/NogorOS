@@ -40,12 +40,33 @@ New-ItemProperty -Path "HKLM:\SOFTWARE\OpenSSH" -Name DefaultShell `
     -Value "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" `
     -PropertyType String -Force | Out-Null
 
-Write-Output "[3/4] Enabling PowerShell Remoting (WinRM) on habitat_lan_net..."
+Write-Output "[3/5] Installing authorized SSH public key (if present at C:\OEM\win2025_key.pub)..."
+$pubKeyPath = "C:\OEM\win2025_key.pub"
+if (Test-Path $pubKeyPath) {
+    $sshDataDir = "C:\ProgramData\ssh"
+    $authKeysFile = Join-Path $sshDataDir "administrators_authorized_keys"
+    if (-not (Test-Path $sshDataDir)) {
+        New-Item -ItemType Directory -Path $sshDataDir -Force | Out-Null
+    }
+    $pubKey = (Get-Content -Path $pubKeyPath -Raw).Trim()
+    if ($pubKey) {
+        Set-Content -Path $authKeysFile -Value $pubKey -Encoding ascii -Force
+        icacls $authKeysFile /inheritance:r /grant "SYSTEM:F" /grant "Administrators:F" | Out-Null
+        if (Get-Service sshd -ErrorAction SilentlyContinue) {
+            Restart-Service sshd -Force
+        }
+        Write-Output "SSH public key installed into $authKeysFile"
+    }
+} else {
+    Write-Output "No C:\OEM\win2025_key.pub found; add key manually later if using BatchMode SSH."
+}
+
+Write-Output "[4/5] Enabling PowerShell Remoting (WinRM) on habitat_lan_net..."
 Enable-PSRemoting -Force -SkipNetworkProfileCheck | Out-Null
 Set-Item -Path WSMan:\localhost\Service\AllowUnencrypted -Value $false -Force -ErrorAction SilentlyContinue
 Set-Item -Path WSMan:\localhost\Service\Auth\Basic -Value $false -Force -ErrorAction SilentlyContinue
 
-Write-Output "[4/4] Checking Windows Server Core Backup feature (wbadmin)..."
+Write-Output "[5/5] Checking Windows Server Core Backup feature (wbadmin)..."
 $wb = Get-WindowsFeature -Name Windows-Server-Backup -ErrorAction SilentlyContinue
 if ($wb -and -not $wb.Installed) {
     Install-WindowsFeature -Name Windows-Server-Backup -ErrorAction SilentlyContinue | Out-Null

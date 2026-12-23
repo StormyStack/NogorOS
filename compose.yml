@@ -38,9 +38,11 @@ services:
       HABITAT_EXECUTION_MODE: azure_cluster
       HABITAT_STORAGE_ROOT: /mnt/babel-data/habitat
       BACKUP_LOCAL_DIR: /mnt/babel-data/backups
+      WIN_SERVER_SSH_KEY_PATH: ${WIN_SERVER_SSH_KEY_PATH:-/mnt/babel-data/ssh/win2025_key}
     volumes:
       - /mnt/babel-data/habitat:/mnt/babel-data/habitat
       - /mnt/babel-data/backups:/mnt/babel-data/backups
+      - /mnt/babel-data/ssh:/mnt/babel-data/ssh:ro
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - control_plane_net
@@ -261,6 +263,7 @@ services:
       - /mnt/babel-data/habitat/windows_server:/storage
       - /mnt/babel-data/habitat/shared:/shared
       - ./infra/windows-server:/oem:ro
+      - /mnt/babel-data/ssh_pub/win2025_key.pub:/oem/win2025_key.pub:ro
     networks:
       habitat_lan_net:
         aliases:

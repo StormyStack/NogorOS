@@ -47,7 +47,7 @@ if ! mountpoint -q "${HABITAT_ROOT}/shared"; then
   mount -o loop "${SHARED_IMG}" "${HABITAT_ROOT}/shared"
 fi
 
-echo "[5/6] Provisioning 140 GB thin-provisioned storage for headless Windows Server 2025 Datacenter Core lab..."
+echo "[5/7] Provisioning 140 GB thin-provisioned storage for headless Windows Server 2025 Datacenter Core lab..."
 WIN_IMG="${SPARSE_IMAGES_DIR}/windows_server_140g.img"
 WIN_MNT="${HABITAT_ROOT}/windows_server"
 mkdir -p "${WIN_MNT}"
@@ -60,7 +60,19 @@ if ! mountpoint -q "${WIN_MNT}"; then
 fi
 mkdir -p "${WIN_MNT}/lab" "${WIN_MNT}/scripts" "${WIN_MNT}/exports" "${WIN_MNT}/logs"
 
-echo "[6/6] Applying DOCKER-USER Air-Gap Firewall (Full Internet ON, Azure IMDS & PG19 BLOCKED from Habitat & win2025-bank-lab)..."
+echo "[6/7] Generating SSH keypair for babel-core -> win2025-bank-lab (public key only exposed to Windows OEM)..."
+SSH_PRIV_DIR="${DATA_ROOT}/ssh"
+SSH_PUB_DIR="${DATA_ROOT}/ssh_pub"
+mkdir -p "${SSH_PRIV_DIR}" "${SSH_PUB_DIR}"
+if [ ! -f "${SSH_PRIV_DIR}/win2025_key" ]; then
+  ssh-keygen -t ed25519 -f "${SSH_PRIV_DIR}/win2025_key" -N "" -C "babel-core-win2025" >/dev/null
+fi
+chmod 700 "${SSH_PRIV_DIR}"
+chmod 600 "${SSH_PRIV_DIR}/win2025_key"
+cp -f "${SSH_PRIV_DIR}/win2025_key.pub" "${SSH_PUB_DIR}/win2025_key.pub"
+chmod 644 "${SSH_PUB_DIR}/win2025_key.pub"
+
+echo "[7/7] Applying DOCKER-USER Air-Gap Firewall (Full Internet ON, Azure IMDS & PG19 BLOCKED from Habitat & win2025-bank-lab)..."
 # Block all 12 AI agents + win2025-bank-lab (172.29.0.0/16) from querying Azure Instance Metadata Service (169.254.169.254)
 iptables -C DOCKER-USER -s 172.29.0.0/16 -d 169.254.169.254 -j DROP 2>/dev/null || \
   iptables -I DOCKER-USER 1 -s 172.29.0.0/16 -d 169.254.169.254 -j DROP
