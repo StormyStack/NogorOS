@@ -1,0 +1,89 @@
+﻿# ============================================================================
+# Project Babel — Windows Server 2025 Core Application- & VSS-Consistent Backup
+# Runs headless via OpenSSH / WinRM pre-backup hook before tar/R2 sync.
+# Captures: AD DS/GPO, IIS config, SQL Express .bak, Exchange/service configs,
+#           Security/Sysmon .evtx logs, and C:\BankLab\ workspace files.
+# ============================================================================
+param(
+    [string]$BackupRoot = "C:\BankLab\Backups\staging"
+)
+
+$ErrorActionPreference = "Continue"
+$Timestamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
+
+if (Test-Path $BackupRoot) {
+    Remove-Item -Path $BackupRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+$SubDirs = @("ad_gpo", "iis", "sql", "exchange_services", "event_logs", "workspace")
+foreach ($s in $SubDirs) {
+    New-Item -ItemType Directory -Path (Join-Path $BackupRoot $s) -Force | Out-Null
+}
+
+# 1. AD DS / System State & GPO Exports (best-effort when roles are installed)
+try {
+    if (Get-Module -ListAvailable -Name GroupPolicy) {
+        Import-Module GroupPolicy -ErrorAction SilentlyContinue
+        Backup-GPO -All -Path (Join-Path $BackupRoot "ad_gpo") -ErrorAction SilentlyContinue | Out-Null
+    }
+    if (Get-Service NTDS -ErrorAction SilentlyContinue) {
+        reg export "HKLM\SYSTEM\CurrentControlSet\Services\NTDS" (Join-Path $BackupRoot "ad_gpo\ntds_reg.reg") /y | Out-Null
+    }
+    wbadmin get versions 2>&1 | Out-File (Join-Path $BackupRoot "ad_gpo\wbadmin_versions.txt") -Encoding utf8
+} catch {
+    "AD/GPO export note: $($_.Exception.Message)" | Out-File (Join-Path $BackupRoot "ad_gpo\export_note.txt") -Encoding utf8
+}
+
+# 2. IIS Configuration Backup (appcmd add backup)
+$appcmd = Join-Path $env:SystemRoot "System32\inetsrv\appcmd.exe"
+if (Test-Path $appcmd) {
+    & $appcmd add backup "BabelCore_$Timestamp" 2>&1 | Out-File (Join-Path $BackupRoot "iis\appcmd_backup.log") -Encoding utf8
+    $iisCfg = Join-Path $env:SystemRoot "System32\inetsrv\config"
+    if (Test-Path $iisCfg) {
+        Copy-Item -Path (Join-Path $iisCfg "*.config") -Destination (Join-Path $BackupRoot "iis") -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# 3. SQL Server Express Consistent .bak Dumps (via sqlcmd)
+if (Get-Command sqlcmd -ErrorAction SilentlyContinue) {
+    $sqlDir = Join-Path $BackupRoot "sql"
+    $dbs = sqlcmd -S ".\SQLEXPRESS" -E -h -1 -Q "SET NOCOUNT ON; SELECT name FROM sys.databases WHERE database_id > 4 AND state_desc = 'ONLINE';" 2>$null
+    foreach ($db in $dbs) {
+        $name = ($db -as [string]).Trim()
+        if (-not $name) { continue }
+        $bakPath = Join-Path $sqlDir "$name.bak"
+        sqlcmd -S ".\SQLEXPRESS" -E -Q "BACKUP DATABASE [$name] TO DISK = N'$bakPath' WITH COPY_ONLY, INIT, CHECKSUM;" 2>&1 | Out-File (Join-Path $sqlDir "${name}_backup.log") -Encoding utf8
+    }
+}
+
+# 4. Exchange / Service Config Inventory
+Get-Service | Select-Object Name, Status, StartType | ConvertTo-Json -Depth 2 | Out-File (Join-Path $BackupRoot "exchange_services\services.json") -Encoding utf8
+if (Test-Path "C:\BankLab\Exchange") {
+    Copy-Item -Path "C:\BankLab\Exchange\*" -Destination (Join-Path $BackupRoot "exchange_services") -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# 5. Windows Security & Sysmon .evtx Event Logs
+$logMap = @{
+    "Security" = "Security.evtx"
+    "System" = "System.evtx"
+    "Microsoft-Windows-Sysmon/Operational" = "Sysmon.evtx"
+}
+foreach ($kv in $logMap.GetEnumerator()) {
+    $outFile = Join-Path $BackupRoot ("event_logs\" + $kv.Value)
+    wevtutil epl $kv.Key $outFile /ow:true 2>$null
+}
+
+# 6. C:\BankLab Workspace Files (excluding Backups folder itself)
+if (Test-Path "C:\BankLab") {
+    Get-ChildItem -Path "C:\BankLab" -Exclude "Backups" | ForEach-Object {
+        Copy-Item -Path $_.FullName -Destination (Join-Path $BackupRoot "workspace") -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$manifest = @{
+    hostname = $env:COMPUTERNAME
+    exported_at = $Timestamp
+    edition = "Windows Server 2025 Datacenter (Server Core — Headless Evaluation)"
+    staging_path = $BackupRoot
+}
+$manifest | ConvertTo-Json -Depth 3 | Out-File (Join-Path $BackupRoot "export_manifest.json") -Encoding utf8
+Write-Output "WIN2025_BACKUP_STAGED:$BackupRoot"

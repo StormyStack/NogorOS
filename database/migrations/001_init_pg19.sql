@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS os_command_logs (
   id                 BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   agent_id           TEXT NOT NULL,
   agent_name         TEXT NOT NULL,
-  os_type            TEXT NOT NULL CHECK (os_type IN ('linux')),
+  os_type            TEXT NOT NULL CHECK (os_type IN ('linux', 'windows')),
   purpose            TEXT NOT NULL DEFAULT '',
   command            TEXT NOT NULL,
   exit_code          INTEGER NOT NULL DEFAULT 0,
@@ -68,6 +68,22 @@ CREATE TABLE IF NOT EXISTS os_command_logs (
   step_number        SMALLINT NOT NULL DEFAULT 1,
   created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Idempotent upgrade for existing installations: allow 'windows' alongside 'linux'
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'os_command_logs_os_type_check'
+      AND conrelid = 'os_command_logs'::regclass
+  ) THEN
+    ALTER TABLE os_command_logs DROP CONSTRAINT os_command_logs_os_type_check;
+  END IF;
+  ALTER TABLE os_command_logs
+    ADD CONSTRAINT os_command_logs_os_type_check CHECK (os_type IN ('linux', 'windows'));
+EXCEPTION WHEN duplicate_object THEN
+  NULL;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_os_logs_agent_recent
   ON os_command_logs (agent_id, id DESC);

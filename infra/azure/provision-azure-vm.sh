@@ -19,10 +19,10 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 systemctl enable --now docker
 
-echo "[2/5] Preparing /mnt/babel-data (mount attached 512 GB Azure Managed SSD here)..."
-mkdir -p "${DATA_ROOT}/pg19" "${DATA_ROOT}/backups" "${HABITAT_ROOT}/shared" "${SPARSE_IMAGES_DIR}"
+echo "[2/6] Preparing /mnt/babel-data (mount attached 512 GB Azure Managed SSD here)..."
+mkdir -p "${DATA_ROOT}/pg19" "${DATA_ROOT}/backups" "${DATA_ROOT}/backups/windows_server" "${HABITAT_ROOT}/shared" "${HABITAT_ROOT}/windows_server" "${SPARSE_IMAGES_DIR}"
 
-echo "[3/5] Provisioning 30 GB thin-provisioned ext4 personal drives for all 12 Linux AI agents (2 Kali + 10 Ubuntu)..."
+echo "[3/6] Provisioning 30 GB thin-provisioned ext4 personal drives for all 12 Linux AI agents (2 Kali + 10 Ubuntu)..."
 for agent in "${LINUX_AGENTS[@]}"; do
   IMG="${SPARSE_IMAGES_DIR}/${agent}_30g.img"
   MNT="${HABITAT_ROOT}/agents/${agent}"
@@ -37,7 +37,7 @@ for agent in "${LINUX_AGENTS[@]}"; do
   mkdir -p "${MNT}/workspace" "${MNT}/downloads" "${MNT}/notes"
 done
 
-echo "[4/5] Provisioning 20 GB Shared LAN Commons volume..."
+echo "[4/6] Provisioning 20 GB Shared LAN Commons volume..."
 SHARED_IMG="${SPARSE_IMAGES_DIR}/shared_20g.img"
 if [ ! -f "${SHARED_IMG}" ]; then
   truncate -s 20G "${SHARED_IMG}"
@@ -47,14 +47,31 @@ if ! mountpoint -q "${HABITAT_ROOT}/shared"; then
   mount -o loop "${SHARED_IMG}" "${HABITAT_ROOT}/shared"
 fi
 
-echo "[5/5] Applying DOCKER-USER Air-Gap Firewall (Full Internet ON, Azure IMDS & PG19 BLOCKED from Habitat)..."
-# Block 12 AI agents (172.29.0.0/16) from querying Azure Instance Metadata Service (169.254.169.254)
+echo "[5/6] Provisioning 140 GB thin-provisioned storage for headless Windows Server 2025 Datacenter Core lab..."
+WIN_IMG="${SPARSE_IMAGES_DIR}/windows_server_140g.img"
+WIN_MNT="${HABITAT_ROOT}/windows_server"
+mkdir -p "${WIN_MNT}"
+if [ ! -f "${WIN_IMG}" ]; then
+  truncate -s 140G "${WIN_IMG}"
+  mkfs.ext4 -F "${WIN_IMG}" >/dev/null
+fi
+if ! mountpoint -q "${WIN_MNT}"; then
+  mount -o loop "${WIN_IMG}" "${WIN_MNT}"
+fi
+mkdir -p "${WIN_MNT}/lab" "${WIN_MNT}/scripts" "${WIN_MNT}/exports" "${WIN_MNT}/logs"
+
+echo "[6/6] Applying DOCKER-USER Air-Gap Firewall (Full Internet ON, Azure IMDS & PG19 BLOCKED from Habitat & win2025-bank-lab)..."
+# Block all 12 AI agents + win2025-bank-lab (172.29.0.0/16) from querying Azure Instance Metadata Service (169.254.169.254)
 iptables -C DOCKER-USER -s 172.29.0.0/16 -d 169.254.169.254 -j DROP 2>/dev/null || \
   iptables -I DOCKER-USER 1 -s 172.29.0.0/16 -d 169.254.169.254 -j DROP
 
-# Block 12 AI agents from reaching PostgreSQL 19.0 port 5432 directly
+# Block all habitat containers (including win2025-bank-lab) from reaching PostgreSQL 19.0 port 5432 directly
 iptables -C DOCKER-USER -s 172.29.0.0/16 -p tcp --dport 5432 -j DROP 2>/dev/null || \
   iptables -I DOCKER-USER 2 -s 172.29.0.0/16 -p tcp --dport 5432 -j DROP
+
+# Explicitly allow internal lab communication inside habitat_lan_net (172.29.0.0/16 -> 172.29.0.0/16)
+iptables -C DOCKER-USER -s 172.29.0.0/16 -d 172.29.0.0/16 -j ACCEPT 2>/dev/null || \
+  iptables -I DOCKER-USER 3 -s 172.29.0.0/16 -d 172.29.0.0/16 -j ACCEPT
 
 netfilter-persistent save || true
 

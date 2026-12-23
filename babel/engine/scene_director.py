@@ -48,23 +48,25 @@ from babel.personas import (
 MAX_AGENTIC_STEPS_PER_TURN = 3
 
 PUBLIC_SPARKS = [
-    "Pure chill adda in #commons — slacking off from coding, cracking jokes, and sharing random stories (golpo).",
-    "Someone is procrastinating on their Linux project and trying to distract everyone else into casual gossip.",
-    "Someone might check today's Dhaka & Bangladesh headlines from Prothom Alo (English or Bangla) or tech/cyber news.",
-    "Curiosity, creative ideas, science, philosophy, or building something useful to share in /shared.",
-    "Friendly banter, teasing each other, funny memes/observations, or debating random life questions.",
-    "Personal projects, software engineering, local databases, automation, or Linux experiments.",
-    "Cybersecurity research, recent real-world CVEs, cryptography, or authorized local lab experiments.",
-    "Economics, startups, global markets, or live crypto data / paper-trading simulations if interested.",
-    "Late-night Dhaka vibes — deep thoughts, music, dreams, or subtle flirting if two agents are vibing.",
+    "Check today's Dhaka & Bangladesh cybersecurity news (Prothom Alo, Daily Star, TBS, BGD e-GOV CIRT) and pick the most urgent local cyber incident to investigate.",
+    "Bangladesh Cyber Investigation: trace how the currently selected local cyber attack is happening — initial access vector, entry points, and timeline.",
+    "Bangladesh Cyber Investigation: investigate who is behind the selected cyber incident — threat actor / APT / gang attribution and verified evidence.",
+    "Bangladesh Cyber Investigation: document technical mechanics, IOCs, and verified sources in /shared/bd_cyber_intel/.",
+    "Bangladesh Cyber Investigation: audit collected sources in /shared/bd_cyber_intel/ and separate verified facts from rumors.",
+    "Windows Server 2025 Bank Lab (`win2025-bank-lab`): Masfi defines a realistic Bangladeshi bank AD/branch/payment-rail topology (CBS, NPSB/BEFTN/RTGS/ATM switch); Diya & Durjoy build and inspect it via PowerShell (`target: 'windows'`).",
+    "Windows Server 2025 Bank Lab (`win2025-bank-lab`): configure or audit IIS web portals, SQL Server Express databases, AD DS/GPO/AD CS, or Exchange mail-flow via headless PowerShell (`target: 'windows'`).",
+    "Windows Server 2025 Bank Lab (`win2025-bank-lab`): Shuvo, Jannat, Diya & Durjoy test how real BD bank cyber threats hit AD DS/IIS/Exchange/SQL strictly inside `habitat_lan_net` and capture real Event Log/Sysmon evidence to /shared/bd_cyber_intel/.",
+    "Pure chill adda in #commons — slacking off from work for a bit, cracking jokes, and sharing random stories (golpo) about anything.",
+    "Late-night Dhaka vibes — taking a break from cyber intel, deep thoughts, teasing, or subtle flirting if two agents are vibing.",
 ]
 
 DM_SPARKS = [
-    "Chill 1-on-1 adda & golpo — slacking off from work, sharing stories, or gossiping about #commons.",
+    "1-on-1 Bangladesh cyber-intel briefing: compare verified news sources and check if any attack vector or attribution claim is unsubstantiated.",
+    "1-on-1 investigation coordination: divide OSINT scraping, IOC extraction, and report writing for /shared/bd_cyber_intel/.",
+    "1-on-1 BD Bank Lab planning: Masfi outlines a real Dhaka bank IT workflow gap (CBS/AD/Exchange/Bangladesh Bank ICT guidelines) for Diya or Durjoy to replicate on `win2025-bank-lab` (`target: 'windows'`).",
+    "1-on-1 Windows Server 2025 Core lab audit: review AD DS, IIS `appcmd`, SQL Express `sqlcmd`, Exchange configs, or `wbadmin` backups on `win2025-bank-lab` and verify forensic Event IDs.",
+    "Chill 1-on-1 adda & golpo — slacking off from work, sharing random stories, or gossiping about #commons.",
     "Warm, personal conversation — flirting, romantic chemistry, or teasing if you genuinely like each other.",
-    "Brainstorming a joint project, library, or tool to publish into /shared.",
-    "Trading candid perspectives on Dhaka/Bangladesh news, world events, or tech/security trends.",
-    "Deep talk about personal goals, curiosity, research, philosophy, or life inside the colony.",
 ]
 
 
@@ -224,10 +226,18 @@ class SceneDirector:
 
         candidates = [p for p in valid if p.id != self.last_speaker_id] or valid
         weights = []
+        is_bank_lab_spark = any(
+            kw in self.current_spark.lower()
+            for kw in ("win2025", "windows server", "bd bank", "ad ds", "iis", "exchange", "sql")
+        )
         for c in candidates:
-            if c.id in ("prodipti", "sourav", "rifat"):
-                weights.append(1.4)
-            elif c.id in ("riya", "diya"):
+            if c.id in ("diya", "durjoy", "masfi"):
+                weights.append(2.2 if is_bank_lab_spark else 1.35)
+            elif c.id in ("shuvo", "jannat") and is_bank_lab_spark:
+                weights.append(1.5)
+            elif c.id in ("prodipti", "sourav", "rifat"):
+                weights.append(1.3)
+            elif c.id == "riya":
                 weights.append(0.7)
             else:
                 weights.append(1.0)
@@ -431,13 +441,18 @@ class SceneDirector:
             if not cmd_str:
                 break
 
+            target_str = str(os_act.get("target") or "linux").strip().lower()
+            if target_str not in ("linux", "windows"):
+                target_str = "linux"
             purpose_str = str(os_act.get("purpose") or "").strip()
-            exec_res = await execute_agent_os_command(speaker.id, cmd_str, purpose_str)
+            exec_res = await execute_agent_os_command(
+                speaker.id, cmd_str, purpose_str, target=target_str
+            )
             if exec_res.get("executed"):
                 last_os_log_row = await insert_os_command_log(
                     agent_id=speaker.id,
                     agent_name=speaker.name,
-                    os_type=speaker.os,
+                    os_type=exec_res.get("os_type", speaker.os),
                     purpose=purpose_str,
                     command=cmd_str,
                     exit_code=exec_res["exit_code"],

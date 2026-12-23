@@ -82,6 +82,31 @@ class AppConfig:
     shared_storage_quota_gb: int = int(os.getenv("SHARED_STORAGE_QUOTA_GB", "20"))
     linux_gateway_mode: str = os.getenv("LINUX_GATEWAY_MODE", "docker_exec")
 
+    # Shared Headless Windows Server 2025 Datacenter (Server Core — No GUI, Free 180-day Eval)
+    win_server_enabled: bool = os.getenv("WIN_SERVER_ENABLED", "true").lower() != "false"
+    win_server_host: str = os.getenv("WIN_SERVER_HOST", "win2025-bank-lab").strip()
+    win_server_ssh_port: int = int(os.getenv("WIN_SERVER_SSH_PORT", "22"))
+    win_server_winrm_port: int = int(os.getenv("WIN_SERVER_WINRM_PORT", "5985"))
+    win_server_admin_user: str = os.getenv("WIN_SERVER_ADMIN_USER", "Administrator").strip()
+    win_server_admin_password: str = os.getenv("WIN_SERVER_ADMIN_PASSWORD", "").strip()
+    win_server_ssh_key_path: str = os.getenv("WIN_SERVER_SSH_KEY_PATH", "").strip()
+    win_server_cpus: int = int(os.getenv("WIN_SERVER_CPUS", "6"))
+    win_server_ram_gb: int = int(os.getenv("WIN_SERVER_RAM_GB", "24"))
+    win_server_disk_gb: int = int(os.getenv("WIN_SERVER_DISK_GB", "140"))
+    win_server_edition: str = os.getenv(
+        "WIN_SERVER_EDITION",
+        "Windows Server 2025 Datacenter (Server Core — Headless Evaluation)",
+    )
+    win_server_backup_enabled: bool = os.getenv("WIN_SERVER_BACKUP_ENABLED", "true").lower() != "false"
+
+    @property
+    def win_server_storage_dir(self) -> Path:
+        return self.habitat_storage_root / "windows_server"
+
+    @property
+    def win_server_backup_dir(self) -> Path:
+        return self.backup_local_dir / "windows_server"
+
     # 6-Hour Differential Backup & Cloudflare R2 Settings
     backup_enabled: bool = os.getenv("BACKUP_ENABLED", "true").lower() != "false"
     backup_local_dir: Path = (

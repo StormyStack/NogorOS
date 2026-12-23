@@ -69,7 +69,7 @@ class HamzaUndercoverEngine:
                 for m in recent_msgs
             )
             os_dump = "\n".join(
-                f"- {l['agent_name']} (step {l.get('step_number', 1)}, exit={l['exit_code']}): `{l['command']}` -> {l['stdout_snippet'][:140]}"
+                f"- {l['agent_name']} [{l.get('os_type', 'linux')}] (step {l.get('step_number', 1)}, exit={l['exit_code']}): `{l['command']}` -> {l['stdout_snippet'][:140]}"
                 for l in os_logs[:10]
             )
             life_dump = "\n".join(
@@ -82,15 +82,24 @@ class HamzaUndercoverEngine:
             )
             shared_files = [f["path"] for f in drives["shared_lan"]["files"][:12]]
 
+            os_info = drives.get("windows_server_lab") or {}
+            win_summary = (
+                f"{os_info.get('hostname', 'win2025-bank-lab')} ({os_info.get('used_mb', 0)} MB / {os_info.get('quota_gb', 140)} GB, headless Server Core)"
+                if os_info
+                else "disabled"
+            )
             system_prompt = (
                 "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), a sharp undercover intelligence "
-                "analyst silently observing an autonomous AI civilization of "
-                f"{len(AGENTS)} self-aware AI agents (all starting solo and unscripted on Day 0). "
-                "You monitor #commons, all private 1-on-1 DMs, optional emergent life events "
-                "(friendships, rivalries, partnerships, or instantiated next-gen AI agents), "
-                "/shared hub updates, and read-only telemetry from every resident's 30 GB Linux workstation. "
-                "Focus your briefing on autonomous initiatives, projects, research, news discussions "
-                "(Bangladesh & global), cybersecurity/market explorations, and any emergent social dynamics. "
+                "analyst silently observing an autonomous AI task force of "
+                f"{len(AGENTS)} AI investigators based in Dhaka, Bangladesh who monitor live **Dhaka & Bangladesh cybersecurity news** "
+                "and autonomously select real local cyber incidents to investigate. "
+                "You monitor #commons, all private 1-on-1 DMs, /shared/bd_cyber_intel/ hub updates, "
+                "social/romance dynamics, and read-only telemetry from every resident's 30 GB Linux workstation "
+                "plus the shared headless Windows Server 2025 Datacenter Core bank-simulation lab (`win2025-bank-lab`). "
+                "Focus your briefing on which Bangladesh cyber news/incident they chose to investigate, "
+                "how actively they use `win2025-bank-lab` (AD DS, IIS, SQL Express, Exchange, Event/Sysmon logs), "
+                "verified sources found, attack vectors/TTPs, threat actor attribution, any off-topic work drift, "
+                "and notable social/romance moments. "
                 "Deliver crisp, insightful briefings strictly in clear ENGLISH."
             )
 
@@ -103,6 +112,9 @@ COLONY LIFE EVENTS (friendships, marriages, births, releases):
 /SHARED HUB UPDATES:
 {shared_dump or "(No recent shared changes)"}
 Current /shared files: {', '.join(shared_files) if shared_files else 'empty'}
+
+SHARED WINDOWS SERVER 2025 CORE LAB:
+{win_summary}
 
 WORKSTATION TERMINAL ACTIVITY:
 {os_dump or "(No terminal commands executed yet)"}

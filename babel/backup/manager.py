@@ -30,6 +30,14 @@ SCRIPTS_ARCHIVE_NAME = "agent_scripts_latest.tar.gz"
 POINTER_NAME = "latest_pointer.json"
 JSON_DUMP_MAGIC = b"BABEL_JSON_DUMP_V1\n"
 
+# Dedicated Windows Server 2025 Datacenter Core backup layout
+WIN_BACKUP_SUBDIR = "windows_server"
+WIN_ARCHIVE_NAME = "win2025_core_state_latest.tar.gz"
+WIN_PREV_ARCHIVE_NAME = "win2025_core_state_prev_1.tar.gz"
+WIN_MANIFEST_NAME = "win2025_manifest.json"
+ALLOWED_WIN_ARCHIVE_NAMES = (WIN_ARCHIVE_NAME, WIN_PREV_ARCHIVE_NAME)
+ALLOWED_WIN_BACKUP_FILES = (WIN_ARCHIVE_NAME, WIN_PREV_ARCHIVE_NAME, WIN_MANIFEST_NAME)
+
 
 def _utc_now() -> datetime:
     return settings.now_local()
@@ -92,6 +100,89 @@ def _build_scripts_archive_bytes() -> Tuple[bytes, int]:
         for rel, abs_fp in files:
             tar.add(str(abs_fp), arcname=rel)
     return buf.getvalue(), len(files)
+
+
+def _collect_windows_server_files() -> List[Tuple[str, Path]]:
+    """Collects Windows Server 2025 Core lab state, exports, scripts, and logs."""
+    ensure_habitat_directories()
+    win_root = settings.win_server_storage_dir
+    collected: List[Tuple[str, Path]] = []
+    if not win_root.exists():
+        return collected
+    for dirpath, dirnames, filenames in os.walk(win_root):
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        for fname in filenames:
+            fp = Path(dirpath) / fname
+            try:
+                if fp.stat().st_size > _MAX_SINGLE_FILE_BYTES:
+                    continue
+                rel = f"windows_server/{fp.relative_to(win_root).as_posix()}"
+                collected.append((rel, fp))
+            except OSError:
+                pass
+    return collected
+
+
+def _build_windows_archive_bytes() -> Tuple[bytes, int, List[str]]:
+    files = _collect_windows_server_files()
+    buf = io.BytesIO()
+    components: List[str] = []
+    with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=6) as tar:
+        for rel, abs_fp in files:
+            tar.add(str(abs_fp), arcname=rel)
+            components.append(rel)
+    return buf.getvalue(), len(files), components
+
+
+def _unpack_windows_archive(archive_bytes: bytes) -> int:
+    root = settings.habitat_storage_root.resolve()
+    win_root = settings.win_server_storage_dir.resolve()
+    win_root.mkdir(parents=True, exist_ok=True)
+    restored = 0
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as tar:
+        for member in tar.getmembers():
+            if not member.isfile():
+                continue
+            rel_name = member.name.lstrip("/")
+            if not rel_name.startswith("windows_server/"):
+                continue
+            dest = (root / rel_name).resolve()
+            if not str(dest).startswith(str(win_root)):
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            extracted = tar.extractfile(member)
+            if extracted is not None:
+                dest.write_bytes(extracted.read())
+                restored += 1
+    return restored
+
+
+async def _run_windows_prebackup_hook() -> Dict[str, Any]:
+    """
+    Runs the headless Windows Server 2025 Core application- & VSS-consistent
+    pre-backup export script on win2025-bank-lab (when running in azure_cluster).
+    Captures AD DS/GPO, IIS config, SQL Express .bak, Exchange/service configs,
+    Security/Sysmon .evtx logs, and C:\\BankLab\\ workspace files.
+    """
+    if not settings.win_server_enabled or not settings.win_server_backup_enabled:
+        return {"hook_ran": False, "reason": "windows_server_backup_disabled"}
+    if settings.habitat_mode != "azure_cluster":
+        return {"hook_ran": False, "reason": "local_sandbox_mode"}
+
+    from babel.habitat.os_gateway import _exec_azure_windows_powershell
+
+    script_path = settings.root_dir / "infra" / "windows-server" / "backup-server-core.ps1"
+    if not script_path.exists():
+        return {"hook_ran": False, "reason": "hook_script_missing"}
+
+    ps_cmd = script_path.read_text(encoding="utf-8")
+    res = await _exec_azure_windows_powershell(ps_cmd)
+    return {
+        "hook_ran": True,
+        "exit_code": res.get("exit_code", 1),
+        "stdout": (res.get("stdout") or "")[:400],
+        "stderr": (res.get("stderr") or "")[:400],
+    }
 
 
 def _unpack_scripts_archive(archive_bytes: bytes) -> int:
@@ -472,6 +563,11 @@ class FixedLayoutBackupManager:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    def _windows_backup_dir(self) -> Path:
+        d = self._root_dir() / WIN_BACKUP_SUBDIR
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
     def _pointer_path(self) -> Path:
         return self._root_dir() / POINTER_NAME
 
@@ -530,7 +626,26 @@ class FixedLayoutBackupManager:
             if entry.is_dir():
                 shutil.rmtree(entry, ignore_errors=True)
                 removed.append(f"logs/{entry.name}/")
+
+        # Whitelist dedicated windows_server/ folder; prune only stray unknown files inside it
+        win_dir = self._windows_backup_dir()
+        for entry in list(win_dir.iterdir()):
+            if entry.is_file() and entry.name not in ALLOWED_WIN_BACKUP_FILES:
+                entry.unlink(missing_ok=True)
+                removed.append(f"{WIN_BACKUP_SUBDIR}/{entry.name}")
+            elif entry.is_dir():
+                shutil.rmtree(entry, ignore_errors=True)
+                removed.append(f"{WIN_BACKUP_SUBDIR}/{entry.name}/")
         return removed
+
+    def _rotate_local_windows_backups(self) -> None:
+        win_dir = self._windows_backup_dir()
+        prev_1 = win_dir / WIN_PREV_ARCHIVE_NAME
+        latest = win_dir / WIN_ARCHIVE_NAME
+        if prev_1.exists():
+            prev_1.unlink(missing_ok=True)
+        if latest.exists():
+            latest.replace(prev_1)
 
     def _rotate_local_dumps(self) -> None:
         dumps_dir = self._dumps_dir()
@@ -554,6 +669,8 @@ class FixedLayoutBackupManager:
         scripts_bytes: bytes,
         log_files: Dict[str, bytes],
         pointer_bytes: bytes,
+        win_archive_bytes: Optional[bytes] = None,
+        win_manifest_bytes: Optional[bytes] = None,
     ) -> Tuple[bool, str]:
         if not r2_client.is_configured:
             return False, ""
@@ -582,6 +699,43 @@ class FixedLayoutBackupManager:
                 await r2_client.put_bytes(
                     f"backups/logs/{fname}", content, "text/plain; charset=utf-8"
                 )
+
+            # Sync dedicated backups/windows_server/ folder respecting R2 size cap
+            win_allowed: set[str] = set()
+            if win_archive_bytes is not None and win_manifest_bytes is not None:
+                cap_bytes = int(settings.r2_max_total_size_gb * (1024**3))
+                base_bytes = (
+                    len(dump_bytes) + len(scripts_bytes) + sum(len(v) for v in log_files.values())
+                    + len(pointer_bytes) + len(win_archive_bytes) + len(win_manifest_bytes)
+                )
+                keep_prev = (base_bytes + len(win_archive_bytes)) <= cap_bytes
+                if keep_prev:
+                    try:
+                        prev_win = await r2_client.get_bytes(
+                            f"backups/{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}"
+                        )
+                        await r2_client.put_bytes(
+                            f"backups/{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}",
+                            prev_win,
+                            "application/gzip",
+                        )
+                        win_allowed.add(f"backups/{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}")
+                    except Exception:
+                        pass
+
+                await r2_client.put_bytes(
+                    f"backups/{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
+                    win_archive_bytes,
+                    "application/gzip",
+                )
+                await r2_client.put_bytes(
+                    f"backups/{WIN_BACKUP_SUBDIR}/{WIN_MANIFEST_NAME}",
+                    win_manifest_bytes,
+                    "application/json",
+                )
+                win_allowed.add(f"backups/{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}")
+                win_allowed.add(f"backups/{WIN_BACKUP_SUBDIR}/{WIN_MANIFEST_NAME}")
+
             await r2_client.put_bytes(
                 f"backups/{POINTER_NAME}", pointer_bytes, "application/json"
             )
@@ -592,6 +746,8 @@ class FixedLayoutBackupManager:
                 f"backups/{SCRIPTS_ARCHIVE_NAME}",
                 *(f"backups/dumps/{d}" for d in ALLOWED_DUMP_NAMES),
                 *(f"backups/logs/{fn}" for fn in log_files.keys()),
+                *win_allowed,
+                *(f"backups/{WIN_BACKUP_SUBDIR}/{wf}" for wf in ALLOWED_WIN_BACKUP_FILES),
             }
             existing = await r2_client.list_objects(prefix="backups/")
             for obj in existing:
@@ -660,6 +816,67 @@ class FixedLayoutBackupManager:
             # 3. Per-agent logs inside one logs/ folder
             log_files = await self._write_per_agent_logs()
 
+            # 3b. Dedicated Windows Server 2025 Core backup (windows_server/)
+            win_meta: Optional[Dict[str, Any]] = None
+            win_archive_bytes: Optional[bytes] = None
+            win_manifest_bytes: Optional[bytes] = None
+            if settings.win_server_enabled and settings.win_server_backup_enabled:
+                hook_info = await _run_windows_prebackup_hook()
+                win_archive_bytes, win_files_packed, win_components = _build_windows_archive_bytes()
+                win_sha = _sha256_bytes(win_archive_bytes)
+                self._rotate_local_windows_backups()
+                win_dir = self._windows_backup_dir()
+                _atomic_write_bytes(win_dir / WIN_ARCHIVE_NAME, win_archive_bytes)
+                prev_win_path = win_dir / WIN_PREV_ARCHIVE_NAME
+                prev_win_sha = _sha256_bytes(prev_win_path.read_bytes()) if prev_win_path.exists() else ""
+
+                win_manifest = {
+                    "hostname": settings.win_server_host,
+                    "edition": settings.win_server_edition,
+                    "headless": True,
+                    "updated_at": now.isoformat(),
+                    "backup_strategy": "3-2-1 rolling retention + application/VSS-consistent pre-backup PowerShell hook",
+                    "captured_scopes": [
+                        "AD DS / System State & GPO (wbadmin / Backup-GPO / NTDS registry)",
+                        "IIS Configuration (appcmd add backup)",
+                        "SQL Server Express (.bak via sqlcmd)",
+                        "Exchange & Service Config Inventory",
+                        "Security / System / Sysmon (.evtx)",
+                        "C:\\BankLab Workspace",
+                    ],
+                    "prebackup_hook": hook_info,
+                    "latest_archive": {
+                        "file_name": WIN_ARCHIVE_NAME,
+                        "local_path": f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
+                        "r2_key": f"backups/{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
+                        "size_bytes": len(win_archive_bytes),
+                        "sha256": win_sha,
+                        "files_packed": win_files_packed,
+                    },
+                    "previous_archive": (
+                        {
+                            "file_name": WIN_PREV_ARCHIVE_NAME,
+                            "local_path": f"{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}",
+                            "r2_key": f"backups/{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}",
+                            "sha256": prev_win_sha,
+                        }
+                        if prev_win_sha
+                        else None
+                    ),
+                    "components": win_components[:120],
+                }
+                win_manifest_bytes = json.dumps(win_manifest, ensure_ascii=False, indent=2).encode("utf-8")
+                _atomic_write_bytes(win_dir / WIN_MANIFEST_NAME, win_manifest_bytes)
+                win_meta = {
+                    "dir": f"{WIN_BACKUP_SUBDIR}/",
+                    "r2_prefix": f"backups/{WIN_BACKUP_SUBDIR}/",
+                    "latest_archive": win_manifest["latest_archive"],
+                    "previous_archive": win_manifest["previous_archive"],
+                    "manifest_file": WIN_MANIFEST_NAME,
+                    "manifest_sha256": _sha256_bytes(win_manifest_bytes),
+                    "updated_at": now.isoformat(),
+                }
+
             # 4. Enforce final strict cap on local dumps directory (max 4 files)
             present_dumps = [name for name in ALLOWED_DUMP_NAMES if (dumps_dir / name).exists()]
             previous_dumps = [name for name in PREV_DUMP_NAMES if (dumps_dir / name).exists()]
@@ -707,6 +924,7 @@ class FixedLayoutBackupManager:
                     "agent_count": len(log_files),
                     "files": sorted(log_files.keys()),
                 },
+                "windows_server": win_meta,
                 "row_counts": row_counts,
             }
             pointer_bytes = json.dumps(pointer, ensure_ascii=False, indent=2).encode("utf-8")
@@ -717,6 +935,8 @@ class FixedLayoutBackupManager:
                 scripts_bytes=scripts_bytes,
                 log_files=log_files,
                 pointer_bytes=pointer_bytes,
+                win_archive_bytes=win_archive_bytes,
+                win_manifest_bytes=win_manifest_bytes,
             )
 
             result = {
@@ -730,6 +950,7 @@ class FixedLayoutBackupManager:
                 "scripts_sha256": scripts_sha,
                 "files_packed": files_packed,
                 "log_files_written": len(log_files),
+                "windows_server": win_meta,
                 "legacy_removed": removed_legacy,
                 "row_counts": row_counts,
                 "r2_synced": r2_synced,
@@ -764,18 +985,22 @@ class FixedLayoutBackupManager:
         seed_shared_snapshot()
         return len(AGENTS)
 
-    async def restore_latest(self, source: str = "r2") -> Dict[str, Any]:
+    async def restore_latest(
+        self, source: str = "r2", include_windows: bool = True
+    ) -> Dict[str, Any]:
         """
         Smart verified restore:
         1. Loads pointer metadata (SHA-256 checksums) when available
         2. Restores `dumps/latest.dump` (verifying SHA-256; falls back to `prev_1..prev_3.dump`)
         3. Restores & verifies `agent_scripts_latest.tar.gz` (all agents' workspace/projects/notes + /shared)
-        4. Re-syncs runtime agent registry and /shared snapshot
+        4. Restores & verifies `windows_server/win2025_core_state_latest.tar.gz` (with `prev_1` fallback)
+        5. Re-syncs runtime agent registry and /shared snapshot
         """
         async with self._lock:
             ensure_habitat_directories()
             expected_hashes: Dict[str, str] = {}
             expected_scripts_sha = ""
+            expected_win_hashes: Dict[str, str] = {}
             try:
                 raw_ptr = await self._load_bytes(source, POINTER_NAME, f"backups/{POINTER_NAME}")
                 ptr = json.loads(raw_ptr.decode("utf-8"))
@@ -786,6 +1011,13 @@ class FixedLayoutBackupManager:
                     if pd.get("file_name") and pd.get("sha256"):
                         expected_hashes[pd["file_name"]] = pd["sha256"]
                 expected_scripts_sha = (ptr.get("scripts_archive") or {}).get("sha256", "")
+                ws = ptr.get("windows_server") or {}
+                ws_latest = ws.get("latest_archive") or {}
+                if ws_latest.get("file_name") and ws_latest.get("sha256"):
+                    expected_win_hashes[ws_latest["file_name"]] = ws_latest["sha256"]
+                ws_prev = ws.get("previous_archive") or {}
+                if ws_prev.get("file_name") and ws_prev.get("sha256"):
+                    expected_win_hashes[ws_prev["file_name"]] = ws_prev["sha256"]
             except Exception:
                 pass
 
@@ -837,6 +1069,28 @@ class FixedLayoutBackupManager:
                     raise RuntimeError("SHA-256 mismatch for agent_scripts_latest.tar.gz")
                 scripts_verified = True
             files_restored = _unpack_scripts_archive(scripts_bytes)
+
+            win_restored = ""
+            win_verified = False
+            win_files_restored = 0
+            if include_windows:
+                for wname in ALLOWED_WIN_ARCHIVE_NAMES:
+                    try:
+                        wbytes = await self._load_bytes(
+                            source,
+                            f"{WIN_BACKUP_SUBDIR}/{wname}",
+                            f"backups/{WIN_BACKUP_SUBDIR}/{wname}",
+                        )
+                    except Exception:
+                        continue
+                    exp_wsha = expected_win_hashes.get(wname, "")
+                    if exp_wsha and _sha256_bytes(wbytes) != exp_wsha:
+                        continue
+                    win_files_restored = _unpack_windows_archive(wbytes)
+                    win_restored = wname
+                    win_verified = bool(exp_wsha)
+                    break
+
             agents_synced = await self._resync_runtime_after_restore()
 
             return {
@@ -846,6 +1100,9 @@ class FixedLayoutBackupManager:
                 "scripts_archive_restored": SCRIPTS_ARCHIVE_NAME,
                 "scripts_checksum_verified": scripts_verified,
                 "files_restored": files_restored,
+                "windows_server_restored": win_restored,
+                "windows_server_checksum_verified": win_verified,
+                "windows_server_files_restored": win_files_restored,
                 "agents_synced": agents_synced,
                 "restored_at": _utc_now().isoformat(),
             }
@@ -875,6 +1132,7 @@ class FixedLayoutBackupManager:
             "dump_count": pointer.get("dump_count", 0) if pointer else 0,
             "scripts_archive": pointer.get("scripts_archive") if pointer else None,
             "logs": pointer.get("logs") if pointer else None,
+            "windows_server": pointer.get("windows_server") if pointer else None,
             "updated_at": pointer.get("updated_at") if pointer else None,
         }
 

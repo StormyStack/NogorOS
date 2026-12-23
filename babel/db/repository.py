@@ -172,6 +172,8 @@ async def initialize_repository() -> dict:
                     await _insert_agent_pg(conn, a)
             else:
                 # Ensure founding agents use their unique /static/avatars/<id>.svg portraits
+                # and sync updated role definitions for diya, durjoy, and masfi even when rows exist.
+                sync_persona_ids = {"diya", "durjoy", "masfi"}
                 for a in SEED_AGENTS:
                     await conn.execute(
                         """
@@ -182,6 +184,25 @@ async def initialize_repository() -> dict:
                         a.id,
                         a.avatar,
                     )
+                    if a.id in sync_persona_ids:
+                        await conn.execute(
+                            """
+                            UPDATE agents
+                            SET archetype = $2,
+                                iq_tier = $3,
+                                smartness_score = $4,
+                                personality = $5,
+                                cognitive_profile = $6,
+                                updated_at = NOW()
+                            WHERE id = $1
+                            """,
+                            a.id,
+                            a.archetype,
+                            a.iq_tier,
+                            float(a.smartness_score),
+                            a.personality,
+                            a.cognitive_profile,
+                        )
 
             rows = await conn.fetch("SELECT * FROM agents ORDER BY generation ASC, created_at ASC, id ASC")
             personas = [_row_to_persona(_serialize_row(r)) for r in rows]
@@ -224,6 +245,20 @@ async def initialize_repository() -> dict:
                 d["created_at"] = _now_iso()
                 d["updated_at"] = _now_iso()
                 _mem.agents[a.id] = d
+        else:
+            sync_persona_ids = {"diya", "durjoy", "masfi"}
+            for a in SEED_AGENTS:
+                if a.id in sync_persona_ids and a.id in _mem.agents:
+                    _mem.agents[a.id].update(
+                        {
+                            "archetype": a.archetype,
+                            "iq_tier": a.iq_tier,
+                            "smartness_score": float(a.smartness_score),
+                            "personality": a.personality,
+                            "cognitive_profile": a.cognitive_profile,
+                            "updated_at": _now_iso(),
+                        }
+                    )
         personas = [_row_to_persona(r) for r in _mem.agents.values()]
         sync_runtime_agents(personas)
         all_ids = [a.id for a in AGENTS]

@@ -16,9 +16,13 @@ from babel.personas import AGENTS, AgentPersona, get_agent
 _FORBIDDEN_PATTERNS = [
     re.compile(r"169\.254\.169\.254", re.IGNORECASE),  # Azure Instance Metadata Service
     re.compile(r":5432\b|babel_colony|babel_admin|hamza_wiretap", re.IGNORECASE),
-    re.compile(r"\.env\b|GEMINI_API_KEY|CF_API_TOKEN|GROQ_API_KEY|ZAI_API_KEY", re.IGNORECASE),
-    re.compile(r"\b(masscan|zmap|hping3|hydra|sqlmap)\b", re.IGNORECASE),  # Unauthorized external scan guard
+    re.compile(r"\.env\b|GEMINI_API_KEY|CF_API_TOKEN|GROQ_API_KEY|ZAI_API_KEY|WIN_SERVER_ADMIN_PASSWORD", re.IGNORECASE),
+    re.compile(r"\b(masscan|zmap|hping3)\b", re.IGNORECASE),  # Unauthorized external scan guard
 ]
+
+# Active exploitation tools are allowed ONLY when targeting the authorized internal win2025-bank-lab host
+_LAB_RESTRICTED_TOOLS = re.compile(r"\b(hydra|sqlmap)\b", re.IGNORECASE)
+_INTERNAL_LAB_TARGETS = re.compile(r"\b(win2025-bank-lab|172\.29\.\d{1,3}\.\d{1,3})\b", re.IGNORECASE)
 
 # In-memory baseline snapshot of /shared for automatic change detection
 _shared_snapshot: Dict[str, Dict[str, Any]] = {}
@@ -60,10 +64,31 @@ def ensure_agent_directories(agent_id: str) -> Path:
     return agent_dir
 
 
+def ensure_windows_lab_directories() -> Path:
+    win_dir = settings.win_server_storage_dir
+    for sub in ("lab", "scripts", "exports", "logs"):
+        (win_dir / sub).mkdir(parents=True, exist_ok=True)
+    readme = win_dir / "README_WIN2025_LAB.txt"
+    if not readme.exists():
+        readme.write_text(
+            "=== SHARED HEADLESS WINDOWS SERVER 2025 DATACENTER CORE LAB ===\n"
+            f"Hostname: {settings.win_server_host}\n"
+            f"Edition: {settings.win_server_edition}\n"
+            "Mode: Strictly headless CLI/PowerShell (NO Desktop Experience / NO GUI)\n"
+            "License: Free 180-day Microsoft Evaluation ($0 cost)\n"
+            f"Resources: {settings.win_server_cpus} vCPU | {settings.win_server_ram_gb} GB RAM | "
+            f"{settings.win_server_disk_gb} GB thin-provisioned storage\n"
+            "Network: habitat_lan_net (172.29.0.0/16) — isolated from IMDS & PostgreSQL.\n",
+            encoding="utf-8",
+        )
+    return win_dir
+
+
 def ensure_habitat_directories() -> None:
     root = settings.habitat_storage_root
     shared = root / "shared"
     shared.mkdir(parents=True, exist_ok=True)
+    (shared / "bd_cyber_intel").mkdir(parents=True, exist_ok=True)
 
     readme = shared / "README_SHARED_HUB.txt"
     if not readme.exists():
@@ -76,6 +101,7 @@ def ensure_habitat_directories() -> None:
             encoding="utf-8",
         )
 
+    ensure_windows_lab_directories()
     for agent in AGENTS:
         ensure_agent_directories(agent.id)
 
@@ -230,10 +256,23 @@ def get_shared_drive_path() -> Path:
     return shared
 
 
-def _validate_command_safety(agent: AgentPersona, command: str) -> Optional[str]:
+def get_windows_lab_path() -> Path:
+    return ensure_windows_lab_directories()
+
+
+def _validate_command_safety(
+    agent: AgentPersona, command: str, target: str = "linux"
+) -> Optional[str]:
     for pat in _FORBIDDEN_PATTERNS:
         if pat.search(command):
             return "Blocked by Habitat Air-Gap / Safety boundary (no host secrets, DB internals, or unauthorized external attacks)."
+
+    if _LAB_RESTRICTED_TOOLS.search(command):
+        if target != "windows" and not _INTERNAL_LAB_TARGETS.search(command):
+            return (
+                "Blocked: active testing tools (hydra/sqlmap) are restricted strictly to the "
+                f"authorized internal lab host ({settings.win_server_host} inside 172.29.0.0/16)."
+            )
 
     # Prevent reading another agent's private personal drive path directly
     lowered = command.lower().replace("\\", "/")
@@ -265,11 +304,18 @@ def _build_airgapped_env(agent: AgentPersona, agent_dir: Path, shared_dir: Path)
 
 
 async def execute_agent_os_command(
-    agent_id: str, command: str, purpose: str = ""
+    agent_id: str,
+    command: str,
+    purpose: str = "",
+    target: str = "linux",
 ) -> Dict[str, Any]:
     agent = get_agent(agent_id)
     if agent is None:
         raise ValueError(f"Unknown agent_id: {agent_id}")
+
+    norm_target = (target or "linux").strip().lower()
+    if norm_target not in ("linux", "windows"):
+        norm_target = "linux"
 
     cmd = (command or "").strip()
     if cmd.startswith("$ "):
@@ -277,6 +323,8 @@ async def execute_agent_os_command(
     if not cmd:
         return {
             "executed": False,
+            "target": norm_target,
+            "os_type": "windows" if norm_target == "windows" else agent.os,
             "exit_code": 0,
             "stdout": "",
             "stderr": "",
@@ -286,27 +334,40 @@ async def execute_agent_os_command(
 
     agent_dir = get_agent_drive_path(agent.id)
     shared_dir = get_shared_drive_path()
+    os_type = "windows" if norm_target == "windows" else agent.os
+    target_host = settings.win_server_host if norm_target == "windows" else f"{agent.id}-linux-box"
 
-    used_bytes = get_directory_size_bytes(agent_dir)
-    quota_bytes = settings.agent_storage_quota_gb * (1024**3)
+    used_bytes = get_directory_size_bytes(
+        get_windows_lab_path() if norm_target == "windows" else agent_dir
+    )
+    quota_gb = (
+        settings.win_server_disk_gb
+        if norm_target == "windows"
+        else settings.agent_storage_quota_gb
+    )
+    quota_bytes = quota_gb * (1024**3)
     if used_bytes >= quota_bytes:
         return {
             "executed": True,
-            "os_type": agent.os,
+            "target": norm_target,
+            "target_host": target_host,
+            "os_type": os_type,
             "command": cmd,
             "purpose": purpose,
             "exit_code": 122,
             "stdout": "",
-            "stderr": f"Disk quota exceeded: {settings.agent_storage_quota_gb} GB personal storage full.",
+            "stderr": f"Disk quota exceeded: {quota_gb} GB storage full.",
             "storage_used_bytes": used_bytes,
             "shared_changes": [],
         }
 
-    violation = _validate_command_safety(agent, cmd)
+    violation = _validate_command_safety(agent, cmd, target=norm_target)
     if violation:
         return {
             "executed": True,
-            "os_type": agent.os,
+            "target": norm_target,
+            "target_host": target_host,
+            "os_type": os_type,
             "command": cmd,
             "purpose": purpose,
             "exit_code": 126,
@@ -316,17 +377,32 @@ async def execute_agent_os_command(
             "shared_changes": [],
         }
 
-    if settings.habitat_mode == "azure_cluster":
+    if norm_target == "windows":
+        if not settings.win_server_enabled:
+            res = {
+                "exit_code": 127,
+                "stdout": "",
+                "stderr": "Windows Server 2025 Core lab (win2025-bank-lab) is disabled by configuration.",
+            }
+        elif settings.habitat_mode == "azure_cluster":
+            res = await _exec_azure_windows_powershell(cmd)
+        else:
+            res = await _exec_local_windows_isolated(agent, cmd, shared_dir)
+    elif settings.habitat_mode == "azure_cluster":
         res = await _exec_azure_linux_container(agent, cmd)
     else:
         res = await _exec_local_isolated(agent, cmd, agent_dir, shared_dir)
 
-    updated_bytes = get_directory_size_bytes(agent_dir)
+    updated_bytes = get_directory_size_bytes(
+        get_windows_lab_path() if norm_target == "windows" else agent_dir
+    )
     shared_changes = detect_shared_changes(author_id=agent.id, author_name=agent.name)
 
     return {
         "executed": True,
-        "os_type": agent.os,
+        "target": norm_target,
+        "target_host": target_host,
+        "os_type": os_type,
         "command": cmd,
         "purpose": purpose,
         "exit_code": res["exit_code"],
@@ -335,6 +411,106 @@ async def execute_agent_os_command(
         "storage_used_bytes": updated_bytes,
         "shared_changes": shared_changes,
     }
+
+
+async def _exec_azure_windows_powershell(cmd: str) -> Dict[str, Any]:
+    """Executes non-interactive PowerShell over OpenSSH on shared headless win2025-bank-lab."""
+    import base64
+
+    encoded = base64.b64encode(cmd.encode("utf-16le")).decode("ascii")
+    ssh_args = [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=no",
+        "-o",
+        "ConnectTimeout=8",
+        "-p",
+        str(settings.win_server_ssh_port),
+    ]
+    if settings.win_server_ssh_key_path:
+        ssh_args.extend(["-i", settings.win_server_ssh_key_path])
+    ssh_args.extend(
+        [
+            f"{settings.win_server_admin_user}@{settings.win_server_host}",
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-EncodedCommand",
+            encoded,
+        ]
+    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *ssh_args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+            return {
+                "exit_code": proc.returncode or 0,
+                "stdout": out.decode("utf-8", errors="replace").strip(),
+                "stderr": err.decode("utf-8", errors="replace").strip(),
+            }
+        except asyncio.TimeoutError:
+            proc.kill()
+            return {"exit_code": 124, "stdout": "", "stderr": "Windows Server PowerShell command timed out (35s limit)."}
+    except FileNotFoundError:
+        return {
+            "exit_code": 127,
+            "stdout": "",
+            "stderr": "ssh client not installed in babel-core container for win2025-bank-lab execution.",
+        }
+    except Exception as exc:
+        return {"exit_code": 1, "stdout": "", "stderr": str(exc)}
+
+
+async def _exec_local_windows_isolated(
+    agent: AgentPersona, cmd: str, shared_dir: Path
+) -> Dict[str, Any]:
+    """Runs non-interactive PowerShell inside local windows_server/lab sandbox directory."""
+    win_lab = get_windows_lab_path() / "lab"
+    win_lab.mkdir(parents=True, exist_ok=True)
+    env = _build_airgapped_env(agent, win_lab, shared_dir)
+    env["TARGET_OS"] = "windows"
+    env["WIN_SERVER_HOST"] = settings.win_server_host
+    env["WIN_SERVER_EDITION"] = settings.win_server_edition
+    env["BANK_LAB_ROOT"] = str(win_lab)
+
+    shell_bin = shutil.which("pwsh") or shutil.which("powershell")
+    if not shell_bin:
+        return {
+            "exit_code": 127,
+            "stdout": "",
+            "stderr": "PowerShell (pwsh/powershell) not found in local sandbox environment.",
+        }
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            shell_bin,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            cmd,
+            cwd=str(win_lab),
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=20.0)
+            return {
+                "exit_code": proc.returncode or 0,
+                "stdout": out.decode("utf-8", errors="replace").strip(),
+                "stderr": err.decode("utf-8", errors="replace").strip(),
+            }
+        except asyncio.TimeoutError:
+            proc.kill()
+            return {"exit_code": 124, "stdout": "", "stderr": "PowerShell command timed out (20s)."}
+    except Exception as exc:
+        return {"exit_code": 1, "stdout": "", "stderr": str(exc)}
 
 
 async def _exec_azure_linux_container(agent: AgentPersona, cmd: str) -> Dict[str, Any]:
@@ -430,6 +606,9 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
 
     shared_dir = get_shared_drive_path()
     shared_used = get_directory_size_bytes(shared_dir)
+    win_dir = get_windows_lab_path()
+    win_used = get_directory_size_bytes(win_dir)
+    win_quota_bytes = max(1, settings.win_server_disk_gb) * (1024**3)
     return {
         "agents": agents_report,
         "shared_lan": {
@@ -439,5 +618,20 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
             "used_mb": round(shared_used / (1024 * 1024), 2),
             "percent_used": round((shared_used / shared_quota_bytes) * 100, 4),
             "files": list_directory_files(shared_dir, max_files=30),
+        },
+        "windows_server_lab": {
+            "enabled": settings.win_server_enabled,
+            "hostname": settings.win_server_host,
+            "edition": settings.win_server_edition,
+            "os": "windows",
+            "headless": True,
+            "license": "Free 180-day Microsoft Evaluation ($0)",
+            "vcpu": settings.win_server_cpus,
+            "ram_gb": settings.win_server_ram_gb,
+            "quota_gb": settings.win_server_disk_gb,
+            "used_bytes": win_used,
+            "used_mb": round(win_used / (1024 * 1024), 2),
+            "percent_used": round((win_used / win_quota_bytes) * 100, 4),
+            "files": list_directory_files(win_dir, max_files=25),
         },
     }

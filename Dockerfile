@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     docker-cli \
+    openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./

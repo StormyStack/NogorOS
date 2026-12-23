@@ -97,14 +97,16 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         )
         combined = (prompts["system_prompt"] + "\n" + prompts["user_prompt"]).lower()
 
-        # Strict AI identity, unrestricted human-like thinking & unforced solo-is-valid autonomy
+        # Strict AI identity, Dhaka BD cyber mission, Windows Server 2025 Core lab & unforced social
         self.assertIn("never biological humans", combined)
-        self.assertIn("zero restriction on how you think", combined)
+        self.assertIn("dhaka & bangladesh cybersecurity news", combined)
         self.assertIn("100% optional background capabilities", combined)
-        self.assertIn("staying completely solo and independent forever", combined)
-        self.assertIn("full free will", combined)
         self.assertIn("prothom alo", combined)
         self.assertIn("news_fetcher.py", combined)
+        self.assertIn("win2025-bank-lab", combined)
+        self.assertIn("windows server 2025 datacenter", combined)
+        self.assertIn("bd bank it person", combined)
+        self.assertIn('"target": "linux | windows', combined)
 
         # Strict observer air-gap
         self.assertNotIn("hamza", combined)
@@ -408,6 +410,153 @@ class TestProjectBabelArchitecture(unittest.TestCase):
             self.assertGreaterEqual(res["pruned"], 0)
 
         asyncio.run(_check())
+
+    def test_windows_server_personas_and_db_sync(self) -> None:
+        from babel.db.repository import _mem, initialize_repository
+
+        async def _check() -> None:
+            await reset_repository_state()
+            diya = get_agent("diya")
+            durjoy = get_agent("durjoy")
+            masfi = get_agent("masfi")
+            assert diya is not None and durjoy is not None and masfi is not None
+
+            self.assertIn("Ubuntu 24.04", diya.os_label)
+            self.assertIn("Ubuntu 24.04", durjoy.os_label)
+            self.assertIn("Ubuntu 24.04", masfi.os_label)
+            self.assertIn("Windows Server 2025", diya.archetype)
+            self.assertIn("Exchange", diya.archetype)
+            self.assertIn("IIS", durjoy.archetype)
+            self.assertIn("SQL Server Express", durjoy.archetype)
+            self.assertIn("BD Bank IT Person", masfi.archetype)
+
+            # Simulate stale DB rows and confirm initialize_repository() auto-syncs updated roles
+            _mem.agents["diya"]["archetype"] = "OLD_ARCHETYPE"
+            _mem.agents["durjoy"]["archetype"] = "OLD_ARCHETYPE"
+            _mem.agents["masfi"]["archetype"] = "OLD_ARCHETYPE"
+            await initialize_repository()
+            self.assertIn("Windows Server 2025", get_agent("diya").archetype)
+            self.assertIn("IIS", get_agent("durjoy").archetype)
+            self.assertIn("BD Bank IT Person", get_agent("masfi").archetype)
+
+        asyncio.run(_check())
+
+    def test_dual_target_windows_gateway_and_safety(self) -> None:
+        shuvo = get_agent("shuvo")
+        diya = get_agent("diya")
+        assert shuvo is not None and diya is not None
+
+        # External scans still blocked; internal win2025-bank-lab allowed
+        self.assertIsNotNone(_validate_command_safety(shuvo, "sqlmap -u http://example.com/login"))
+        self.assertIsNone(
+            _validate_command_safety(shuvo, "sqlmap -u http://win2025-bank-lab/login", target="linux")
+        )
+        self.assertIsNotNone(
+            _validate_command_safety(diya, "Invoke-WebRequest http://169.254.169.254", target="windows")
+        )
+        self.assertIsNotNone(
+            _validate_command_safety(diya, "Get-Content .env", target="windows")
+        )
+
+        # Dual-target execution on local Windows PowerShell sandbox
+        res = asyncio.run(
+            execute_agent_os_command(
+                "diya",
+                "Set-Content -Path 'win_lab_probe.txt' -Value 'core2025_ok'; Write-Output 'win2025_ps_ok'",
+                "verify headless Windows Server 2025 lab target",
+                target="windows",
+            )
+        )
+        self.assertTrue(res["executed"])
+        self.assertEqual(res["target"], "windows")
+        self.assertEqual(res["os_type"], "windows")
+        self.assertEqual(res["exit_code"], 0)
+        self.assertIn("win2025_ps_ok", res["stdout"])
+
+        drives = inspect_all_drives_for_hamza()
+        self.assertIn("windows_server_lab", drives)
+        wl = drives["windows_server_lab"]
+        self.assertEqual(wl["hostname"], "win2025-bank-lab")
+        self.assertTrue(wl["headless"])
+        self.assertGreaterEqual(wl["vcpu"], 4)
+        self.assertGreaterEqual(wl["ram_gb"], 16)
+        self.assertGreaterEqual(wl["quota_gb"], 120)
+
+    def test_windows_server_dedicated_backup_whitelist_and_restore(self) -> None:
+        from babel.backup.manager import (
+            ALLOWED_WIN_BACKUP_FILES,
+            WIN_ARCHIVE_NAME,
+            WIN_BACKUP_SUBDIR,
+            WIN_MANIFEST_NAME,
+            WIN_PREV_ARCHIVE_NAME,
+            backup_manager,
+        )
+        from babel.backup.r2_client import r2_client
+
+        orig_bucket = r2_client.bucket
+        r2_client.bucket = ""
+
+        async def _roundtrip() -> None:
+            try:
+                await reset_repository_state()
+                win_lab_file = settings.win_server_storage_dir / "exports" / "bank_iis_backup.xml"
+                win_lab_file.parent.mkdir(parents=True, exist_ok=True)
+                win_lab_file.write_text("<iisBackup>bd_bank_ok</iisBackup>", encoding="utf-8")
+
+                # Run 2 backups so latest + prev_1 exist in dedicated windows_server/ folder
+                res1 = await backup_manager.run_backup()
+                res2 = await backup_manager.run_backup()
+                self.assertIsNotNone(res1["windows_server"])
+                self.assertIsNotNone(res2["windows_server"])
+
+                win_bdir = settings.backup_local_dir / WIN_BACKUP_SUBDIR
+                self.assertTrue(win_bdir.exists())
+                for fname in ALLOWED_WIN_BACKUP_FILES:
+                    self.assertTrue((win_bdir / fname).exists(), f"Missing {fname}")
+
+                # Confirm manifest records SHA-256 & headless Server Core metadata
+                import json
+
+                manifest = json.loads((win_bdir / WIN_MANIFEST_NAME).read_text(encoding="utf-8"))
+                self.assertTrue(manifest["headless"])
+                self.assertEqual(manifest["latest_archive"]["file_name"], WIN_ARCHIVE_NAME)
+                self.assertTrue(manifest["latest_archive"]["sha256"])
+
+                # Delete original lab file and restore from latest
+                win_lab_file.unlink()
+                restored = await backup_manager.restore_latest(source="local", include_windows=True)
+                self.assertEqual(restored["windows_server_restored"], WIN_ARCHIVE_NAME)
+                self.assertTrue(restored["windows_server_checksum_verified"])
+                self.assertTrue(win_lab_file.exists())
+                self.assertIn("bd_bank_ok", win_lab_file.read_text(encoding="utf-8"))
+
+                # Remove latest archive and verify fallback to prev_1
+                win_lab_file.unlink()
+                (win_bdir / WIN_ARCHIVE_NAME).unlink()
+                fb = await backup_manager.restore_latest(source="local", include_windows=True)
+                self.assertEqual(fb["windows_server_restored"], WIN_PREV_ARCHIVE_NAME)
+                self.assertTrue(win_lab_file.exists())
+                win_lab_file.unlink(missing_ok=True)
+            finally:
+                r2_client.bucket = orig_bucket
+
+        asyncio.run(_roundtrip())
+
+    def test_scene_director_bank_lab_sparks_and_weighting(self) -> None:
+        from babel.engine.scene_director import DM_SPARKS, PUBLIC_SPARKS, SceneDirector
+
+        self.assertTrue(any("win2025-bank-lab" in s for s in PUBLIC_SPARKS))
+        self.assertTrue(any("win2025-bank-lab" in s for s in DM_SPARKS))
+
+        sd = SceneDirector()
+        sd.current_spark = "Windows Server 2025 Bank Lab (`win2025-bank-lab`): AD DS/IIS/Exchange audit"
+        ch = {"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]}
+        counts = {a.id: 0 for a in AGENTS}
+        for _ in range(400):
+            counts[sd._select_speaker(ch).id] += 1
+        specialist_avg = (counts["diya"] + counts["durjoy"] + counts["masfi"]) / 3
+        other_avg = sum(v for k, v in counts.items() if k not in ("diya", "durjoy", "masfi", "shuvo", "jannat")) / 7
+        self.assertGreater(specialist_avg, other_avg)
 
 
 if __name__ == "__main__":

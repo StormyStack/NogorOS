@@ -227,6 +227,46 @@ services:
     networks:
       - habitat_lan_net
 
+  # ==========================================================================
+  # 5. SHARED HEADLESS WINDOWS SERVER 2025 DATACENTER (SERVER CORE — NO GUI)
+  #    Free 180-day Microsoft Evaluation License ($0 cost) · CLI/PowerShell only
+  #    Enterprise bank-simulation lab reachable by all 12 AI agents on habitat_lan_net
+  # ==========================================================================
+  win2025-bank-lab:
+    image: dockurr/windows
+    container_name: babel_win2025_bank_lab
+    hostname: win2025-bank-lab
+    restart: unless-stopped
+    environment:
+      VERSION: ${WIN_SERVER_IMAGE_VERSION:-2025}
+      EDITION: "Datacenter Evaluation (Server Core — Headless, No GUI)"
+      CPU_CORES: ${WIN_SERVER_CPUS:-6}
+      RAM_SIZE: ${WIN_SERVER_RAM:-24G}
+      DISK_SIZE: ${WIN_SERVER_DISK_SIZE:-140G}
+      USERNAME: ${WIN_SERVER_ADMIN_USER:-Administrator}
+      PASSWORD: ${WIN_SERVER_ADMIN_PASSWORD:-change_me_win2025_lab_password}
+      LANGUAGE: "English"
+      REGION: "en-US"
+      KEYBOARD: "en-US"
+      # Strict Server Core headless mode (no Desktop Experience / GUI)
+      WINDOWS_CORE: "Y"
+    devices:
+      - /dev/kvm
+      - /dev/net/tun
+    cap_add:
+      - NET_ADMIN
+    cpus: ${WIN_SERVER_CPUS:-6}
+    mem_limit: ${WIN_SERVER_RAM_LIMIT:-26g}
+    volumes:
+      - /mnt/babel-data/habitat/windows_server:/storage
+      - /mnt/babel-data/habitat/shared:/shared
+      - ./infra/windows-server:/oem:ro
+    networks:
+      habitat_lan_net:
+        aliases:
+          - win2025-bank-lab
+    # Air-gapped from control_plane_net (cannot reach postgres19:5432 or host .env)
+
 networks:
   control_plane_net:
     driver: bridge

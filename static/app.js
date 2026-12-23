@@ -566,6 +566,21 @@ function renderDrivesAndOs() {
     }
   }
 
+  if (state.drives?.windows_server_lab) {
+    const wl = state.drives.windows_server_lab;
+    const wCard = document.getElementById('windowsLabCard');
+    if (wCard) {
+      const wFiles = (wl.files || []).slice(0, 10).map((f) => f.path).join(', ') || 'Ready for PowerShell provisioning';
+      wCard.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span><strong>${esc(wl.hostname)}</strong> <span class="os-tag os-windows" style="margin-top:0">WIN2025 CORE · NO GUI</span></span>
+          <span class="muted-meta">${wl.vcpu} vCPU · ${wl.ram_gb} GB RAM · ${wl.used_mb} MB / ${wl.quota_gb} GB</span>
+        </div>
+        <div style="color:#a1a1aa;font-size:11.5px;margin-top:5px">${esc(wl.edition)} · ${esc(wl.license)}</div>
+        <div style="color:#71717a;font-size:11px;margin-top:4px"><code>${esc(wFiles)}</code></div>`;
+    }
+  }
+
   const grid = document.getElementById('drivesGrid');
   if (grid && state.drives?.agents) {
     grid.innerHTML = state.drives.agents
@@ -599,16 +614,23 @@ function renderDrivesAndOs() {
   });
 
   logsEl.innerHTML = filtered.length
-    ? filtered.slice(0, 60).map((l) => `
+    ? filtered.slice(0, 60).map((l) => {
+        const isWin = (l.os_type || '').toLowerCase() === 'windows';
+        const targetBadge = isWin
+          ? `<span class="os-tag os-windows" style="margin-top:0">WIN2025 PS</span>`
+          : `<span class="os-tag os-ubuntu" style="margin-top:0">LINUX</span>`;
+        const promptChar = isWin ? 'PS&gt;' : '$';
+        return `
         <div class="os-log-card">
           <div class="os-log-head">
-            <span><strong>${esc(l.agent_name)}</strong> <span class="muted-meta">· step ${l.step_number || 1} · ${esc(l.purpose || 'cmd')} · ${shortTime(l.created_at)}</span></span>
+            <span><strong>${esc(l.agent_name)}</strong> ${targetBadge} <span class="muted-meta">· step ${l.step_number || 1} · ${esc(l.purpose || 'cmd')} · ${shortTime(l.created_at)}</span></span>
             <span class="${l.exit_code === 0 ? 'exit-ok' : 'exit-err'}">exit ${l.exit_code}</span>
           </div>
-          <div style="color:var(--code-cmd)">$ ${esc(l.command)}</div>
+          <div style="color:var(--code-cmd)">${promptChar} ${esc(l.command)}</div>
           ${l.stdout_snippet ? `<pre style="color:var(--code-out);margin-top:5px;white-space:pre-wrap">${esc(l.stdout_snippet)}</pre>` : ''}
           ${l.stderr_snippet ? `<pre style="color:var(--code-err);margin-top:5px;white-space:pre-wrap">${esc(l.stderr_snippet)}</pre>` : ''}
-        </div>`).join('')
+        </div>`;
+      }).join('')
     : `<div class="empty-state">No matching terminal activity yet.</div>`;
 }
 
@@ -624,6 +646,10 @@ function renderPoolAndBonds() {
       ? `${b.scripts_archive.file_name} (${Math.round(b.scripts_archive.size_bytes / 1024)} KB, ${b.scripts_archive.files_packed || 0} files)`
       : 'None yet';
     const logsTxt = b.logs ? `${b.logs.dir} (${b.logs.agent_count})` : 'logs/';
+    const winArch = b.windows_server?.latest_archive;
+    const winTxt = winArch
+      ? `${winArch.file_name} (${Math.round(winArch.size_bytes / 1024)} KB, ${winArch.files_packed || 0} files)`
+      : 'None yet';
     bCard.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
         <div>
@@ -632,7 +658,7 @@ function renderPoolAndBonds() {
             ${b.r2_used_mb} MB / ${b.r2_cap_gb} GB cap · ${b.r2_object_count} objects · every ${b.interval_hours || 6}h · SHA-256 verified
           </div>
           <div style="font-size:11px;color:#71717a;margin-top:3px">
-            DB <code>${esc(dumpTxt)}</code> · Files <code>${esc(archTxt)}</code> · Logs <code>${esc(logsTxt)}</code>
+            DB <code>${esc(dumpTxt)}</code> · Files <code>${esc(archTxt)}</code> · Logs <code>${esc(logsTxt)}</code> · Win2025 <code>${esc(winTxt)}</code>
           </div>
         </div>
         <button class="btn btn-xs btn-primary" onclick="runManualBackup()">Run backup</button>

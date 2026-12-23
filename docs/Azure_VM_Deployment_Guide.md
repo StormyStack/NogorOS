@@ -56,8 +56,8 @@ sudo bash infra/azure/provision-azure-vm.sh
 ```
 এই স্ক্রিপ্টটি:
 - Docker Engine ও `iptables-persistent` ইনস্টল করবে।
-- **১২ জন এজেন্টের (`2 Kali + 10 Ubuntu`)** জন্য ১২টি আলাদা `30 GB` thin-provisioned ext4 ড্রাইভ ও `20 GB` `/shared` ড্রাইভ তৈরি করে মাউন্ট করবে।
-- `DOCKER-USER` ফায়ারওয়ালে এজেন্টদের ইন্টারনেট খোলা রেখে **Azure Metadata (`169.254.169.254`)** ও **PostgreSQL (`5432`)** হার্ড-ব্লক করবে।
+- **১২ জন এজেন্টের (`2 Kali + 10 Ubuntu`)** জন্য ১২টি আলাদা `30 GB` thin-provisioned ext4 ড্রাইভ, `20 GB` `/shared` ড্রাইভ, এবং **`140 GB` thin-provisioned `win2025-bank-lab` ড্রাইভ** তৈরি করে মাউন্ট করবে।
+- `DOCKER-USER` ফায়ারওয়ালে এজেন্ট ও `win2025-bank-lab`-এর ইন্টারনেট ও ইন্টারনাল `habitat_lan_net` (`172.29.0.0/16`) ট্রাফিক খোলা রেখে **Azure Metadata (`169.254.169.254`)** ও **PostgreSQL (`5432`)** হার্ড-ব্লক করবে।
 
 ---
 
@@ -73,6 +73,24 @@ sudo docker compose up -d --build
 - **Caddy Reverse Proxy** (`:80` / `:443`)
 - **২টি `Kali Linux Rolling` কন্টেইনার** (`Shuvo`, `Jannat`)
 - **১০টি `Ubuntu 24.04 LTS` কন্টেইনার** (`Diya`, `Rifat`, `Masfi`, `Durjoy`, `Prodipti`, `Prity`, `Borsha`, `Sourav`, `Riya`, `Rafi`)
+- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` ব্যাংক ল্যাব (`win2025-bank-lab`)** — Free 180-day Microsoft Evaluation License (`$0`), `6 vCPU`, `24 GB RAM`, `140 GB` thin-provisioned স্টোরেজ (`/mnt/babel-data/habitat/windows_server/`), OpenSSH ও WinRM প্রি-এনাবলড (`infra/windows-server/bootstrap-server-core.ps1`)।
+
+---
+
+## ধাপ ৪.১: Windows Server 2025 Core ডেডিকেটেড ব্যাকআপ ফোল্ডার ও Best Practices
+
+- **লোকাল ফোল্ডার:** `<BACKUP_LOCAL_DIR>/windows_server/`
+- **Cloudflare R2 ফোল্ডার:** `backups/windows_server/`
+- **সংরক্ষিত ফাইলসমূহ (3-2-1 rolling retention + SHA-256 verification):**
+  - `win2025_core_state_latest.tar.gz`
+  - `win2025_core_state_prev_1.tar.gz`
+  - `win2025_manifest.json`
+- **প্রি-ব্যাকআপ পাওয়ারশেল হুক:** `infra/windows-server/backup-server-core.ps1` স্বয়ংক্রিয়ভাবে AD DS/GPO (`wbadmin` / `Backup-GPO` / NTDS registry), IIS config (`appcmd add backup`), SQL Server Express `.bak` (`sqlcmd`), Exchange/service configs, Security/System/Sysmon `.evtx`, এবং `C:\BankLab\` ওয়ার্কস্পেস সংগ্রহ করে।
+- **রিস্টোর (উইন্ডোজ ব্যাকআপসহ বা ছাড়া):**
+  ```bash
+  sudo docker exec babel_core_python python scripts/restore_backup.py --source r2
+  sudo docker exec babel_core_python python scripts/restore_backup.py --source local --skip-windows
+  ```
 
 ### যাচাই করুন:
 ```bash
