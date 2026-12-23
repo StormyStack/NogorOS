@@ -495,7 +495,7 @@ async def _create_pg_dump_bytes() -> Optional[bytes]:
     if get_db_backend() != "postgresql_19":
         return None
     cmds = [
-        ["docker", "exec", "babel_pg19", "pg_dump", "-U", settings.pg_user, "-d", settings.pg_db, "-Fc"],
+        ["docker", "exec", "nogoros_pg19", "pg_dump", "-U", settings.pg_user, "-d", settings.pg_db, "-Fc"],
         ["pg_dump", settings.database_url, "-Fc"],
     ]
     for argv in cmds:
@@ -515,7 +515,7 @@ async def _restore_native_pg_dump(dump_bytes: bytes) -> bool:
     if get_db_backend() != "postgresql_19":
         return False
     cmds = [
-        ["docker", "exec", "-i", "babel_pg19", "pg_restore", "-U", settings.pg_user, "-d", settings.pg_db, "--clean", "--if-exists"],
+        ["docker", "exec", "-i", "nogoros_pg19", "pg_restore", "-U", settings.pg_user, "-d", settings.pg_db, "--clean", "--if-exists"],
         ["pg_restore", "-d", settings.database_url, "--clean", "--if-exists"],
     ]
     for argv in cmds:

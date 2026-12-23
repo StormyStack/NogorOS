@@ -750,7 +750,7 @@ async def _exec_local_windows_isolated(
 
 
 async def _exec_azure_linux_container(agent: AgentPersona, cmd: str) -> Dict[str, Any]:
-    container_name = f"babel_linux_{agent.id}"
+    container_name = f"nogoros_linux_{agent.id}"
     proc = await asyncio.create_subprocess_exec(
         "docker",
         "exec",

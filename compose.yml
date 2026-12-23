@@ -4,7 +4,7 @@ services:
   # ==========================================================================
   postgres19:
     image: pgvector/pgvector:pg19
-    container_name: babel_pg19
+    container_name: nogoros_pg19
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-babel_admin}
@@ -26,7 +26,7 @@ services:
   # ==========================================================================
   babel-core:
     build: .
-    container_name: babel_core_python
+    container_name: nogoros_core_python
     restart: unless-stopped
     depends_on:
       postgres19:
@@ -53,7 +53,7 @@ services:
   # ==========================================================================
   caddy:
     image: caddy:2-alpine
-    container_name: babel_caddy_ingress
+    container_name: nogoros_caddy_ingress
     restart: unless-stopped
     depends_on:
       - babel-core
@@ -74,7 +74,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.kali-agent
-    container_name: babel_linux_shuvo
+    container_name: nogoros_linux_shuvo
     hostname: shuvo-kali-box
     restart: unless-stopped
     volumes:
@@ -87,7 +87,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.kali-agent
-    container_name: babel_linux_jannat
+    container_name: nogoros_linux_jannat
     hostname: jannat-kali-box
     restart: unless-stopped
     volumes:
@@ -103,7 +103,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_diya
+    container_name: nogoros_linux_diya
     hostname: diya-ubuntu-box
     restart: unless-stopped
     volumes:
@@ -116,7 +116,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_rifat
+    container_name: nogoros_linux_rifat
     hostname: rifat-ubuntu-box
     restart: unless-stopped
     volumes:
@@ -129,7 +129,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_masfi
+    container_name: nogoros_linux_masfi
     hostname: masfi-ubuntu-box
     restart: unless-stopped
     volumes:
@@ -142,7 +142,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_durjoy
+    container_name: nogoros_linux_durjoy
     hostname: durjoy-ubuntu-box
     restart: unless-stopped
     volumes:
@@ -155,7 +155,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_prodipti
+    container_name: nogoros_linux_prodipti
     hostname: prodipti-ubuntu-box
     restart: unless-stopped
     volumes:
@@ -168,7 +168,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_prity
+    container_name: nogoros_linux_prity
     hostname: prity-ubuntu-box
     restart: unless-stopped
     volumes:
@@ -181,7 +181,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_borsha
+    container_name: nogoros_linux_borsha
     hostname: borsha-ubuntu-box
     restart: unless-stopped
     volumes:
@@ -194,7 +194,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_sourav
+    container_name: nogoros_linux_sourav
     hostname: sourav-ubuntu-box
     restart: unless-stopped
     volumes:
@@ -207,7 +207,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_riya
+    container_name: nogoros_linux_riya
     hostname: riya-ubuntu-box
     restart: unless-stopped
     volumes:
@@ -220,7 +220,7 @@ services:
     build:
       context: ./infra/linux-habitat
       dockerfile: Dockerfile.linux-agent
-    container_name: babel_linux_rafi
+    container_name: nogoros_linux_rafi
     hostname: rafi-ubuntu-box
     restart: unless-stopped
     volumes:
@@ -236,7 +236,7 @@ services:
   # ==========================================================================
   win2025-bank-lab:
     image: dockurr/windows
-    container_name: babel_win2025_bank_lab
+    container_name: nogoros_win2025_bank_lab
     hostname: win2025-bank-lab
     restart: unless-stopped
     environment:
@@ -277,7 +277,7 @@ services:
   # ==========================================================================
   stalwart-mail:
     image: stalwartlabs/mail-server:v0.11.8
-    container_name: babel_stalwart_mail
+    container_name: nogoros_stalwart_mail
     hostname: stalwart-mail
     restart: unless-stopped
     volumes:
