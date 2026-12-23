@@ -284,6 +284,7 @@ services:
       STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-admin:Admin@123}
     volumes:
       - /mnt/babel-data/stalwart:/opt/stalwart
+      - /mnt/babel-data/stalwart/etc:/etc/stalwart
     networks:
       habitat_lan_net:
         aliases:
