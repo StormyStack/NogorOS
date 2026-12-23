@@ -18,11 +18,6 @@
         }
     }
 
-    # Stalwart Mail Server Web UI / Admin / JMAP
-    handle_path /mail/* {
-        reverse_proxy stalwart-mail:8080
-    }
-
     handle {
         reverse_proxy babel-core:3456
     }

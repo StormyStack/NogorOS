@@ -65,7 +65,6 @@ services:
       - /mnt/babel-data/caddy_config:/config
     networks:
       - control_plane_net
-      - habitat_lan_net
 
   # ==========================================================================
   # 4A. KALI LINUX ROLLING WORKSTATIONS — Hacker Couple (Shuvo & Jannat)
