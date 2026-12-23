@@ -73,20 +73,23 @@ sudo docker compose up -d --build
 - **Caddy Reverse Proxy** (`:80` / `:443`)
 - **২টি `Kali Linux Rolling` কন্টেইনার** (`Shuvo`, `Jannat`)
 - **১০টি `Ubuntu 24.04 LTS` কন্টেইনার** (`Diya`, `Rifat`, `Masfi`, `Durjoy`, `Prodipti`, `Prity`, `Borsha`, `Sourav`, `Riya`, `Rafi`)
-- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` ব্যাংক ল্যাব (`win2025-bank-lab`)** — Free 180-day Microsoft Evaluation License (`$0`), `6 vCPU`, `24 GB RAM`, `140 GB` thin-provisioned স্টোরেজ (`/mnt/babel-data/habitat/windows_server/`), OpenSSH ও WinRM প্রি-এনাবলড (`infra/windows-server/bootstrap-server-core.ps1`)।
+- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` ব্যাংক ল্যাব (`win2025-bank-lab`)** — Free 180-day Microsoft Evaluation License (`$0`), **`3 vCPU`, `8 GB RAM`** (`mem_limit: 10g`), `140 GB` thin-provisioned স্টোরেজ (**প্রতি এজেন্টের জন্য `5 GB` পার্সোনাল কোটা** `C:\BankLab\Agents\<agent_id>`-এ), OpenSSH, WinRM, Chocolatey, AD DS (`banklab.local`), Mailpit (SMTP `:25` / API `:8025`), IIS + `.NET 11` ASP.NET Core Hosting Bundle, এবং SQL Server Express (`.\SQLEXPRESS` / `BankLabDB`)।
 
 ---
 
-## ধাপ ৪.১: Windows Server 2025 Core ডেডিকেটেড ব্যাকআপ ফোল্ডার ও Best Practices
+## ধাপ ৪.১: Windows Server 2025 ব্যাকআপ (Cloudflare R2 রুট লেআউট) ও ইউনিভার্সাল GUI/Core রিস্টোর
 
 - **লোকাল ফোল্ডার:** `<BACKUP_LOCAL_DIR>/windows_server/`
-- **Cloudflare R2 ফোল্ডার:** `backups/windows_server/`
-- **সংরক্ষিত ফাইলসমূহ (3-2-1 rolling retention + SHA-256 verification):**
-  - `win2025_core_state_latest.tar.gz`
-  - `win2025_core_state_prev_1.tar.gz`
-  - `win2025_manifest.json`
-- **প্রি-ব্যাকআপ পাওয়ারশেল হুক:** `infra/windows-server/backup-server-core.ps1` স্বয়ংক্রিয়ভাবে AD DS/GPO (`wbadmin` / `Backup-GPO` / NTDS registry), IIS config (`appcmd add backup`), SQL Server Express `.bak` (`sqlcmd`), Exchange/service configs, Security/System/Sysmon `.evtx`, এবং `C:\BankLab\` ওয়ার্কস্পেস সংগ্রহ করে।
-- **রিস্টোর (উইন্ডোজ ব্যাকআপসহ বা ছাড়া):**
+- **Cloudflare R2 বাকেট রুট (`babel-backups`, কোনো `backups/` ফোল্ডার ছাড়াই):**
+  - `dumps/latest.dump` (+ `prev_1..prev_3.dump`)
+  - `windows_server/win2025_core_state_latest.tar.gz`, `win2025_core_state_prev_1.tar.gz`, `win2025_manifest.json`
+  - `agent_scripts_latest.tar.gz`, `logs/<Agent>.log`, `latest_pointer.json`
+- **প্রি-ব্যাকআপ পাওয়ারশেল হুক ও ক্লিন ফোল্ডার স্ট্রাকচার:** `infra/windows-server/backup-server-core.ps1` স্বয়ংক্রিয়ভাবে সব জাঙ্ক/ইনস্টলার বাদ দিয়ে `win2025_bank_lab_backup/` ফোল্ডারে (`01_AD_DS`, `02_Mailpit_Exchange`, `03_IIS_Config` + `wwwroot`, `04_SQL_Express`, `05_Event_Logs`, `06_BankLab_Workspace`, `restore-server-core.ps1`) প্যাক করে এবং `manager.py` সেটিকে `scp` দিয়ে টেনে এনে সরাসরি R2-তে আপলোড করে।
+- **যেকোনো নতুন Windows Server (Desktop GUI বা Server Core)-এ ১ কমান্ডে রিস্টোর:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File C:\OEM\restore-server-core.ps1 -BackupZip C:\BankLab\Backups\win2025_staging.zip
+  ```
+- **কলোনি রিস্টোর (উইন্ডোজ ব্যাকআপসহ বা ছাড়া):**
   ```bash
   sudo docker exec babel_core_python python scripts/restore_backup.py --source r2
   sudo docker exec babel_core_python python scripts/restore_backup.py --source local --skip-windows
