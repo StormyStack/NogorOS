@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
+import logging
 import os
 import re
 import shutil
@@ -12,6 +14,8 @@ from typing import Any, Dict, List, Optional
 from babel.config import settings
 from babel.personas import AGENTS, AgentPersona, get_agent
 
+logger = logging.getLogger(__name__)
+
 # Block access to Azure IMDS, PostgreSQL 19 control plane, .env secrets, and unauthorized external attacks
 _FORBIDDEN_PATTERNS = [
     re.compile(r"169\.254\.169\.254", re.IGNORECASE),  # Azure Instance Metadata Service
@@ -21,6 +25,12 @@ _FORBIDDEN_PATTERNS = [
 
 # In-memory baseline snapshot of /shared for automatic change detection
 _shared_snapshot: Dict[str, Dict[str, Any]] = {}
+
+# Two-way /shared <-> C:\BankLab\Shared sync guards (Azure cluster mode)
+_SHARED_SYNC_MAX_BYTES = 25 * 1024 * 1024  # 25 MB per file cap for fast SCP sync
+_SHARED_SYNC_SKIP_EXTS = {".vhdx", ".vhd", ".evtx", ".tmp", ".lock", ".swp", ".part", ".crdownload"}
+_shared_sync_lock = asyncio.Lock()
+_initial_win_sync_done = False
 
 
 def _file_sha256(fp: Path, max_bytes: int = 8 * 1024 * 1024) -> str:
@@ -384,7 +394,10 @@ async def execute_agent_os_command(
                 "stderr": "Windows Server 2025 Core lab (win2025-bank-lab) is disabled by configuration.",
             }
         elif settings.habitat_mode == "azure_cluster":
+            if not _initial_win_sync_done:
+                await sync_all_shared_to_windows()
             res = await _exec_azure_windows_powershell(cmd, agent_id=agent.id)
+            await sync_shared_from_windows()
         else:
             res = await _exec_local_windows_isolated(agent, cmd, shared_dir)
     elif settings.habitat_mode == "azure_cluster":
@@ -397,6 +410,20 @@ async def execute_agent_os_command(
         exclude_vm_disks=True,
     )
     shared_changes = detect_shared_changes(author_id=agent.id, author_name=agent.name)
+
+    if (
+        norm_target == "linux"
+        and settings.habitat_mode == "azure_cluster"
+        and settings.win_server_enabled
+        and shared_changes
+    ):
+        changed_rels = [
+            ev["file_path"]
+            for ev in shared_changes
+            if ev.get("action") in ("created", "modified") and ev.get("file_path")
+        ]
+        if changed_rels:
+            await sync_shared_files_to_windows(changed_rels)
 
     return {
         "executed": True,
@@ -411,6 +438,194 @@ async def execute_agent_os_command(
         "storage_used_bytes": updated_bytes,
         "shared_changes": shared_changes,
     }
+
+
+def _ssh_base_args(binary: str = "ssh") -> List[str]:
+    port_flag = "-P" if binary == "scp" else "-p"
+    args = [
+        binary,
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=no",
+        "-o",
+        "ConnectTimeout=8",
+        port_flag,
+        str(settings.win_server_ssh_port),
+    ]
+    if settings.win_server_ssh_key_path:
+        args.extend(["-i", settings.win_server_ssh_key_path])
+    return args
+
+
+def _is_syncable_shared_file(rel_posix: str, size_bytes: int) -> bool:
+    if not rel_posix or ".." in Path(rel_posix).parts:
+        return False
+    if size_bytes > _SHARED_SYNC_MAX_BYTES:
+        return False
+    if Path(rel_posix).suffix.lower() in _SHARED_SYNC_SKIP_EXTS:
+        return False
+    return True
+
+
+async def _run_scp(args: List[str], timeout: float = 20.0) -> bool:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            _, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            if proc.returncode != 0:
+                logger.warning("SCP sync failed (%s): %s", proc.returncode, err.decode("utf-8", errors="replace").strip()[:300])
+                return False
+            return True
+        except asyncio.TimeoutError:
+            proc.kill()
+            logger.warning("SCP sync timed out after %.1fs", timeout)
+            return False
+    except Exception as exc:
+        logger.warning("SCP sync error: %s", exc)
+        return False
+
+
+async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
+    """Pushes specific relative paths from Linux /shared to C:\\BankLab\\Shared on win2025-bank-lab via SCP."""
+    if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
+        return {"synced": 0, "skipped": len(rel_paths)}
+
+    shared_dir = get_shared_drive_path()
+    eligible: List[tuple[str, Path]] = []
+    for rel in rel_paths:
+        clean_rel = rel.strip().lstrip("/").replace("\\", "/")
+        fp = (shared_dir / clean_rel).resolve()
+        try:
+            fp.relative_to(shared_dir.resolve())
+        except ValueError:
+            continue
+        if not fp.is_file():
+            continue
+        try:
+            st = fp.stat()
+        except OSError:
+            continue
+        if _is_syncable_shared_file(clean_rel, st.st_size):
+            eligible.append((clean_rel, fp))
+
+    if not eligible:
+        return {"synced": 0, "skipped": len(rel_paths)}
+
+    synced = 0
+    async with _shared_sync_lock:
+        # Ensure all target parent directories exist on Windows in a single SSH call
+        parent_dirs = sorted(
+            {
+                "C:\\BankLab\\Shared" + ("\\" + str(Path(rel).parent).replace("/", "\\") if str(Path(rel).parent) != "." else "")
+                for rel, _ in eligible
+            }
+        )
+        mkdir_ps = "; ".join(
+            f"New-Item -ItemType Directory -Force -Path '{d.replace(chr(39), chr(39)*2)}' -ErrorAction SilentlyContinue | Out-Null"
+            for d in parent_dirs
+        )
+        await _exec_azure_windows_powershell(mkdir_ps, agent_id=None)
+
+        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/BankLab/Shared"
+        for rel, fp in eligible:
+            scp_args = _ssh_base_args("scp") + [str(fp), f"{remote_prefix}/{rel}"]
+            if await _run_scp(scp_args):
+                synced += 1
+
+    return {"synced": synced, "skipped": len(rel_paths) - synced}
+
+
+async def sync_all_shared_to_windows() -> Dict[str, Any]:
+    """One-time catch-up sync of existing Linux /shared files to C:\\BankLab\\Shared."""
+    global _initial_win_sync_done
+    if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
+        _initial_win_sync_done = True
+        return {"synced": 0}
+
+    shared_dir = get_shared_drive_path()
+    rel_paths: List[str] = []
+    for dirpath, _, filenames in os.walk(shared_dir):
+        for fname in filenames:
+            fp = Path(dirpath) / fname
+            try:
+                rel = fp.relative_to(shared_dir).as_posix()
+                if _is_syncable_shared_file(rel, fp.stat().st_size):
+                    rel_paths.append(rel)
+            except OSError:
+                continue
+
+    _initial_win_sync_done = True
+    if not rel_paths:
+        return {"synced": 0}
+    return await sync_shared_files_to_windows(rel_paths)
+
+
+async def sync_shared_from_windows() -> Dict[str, Any]:
+    """Pulls new or newer files from C:\\BankLab\\Shared on win2025-bank-lab back to Linux /shared via SCP."""
+    if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
+        return {"pulled": 0}
+
+    shared_dir = get_shared_drive_path()
+    pulled = 0
+    async with _shared_sync_lock:
+        list_ps = (
+            "$root = 'C:\\BankLab\\Shared'; "
+            "if (-not (Test-Path $root)) { '[]'; exit 0 }; "
+            "$items = @(Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue | "
+            f"Where-Object {{ $_.Length -le {_SHARED_SYNC_MAX_BYTES} }} | "
+            "ForEach-Object { "
+            "$rel = $_.FullName.Substring($root.Length).TrimStart('\\').Replace('\\','/'); "
+            "$epoch = [int64](([DateTimeOffset]$_.LastWriteTimeUtc).ToUnixTimeSeconds()); "
+            "[PSCustomObject]@{ rel = $rel; size = [int64]$_.Length; mtime = $epoch } }); "
+            "$items | ConvertTo-Json -Compress"
+        )
+        res = await _exec_azure_windows_powershell(list_ps, agent_id=None)
+        if res.get("exit_code") != 0 or not res.get("stdout"):
+            return {"pulled": 0}
+
+        try:
+            raw = json.loads(res["stdout"])
+        except Exception:
+            return {"pulled": 0}
+
+        entries = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
+        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/BankLab/Shared"
+        for item in entries:
+            rel = str(item.get("rel") or "").strip().lstrip("/").replace("\\", "/")
+            size = int(item.get("size") or 0)
+            remote_mtime = int(item.get("mtime") or 0)
+            if not _is_syncable_shared_file(rel, size):
+                continue
+
+            local_fp = (shared_dir / rel).resolve()
+            try:
+                local_fp.relative_to(shared_dir.resolve())
+            except ValueError:
+                continue
+
+            needs_pull = not local_fp.exists()
+            if not needs_pull:
+                try:
+                    local_mtime = int(local_fp.stat().st_mtime)
+                    if remote_mtime > local_mtime + 2:
+                        needs_pull = True
+                except OSError:
+                    needs_pull = True
+
+            if not needs_pull:
+                continue
+
+            local_fp.parent.mkdir(parents=True, exist_ok=True)
+            scp_args = _ssh_base_args("scp") + [f"{remote_prefix}/{rel}", str(local_fp)]
+            if await _run_scp(scp_args):
+                pulled += 1
+
+    return {"pulled": pulled}
 
 
 async def _exec_azure_windows_powershell(
