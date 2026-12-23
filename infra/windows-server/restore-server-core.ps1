@@ -111,26 +111,40 @@ if ((Test-Path $adSrc) -and (Get-Module -ListAvailable -Name ActiveDirectory)) {
     }
 }
 
-# 4. Restore IIS configuration files (if IIS is installed on this server)
+# 4. Restore IIS configuration files & wwwroot (and ensure .NET Hosting Bundle if choco is available)
 $iisSrc = Resolve-BackupFolder "03_IIS_Config" "iis"
 $iisDst = Join-Path $env:SystemRoot "System32\inetsrv\config"
 if ((Test-Path $iisSrc) -and (Test-Path $iisDst)) {
-    Write-Output "[5/6] Restoring IIS configuration files..."
+    Write-Output "[5/6] Restoring IIS configuration files & .NET web apps..."
+    if ((-not (Get-Command dotnet -ErrorAction SilentlyContinue)) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
+        choco install dotnet-windowshosting dotnet-sdk -y | Out-Null
+    }
     Copy-Item -Path (Join-Path $iisSrc "*.config") -Destination $iisDst -Force -ErrorAction SilentlyContinue
+    $wwSrc = Join-Path $iisSrc "wwwroot"
+    if (Test-Path $wwSrc) {
+        New-Item -ItemType Directory -Path "C:\inetpub\wwwroot" -Force | Out-Null
+        Copy-Item -Path "$wwSrc\*" -Destination "C:\inetpub\wwwroot" -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if (Get-Service W3SVC -ErrorAction SilentlyContinue) {
         Restart-Service W3SVC -Force -ErrorAction SilentlyContinue
     }
 }
 
-# 5. Restore SQL Express .bak databases (if sqlcmd is installed)
+# 5. Restore SQL Express .bak databases (auto-installs SQL Express + sqlcmd via choco if missing)
 $sqlSrc = Resolve-BackupFolder "04_SQL_Express" "sql"
-if ((Test-Path $sqlSrc) -and (Get-Command sqlcmd -ErrorAction SilentlyContinue)) {
-    Write-Output "[6/6] Restoring SQL Server Express .bak databases..."
-    Get-ChildItem -Path $sqlSrc -Filter "*.bak" -ErrorAction SilentlyContinue | ForEach-Object {
-        $dbName = $_.BaseName
-        $bakFile = $_.FullName
-        sqlcmd -S ".\SQLEXPRESS" -E -Q "RESTORE DATABASE [$dbName] FROM DISK = N'$bakFile' WITH REPLACE;" 2>$null
-        Write-Output "  Restored SQL DB: $dbName"
+if (Test-Path $sqlSrc) {
+    if ((-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
+        choco install sql-server-express sqlserver-cmdlineutils -y | Out-Null
+    }
+    if (Get-Command sqlcmd -ErrorAction SilentlyContinue) {
+        Write-Output "[6/6] Restoring SQL Server Express .bak databases..."
+        Start-Service 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue
+        Get-ChildItem -Path $sqlSrc -Filter "*.bak" -ErrorAction SilentlyContinue | ForEach-Object {
+            $dbName = $_.BaseName
+            $bakFile = $_.FullName
+            sqlcmd -S ".\SQLEXPRESS" -E -Q "RESTORE DATABASE [$dbName] FROM DISK = N'$bakFile' WITH REPLACE;" 2>$null
+            Write-Output "  Restored SQL DB: $dbName"
+        }
     }
 }
 

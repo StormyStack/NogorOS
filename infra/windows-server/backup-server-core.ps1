@@ -54,6 +54,11 @@ if (Test-Path $appcmd) {
     if (Test-Path $iisCfg) {
         Copy-Item -Path (Join-Path $iisCfg "*.config") -Destination (Join-Path $BackupRoot "03_IIS_Config") -Force -ErrorAction SilentlyContinue
     }
+    if (Test-Path "C:\inetpub\wwwroot") {
+        $wwDst = Join-Path $BackupRoot "03_IIS_Config\wwwroot"
+        New-Item -ItemType Directory -Path $wwDst -Force | Out-Null
+        Copy-Item -Path "C:\inetpub\wwwroot\*" -Destination $wwDst -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # 3. SQL Server Express Consistent .bak Dumps (via sqlcmd)
