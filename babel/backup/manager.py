@@ -34,6 +34,9 @@ JSON_DUMP_MAGIC = b"BABEL_JSON_DUMP_V1\n"
 # Dedicated Windows Server 2025 Datacenter Core backup layout
 WIN_BACKUP_SUBDIR = "windows_server"
 WIN_ARCHIVE_NAME = "win2025_core_state_latest.tar.gz"
+STALWART_BACKUP_SUBDIR = "stalwart_backup"
+STALWART_ARCHIVE_NAME = "stalwart_latest.tar.gz"
+STALWART_DATA_DIR = Path("/mnt/babel-data/stalwart")
 WIN_PREV_ARCHIVE_NAME = "win2025_core_state_prev_1.tar.gz"
 WIN_MANIFEST_NAME = "win2025_manifest.json"
 ALLOWED_WIN_ARCHIVE_NAMES = (WIN_ARCHIVE_NAME, WIN_PREV_ARCHIVE_NAME)
@@ -781,6 +784,21 @@ class FixedLayoutBackupManager:
                 win_allowed.add(f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}")
                 win_allowed.add(f"{WIN_BACKUP_SUBDIR}/{WIN_MANIFEST_NAME}")
 
+            # Upload Stalwart Mail Server backup (stalwart_backup/stalwart_latest.tar.gz) if mounted
+            stalwart_allowed: set[str] = set()
+            if STALWART_DATA_DIR.exists():
+                import io, tarfile
+
+                buf = io.BytesIO()
+                with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+                    tf.add(STALWART_DATA_DIR, arcname="stalwart")
+                stalwart_bytes = buf.getvalue()
+                stalwart_key = f"{STALWART_BACKUP_SUBDIR}/{STALWART_ARCHIVE_NAME}"
+                await r2_client.put_bytes(
+                    stalwart_key, stalwart_bytes, "application/gzip"
+                )
+                stalwart_allowed.add(stalwart_key)
+
             await r2_client.put_bytes(
                 POINTER_NAME, pointer_bytes, "application/json"
             )
@@ -792,6 +810,8 @@ class FixedLayoutBackupManager:
                 *(f"dumps/{d}" for d in ALLOWED_DUMP_NAMES),
                 *(f"logs/{fn}" for fn in log_files.keys()),
                 *win_allowed,
+                *stalwart_allowed,
+                f"{STALWART_BACKUP_SUBDIR}/{STALWART_ARCHIVE_NAME}",
                 *(f"{WIN_BACKUP_SUBDIR}/{wf}" for wf in ALLOWED_WIN_BACKUP_FILES),
             }
             existing = await r2_client.list_objects(prefix="")
