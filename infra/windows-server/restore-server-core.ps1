@@ -1,8 +1,8 @@
 ﻿# ============================================================================
 # Project Babel — Universal One-Command Restore for Windows Server (GUI & Core)
 # Works identically on Windows Server Desktop Experience (GUI) AND Server Core.
-# Restores C:\BankLab\, Mailpit (auto-installs if missing) + mail DB,
-# AD DS (OUs/Users), IIS configs, and SQL Express .bak dumps.
+# Restores C:\BankLab\, AD DS (OUs/Users), IIS configs, and SQL Express .bak dumps.
+# (Mailpit/Exchange removed — Stalwart Mail is restored separately from root/stalwart_backup/)
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File .\restore-server-core.ps1 -BackupZip C:\BankLab\Backups\win2025_staging.zip
 # ============================================================================
@@ -42,36 +42,8 @@ if (Test-Path $wsSrc) {
     Copy-Item -Path "$wsSrc\*" -Destination "C:\BankLab" -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# 2. Restore Mailpit email database (auto-installs Mailpit if not present — works on GUI & Core)
-$exSrc = Resolve-BackupFolder "02_Mailpit_Exchange" "exchange_services"
-if (Test-Path (Join-Path $exSrc "mailpit.db")) {
-    Write-Output "[3/6] Restoring Mailpit email server & database..."
-    New-Item -ItemType Directory -Path "C:\BankLab\Exchange" -Force | Out-Null
-    if (-not (Test-Path "C:\BankLab\Exchange\mailpit.exe")) {
-        try {
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            Invoke-WebRequest -Uri "https://github.com/axllent/mailpit/releases/latest/download/mailpit-windows-amd64.zip" -OutFile "C:\BankLab\Exchange\mailpit.zip" -UseBasicParsing
-            Expand-Archive -Path "C:\BankLab\Exchange\mailpit.zip" -DestinationPath "C:\BankLab\Exchange" -Force
-            Remove-Item "C:\BankLab\Exchange\mailpit.zip" -Force -ErrorAction SilentlyContinue
-        } catch {
-            Write-Output "  Mailpit download note: $($_.Exception.Message)"
-        }
-    }
-    $mpTask = Get-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
-    if ($mpTask) {
-        Stop-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
-        Stop-Process -Name "mailpit" -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 1
-    }
-    Copy-Item -Path (Join-Path $exSrc "mailpit.db*") -Destination "C:\BankLab\Exchange" -Force -ErrorAction SilentlyContinue
-    if (Test-Path "C:\BankLab\Exchange\mailpit.exe") {
-        $action = New-ScheduledTaskAction -Execute "C:\BankLab\Exchange\mailpit.exe" -Argument "--smtp 0.0.0.0:25 --listen 127.0.0.1:8025 --database C:\BankLab\Exchange\mailpit.db"
-        $trigger = New-ScheduledTaskTrigger -AtStartup
-        $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-        Register-ScheduledTask -TaskName "BankLabMailServer" -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
-        Start-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
-    }
-}
+# 2. Mailpit/Exchange removed (Stalwart Mail is restored separately on Linux host from stalwart_backup/)
+Write-Output "[3/6] Skipping legacy Mailpit/Exchange restore (using Stalwart Mail container on Linux host)."
 
 # 3. Restore AD DS OUs, Groups & Agent Users (if AD DS is installed on this server)
 $adSrc = Resolve-BackupFolder "01_AD_DS" "ad_gpo"

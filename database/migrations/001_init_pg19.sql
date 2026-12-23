@@ -236,6 +236,19 @@ CREATE TABLE IF NOT EXISTS relationship_memories (
 CREATE INDEX IF NOT EXISTS idx_rel_memories_pair_recent
   ON relationship_memories (pair_key, id DESC);
 
+-- Stalwart Mail Server Accounts (Shared SMTP / IMAP / JMAP container on habitat_lan_net)
+CREATE TABLE IF NOT EXISTS mail_accounts (
+  agent_id    TEXT PRIMARY KEY,
+  email       TEXT UNIQUE NOT NULL,
+  password    TEXT NOT NULL,
+  smtp_host   TEXT NOT NULL DEFAULT 'stalwart-mail',
+  smtp_port   INTEGER NOT NULL DEFAULT 587,
+  imap_host   TEXT NOT NULL DEFAULT 'stalwart-mail',
+  imap_port   INTEGER NOT NULL DEFAULT 143,
+  jmap_url    TEXT NOT NULL DEFAULT 'http://stalwart-mail:8080/jmap/',
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Undercover Operative "Hamza Ali Mazari" ("Hamza") Intelligence Tables
 CREATE TABLE IF NOT EXISTS hamza_reports (
   id                     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

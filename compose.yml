@@ -271,6 +271,24 @@ services:
           - win2025-bank-lab
     # Air-gapped from control_plane_net (cannot reach postgres19:5432 or host .env)
 
+  # ==========================================================================
+  # 6. STALWART MAIL SERVER (Shared SMTP / IMAP / JMAP container on habitat_lan_net)
+  #    Reachable by ALL 12 AI agents from both Linux containers and win2025-bank-lab
+  # ==========================================================================
+  stalwart-mail:
+    image: stalwartlabs/mail-server:latest
+    container_name: babel_stalwart_mail
+    hostname: stalwart-mail
+    restart: unless-stopped
+    volumes:
+      - /mnt/babel-data/stalwart:/opt/stalwart-mail
+    networks:
+      habitat_lan_net:
+        aliases:
+          - stalwart-mail
+          - mail.banklab.local
+    # Air-gapped from control_plane_net (cannot reach postgres19:5432 or host .env)
+
 networks:
   control_plane_net:
     driver: bridge

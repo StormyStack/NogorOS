@@ -1,8 +1,9 @@
 ﻿# ============================================================================
 # Project Babel — Windows Server 2025 Core Application- & VSS-Consistent Backup
 # Runs headless via OpenSSH / WinRM pre-backup hook before tar/R2 sync.
-# Captures: AD DS/GPO, IIS config, SQL Express .bak, Exchange/service configs,
+# Captures: AD DS/GPO, IIS config, SQL Express .bak, Windows service inventory,
 #           Security/Sysmon .evtx logs, and C:\BankLab\ workspace files.
+#           (Mailpit/Exchange removed — Stalwart Mail is backed up separately in root/stalwart_backup/)
 # ============================================================================
 param(
     [string]$BackupRoot = "C:\BankLab\Backups\win2025_bank_lab_backup"
@@ -16,7 +17,7 @@ if (Test-Path $BackupRoot) {
 }
 $SubDirs = @(
     "01_AD_DS",
-    "02_Mailpit_Exchange",
+    "02_Service_Inventory",
     "03_IIS_Config",
     "04_SQL_Express",
     "05_Event_Logs",
@@ -73,20 +74,8 @@ if (Get-Command sqlcmd -ErrorAction SilentlyContinue) {
     }
 }
 
-# 4. Exchange / Mailpit DB & Service Config Inventory
-Get-Service | Select-Object Name, Status, StartType | ConvertTo-Json -Depth 2 | Out-File (Join-Path $BackupRoot "02_Mailpit_Exchange\services.json") -Encoding utf8
-if (Test-Path "C:\BankLab\Exchange") {
-    $mpTask = Get-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
-    if ($mpTask) {
-        Stop-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
-        Stop-Process -Name "mailpit" -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 1
-    }
-    Copy-Item -Path "C:\BankLab\Exchange\mailpit.db*" -Destination (Join-Path $BackupRoot "02_Mailpit_Exchange") -Force -ErrorAction SilentlyContinue
-    if ($mpTask) {
-        Start-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
-    }
-}
+# 4. Windows Service Config Inventory (Mailpit/Exchange removed; Stalwart Mail backed up at root/stalwart_backup/)
+Get-Service | Select-Object Name, Status, StartType | ConvertTo-Json -Depth 2 | Out-File (Join-Path $BackupRoot "02_Service_Inventory\services.json") -Encoding utf8
 
 # 5. Windows Security & Sysmon .evtx Event Logs
 $logMap = @{
@@ -99,10 +88,10 @@ foreach ($kv in $logMap.GetEnumerator()) {
     wevtutil epl $kv.Key $outFile /ow:true 2>$null
 }
 
-# 6. C:\BankLab Workspace Files (clean only — exclude Backups, Exchange binaries, and junk/installers)
+# 6. C:\BankLab Workspace Files (clean only — exclude Backups and junk/installers)
 if (Test-Path "C:\BankLab") {
     $skipExts = @(".exe", ".msi", ".zip", ".iso", ".cab", ".tmp", ".img", ".vhdx", ".qcow2")
-    Get-ChildItem -Path "C:\BankLab" -Exclude "Backups", "Exchange" | ForEach-Object {
+    Get-ChildItem -Path "C:\BankLab" -Exclude "Backups" | ForEach-Object {
         $srcRoot = $_.FullName
         $dstRoot = Join-Path (Join-Path $BackupRoot "06_BankLab_Workspace") $_.Name
         if ($_.PSIsContainer) {

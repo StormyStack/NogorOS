@@ -164,7 +164,7 @@ async def _run_windows_prebackup_hook() -> Dict[str, Any]:
     """
     Runs the headless Windows Server 2025 Core application- & VSS-consistent
     pre-backup export script on win2025-bank-lab (when running in azure_cluster).
-    Captures AD DS/GPO, IIS config, SQL Express .bak, hMailServer/service configs,
+    Captures AD DS/GPO, IIS config, SQL Express .bak, Stalwart/service configs,
     Security/Sysmon .evtx logs, and C:\\BankLab\\ workspace files.
     """
     if not settings.win_server_enabled or not settings.win_server_backup_enabled:
@@ -885,7 +885,7 @@ class FixedLayoutBackupManager:
                         "AD DS / System State & GPO (wbadmin / Backup-GPO / NTDS registry)",
                         "IIS Configuration (appcmd add backup)",
                         "SQL Server Express (.bak via sqlcmd)",
-                        "hMailServer & Service Config Inventory",
+                        "Stalwart Mail & Service Config Inventory",
                         "Security / System / Sysmon (.evtx)",
                         "C:\\BankLab Workspace",
                     ],
