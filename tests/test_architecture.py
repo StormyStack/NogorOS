@@ -222,6 +222,64 @@ class TestProjectBabelArchitecture(unittest.TestCase):
             configured_count, len([p for p in settings.providers.values() if p.is_configured])
         )
 
+    def test_gemini_multi_key_rotation_and_failover(self) -> None:
+        from unittest.mock import AsyncMock, patch
+        import httpx
+        from babel.llm import providers
+
+        gem_cfg = settings.providers["gemini"]
+        orig_keys = list(gem_cfg.api_keys)
+        orig_key = gem_cfg.api_key
+        orig_budget = gem_cfg.daily_budget
+
+        try:
+            gem_cfg.api_keys = ["gem_k1", "gem_k2", "gem_k3"]
+            gem_cfg.api_key = "gem_k1"
+            gem_cfg.daily_budget = 750 * len(gem_cfg.api_keys)
+            providers._gemini_key_cursor = 0
+            providers._gemini_embed_key_cursor = 0
+            providers._gemini_key_cooldowns.clear()
+
+            self.assertEqual(gem_cfg.key_count, 3)
+            self.assertEqual(gem_cfg.daily_budget, 2250)
+            self.assertEqual(llm_router.get_telemetry()["gemini"]["key_count"], 3)
+
+            seen_keys = []
+
+            async def fake_post(url: str, *, params=None, json=None, **kwargs):
+                k = (params or {}).get("key", "")
+                seen_keys.append(k)
+                if k == "gem_k1":
+                    return httpx.Response(429, text="quota exceeded for key 1")
+                return httpx.Response(
+                    200,
+                    json={
+                        "candidates": [
+                            {"content": {"parts": [{"text": '{"spoken_text": "rotated_ok"}'}]}}
+                        ]
+                    },
+                )
+
+            mock_client = AsyncMock()
+            mock_client.post.side_effect = fake_post
+
+            with patch("babel.llm.providers.get_http_client", return_value=mock_client):
+                out1 = asyncio.run(providers.call_gemini("sys", "usr", "gemini-3.5-flash-lite"))
+                self.assertIn("rotated_ok", out1)
+                # First attempt hit gem_k1 (429) and seamlessly failed over to gem_k2 (200)
+                self.assertEqual(seen_keys[:2], ["gem_k1", "gem_k2"])
+                self.assertEqual(providers.get_gemini_healthy_key_count(), 2)
+
+                # Next call rotates cleanly while gem_k1 remains in cooldown
+                out2 = asyncio.run(providers.call_gemini("sys", "usr", "gemini-3.5-flash-lite"))
+                self.assertIn("rotated_ok", out2)
+                self.assertIn(seen_keys[-1], {"gem_k2", "gem_k3"})
+        finally:
+            gem_cfg.api_keys = orig_keys
+            gem_cfg.api_key = orig_key
+            gem_cfg.daily_budget = orig_budget
+            providers._gemini_key_cooldowns.clear()
+
     def test_fastapi_routes_without_legacy_conlang_fields(self) -> None:
         import httpx
         from babel.api.app import app, lifespan

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any, Callable, Coroutine, Dict, List, Optional
 
 import httpx
@@ -14,6 +15,35 @@ class ProviderHttpError(RuntimeError):
 
 
 _client: Optional[httpx.AsyncClient] = None
+_gemini_key_cursor: int = 0
+_gemini_embed_key_cursor: int = 0
+_gemini_key_cooldowns: Dict[str, float] = {}
+
+
+def _ordered_gemini_keys(keys: List[str], *, for_embedding: bool = False) -> List[str]:
+    global _gemini_key_cursor, _gemini_embed_key_cursor
+    if not keys:
+        return []
+    now = time.monotonic()
+    if for_embedding:
+        offset = _gemini_embed_key_cursor % len(keys)
+        _gemini_embed_key_cursor = (_gemini_embed_key_cursor + 1) % len(keys)
+    else:
+        offset = _gemini_key_cursor % len(keys)
+        _gemini_key_cursor = (_gemini_key_cursor + 1) % len(keys)
+
+    rotated = [keys[(offset + idx) % len(keys)] for idx in range(len(keys))]
+    healthy = [k for k in rotated if _gemini_key_cooldowns.get(k, 0.0) <= now]
+    cooling = [k for k in rotated if k not in healthy]
+    return [*healthy, *cooling]
+
+
+def get_gemini_healthy_key_count() -> int:
+    keys = settings.providers["gemini"].active_keys
+    if not keys:
+        return 0
+    now = time.monotonic()
+    return sum(1 for k in keys if _gemini_key_cooldowns.get(k, 0.0) <= now)
 
 
 def get_http_client() -> httpx.AsyncClient:
@@ -32,7 +62,8 @@ async def close_http_client() -> None:
 
 async def call_gemini(system_prompt: str, user_prompt: str, model: str) -> str:
     cfg = settings.providers["gemini"]
-    if not cfg.api_key:
+    keys = cfg.active_keys
+    if not keys:
         raise ProviderHttpError("GEMINI_API_KEY missing", 401)
 
     is_gemma = model.lower().startswith("gemma")
@@ -62,21 +93,43 @@ async def call_gemini(system_prompt: str, user_prompt: str, model: str) -> str:
         }
 
     client = get_http_client()
-    resp = await client.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        params={"key": cfg.api_key},
-        json=payload,
-    )
-    if resp.status_code >= 400:
-        raise ProviderHttpError(
-            f"Gemini {resp.status_code}: {resp.text[:220]}", resp.status_code
-        )
-    data = resp.json()
-    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-    text = "\n".join(p.get("text", "") for p in parts).strip()
-    if not text:
-        raise ProviderHttpError("Gemini returned empty text", 502)
-    return text
+    ordered_keys = _ordered_gemini_keys(keys, for_embedding=False)
+    last_exc: Optional[ProviderHttpError] = None
+
+    for idx, api_key in enumerate(ordered_keys):
+        try:
+            resp = await client.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                params={"key": api_key},
+                json=payload,
+            )
+        except Exception as exc:
+            _gemini_key_cooldowns[api_key] = time.monotonic() + 30.0
+            last_exc = ProviderHttpError(f"Gemini key#{idx + 1} network error: {exc}", 503)
+            continue
+
+        if resp.status_code >= 400:
+            cooldown = 90.0 if resp.status_code == 429 else (300.0 if resp.status_code in (401, 403) else 30.0)
+            _gemini_key_cooldowns[api_key] = time.monotonic() + cooldown
+            last_exc = ProviderHttpError(
+                f"Gemini {resp.status_code}: {resp.text[:220]}", resp.status_code
+            )
+            # Fail over to the next Gemini key on quota/auth/transient server errors
+            if resp.status_code in (401, 403, 429, 500, 502, 503, 504):
+                continue
+            raise last_exc
+
+        data = resp.json()
+        parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        text = "\n".join(p.get("text", "") for p in parts).strip()
+        if not text:
+            last_exc = ProviderHttpError("Gemini returned empty text", 502)
+            continue
+
+        _gemini_key_cooldowns.pop(api_key, None)
+        return text
+
+    raise last_exc or ProviderHttpError("All Gemini API keys failed", 502)
 
 
 async def call_cloudflare(system_prompt: str, user_prompt: str, model: str) -> str:
@@ -290,24 +343,29 @@ async def embed_text_768(text: str) -> Optional[List[float]]:
 
     client = get_http_client()
 
-    # Primary: Google Gemini 768-dim embedding
+    # Primary: Google Gemini 768-dim embedding (rotates & fails over across all configured Gemini keys)
     gem_cfg = settings.providers["gemini"]
-    if gem_cfg.api_key:
-        try:
-            resp = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{gem_cfg.embedding_model}:embedContent",
-                params={"key": gem_cfg.api_key},
-                json={
-                    "content": {"parts": [{"text": clean}]},
-                    "outputDimensionality": 768,
-                },
-            )
-            if resp.status_code == 200:
-                values = resp.json().get("embedding", {}).get("values")
-                if isinstance(values, list) and len(values) == 768:
-                    return [float(v) for v in values]
-        except Exception:
-            pass
+    gem_keys = gem_cfg.active_keys
+    if gem_keys:
+        for api_key in _ordered_gemini_keys(gem_keys, for_embedding=True):
+            try:
+                resp = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{gem_cfg.embedding_model}:embedContent",
+                    params={"key": api_key},
+                    json={
+                        "content": {"parts": [{"text": clean}]},
+                        "outputDimensionality": 768,
+                    },
+                )
+                if resp.status_code == 200:
+                    values = resp.json().get("embedding", {}).get("values")
+                    if isinstance(values, list) and len(values) == 768:
+                        _gemini_key_cooldowns.pop(api_key, None)
+                        return [float(v) for v in values]
+                elif resp.status_code in (401, 403, 429):
+                    _gemini_key_cooldowns[api_key] = time.monotonic() + (90.0 if resp.status_code == 429 else 300.0)
+            except Exception:
+                continue
 
     # Backup: Cloudflare Workers AI @cf/baai/bge-base-en-v1.5 (768-dim)
     cf_cfg = settings.providers["cloudflare"]

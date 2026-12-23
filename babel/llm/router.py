@@ -8,7 +8,12 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from babel.config import settings
-from babel.llm.providers import PROVIDER_ADAPTERS, ProviderHttpError, embed_text_768
+from babel.llm.providers import (
+    PROVIDER_ADAPTERS,
+    ProviderHttpError,
+    embed_text_768,
+    get_gemini_healthy_key_count,
+)
 
 _THINK_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
 _FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
@@ -90,6 +95,7 @@ class MultiLlmRouter:
         "gemini",
         "cerebras",
         "groq",
+        "gemini",
         "cloudflare",
         "zai",
         "gemini",
@@ -201,13 +207,22 @@ class MultiLlmRouter:
         now = time.monotonic()
         out: Dict[str, Any] = {}
         for name, st in self._state.items():
+            cfg = settings.providers[name]
             rem = max(0, int(round(st.cooldown_until - now))) if st.cooldown_until > now else 0
+            key_total = cfg.key_count
+            healthy_keys = (
+                get_gemini_healthy_key_count()
+                if name == "gemini"
+                else (key_total if st.configured and rem == 0 else 0)
+            )
             out[name] = {
                 "configured": st.configured,
                 "healthy": st.configured and rem == 0,
+                "key_count": key_total,
+                "healthy_keys": healthy_keys,
                 "cooldown_remaining_sec": rem,
                 "calls_today": st.calls_today,
-                "daily_budget": settings.providers[name].daily_budget,
+                "daily_budget": cfg.daily_budget,
                 "success_count": st.success_count,
                 "error_count": st.error_count,
                 "last_latency_ms": st.last_latency_ms,

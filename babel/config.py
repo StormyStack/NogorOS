@@ -21,21 +21,54 @@ def _split_csv(value: str | None, default: List[str]) -> List[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+def _collect_api_keys(*env_names: str, csv_env: str | None = None) -> List[str]:
+    keys: List[str] = []
+    for env_name in env_names:
+        raw = os.getenv(env_name, "").strip()
+        if raw:
+            for item in raw.split(","):
+                clean = item.strip()
+                if clean and clean not in keys:
+                    keys.append(clean)
+    if csv_env:
+        for item in _split_csv(os.getenv(csv_env), []):
+            if item not in keys:
+                keys.append(item)
+    return keys
+
+
 @dataclass(slots=True)
 class ProviderSetting:
     name: str
     api_key: str = ""
+    api_keys: List[str] = field(default_factory=list)
     account_id: str = ""
     base_url: str = ""
     models: List[str] = field(default_factory=list)
     embedding_model: str = ""
     daily_budget: int = 500
 
+    def __post_init__(self) -> None:
+        if self.api_key and self.api_key not in self.api_keys:
+            self.api_keys.insert(0, self.api_key)
+        elif not self.api_key and self.api_keys:
+            self.api_key = self.api_keys[0]
+
+    @property
+    def active_keys(self) -> List[str]:
+        if self.api_keys:
+            return [k for k in self.api_keys if k]
+        return [self.api_key] if self.api_key else []
+
+    @property
+    def key_count(self) -> int:
+        return len(self.active_keys)
+
     @property
     def is_configured(self) -> bool:
         if self.name == "cloudflare":
-            return bool(self.account_id and self.api_key)
-        return bool(self.api_key)
+            return bool(self.account_id and self.active_keys)
+        return bool(self.active_keys)
 
 
 @dataclass(slots=True)
@@ -131,16 +164,26 @@ class AppConfig:
 
 def load_config() -> AppConfig:
     cfg = AppConfig()
+    gemini_keys = _collect_api_keys(
+        "GEMINI_API_KEY",
+        "GEMINI_API_KEY_1",
+        "GEMINI_API_KEY_2",
+        "GEMINI_API_KEY_3",
+        "GEMINI_API_KEY_4",
+        "GEMINI_API_KEY_5",
+        csv_env="GEMINI_API_KEYS",
+    )
     cfg.providers = {
         "gemini": ProviderSetting(
             name="gemini",
-            api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+            api_key=gemini_keys[0] if gemini_keys else "",
+            api_keys=gemini_keys,
             models=_split_csv(
                 os.getenv("GEMINI_MODELS"),
                 ["gemini-3.5-flash-lite", "gemma-4-31b-it", "gemma-4-26b-a4b-it"],
             ),
             embedding_model=os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
-            daily_budget=750,
+            daily_budget=750 * max(1, len(gemini_keys)),
         ),
         "cloudflare": ProviderSetting(
             name="cloudflare",

@@ -16,7 +16,7 @@ from babel.personas import AGENTS, AgentPersona, get_agent
 _FORBIDDEN_PATTERNS = [
     re.compile(r"169\.254\.169\.254", re.IGNORECASE),  # Azure Instance Metadata Service
     re.compile(r":5432\b|babel_colony|babel_admin|hamza_wiretap", re.IGNORECASE),
-    re.compile(r"\.env\b|GEMINI_API_KEY|CF_API_TOKEN|GROQ_API_KEY|ZAI_API_KEY|WIN_SERVER_ADMIN_PASSWORD", re.IGNORECASE),
+    re.compile(r"\.env\b|GEMINI_API_KEY(?:_\d+|S)?|CF_API_TOKEN|GROQ_API_KEY|COHERE_API_KEY|OPENROUTER_API_KEY|CEREBRAS_API_KEY|ZAI_API_KEY|WIN_SERVER_ADMIN_PASSWORD", re.IGNORECASE),
     re.compile(r"\b(masscan|zmap|hping3)\b", re.IGNORECASE),  # Unauthorized external scan guard
 ]
 

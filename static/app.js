@@ -667,15 +667,20 @@ function renderPoolAndBonds() {
 
   const poolEl = document.getElementById('llmPoolGrid');
   if (poolEl) {
-    poolEl.innerHTML = Object.entries(state.llmPool).map(([name, p]) => `
+    poolEl.innerHTML = Object.entries(state.llmPool).map(([name, p]) => {
+      const keyBadge = (p.key_count && p.key_count > 1)
+        ? ` <span style="font-size:10px;color:#38bdf8;font-weight:500">(${p.healthy_keys ?? p.key_count}/${p.key_count} keys)</span>`
+        : '';
+      return `
       <div class="card-box">
         <div style="display:flex;justify-content:space-between;align-items:center">
-          <strong>${esc(name.toUpperCase())}</strong>
+          <strong>${esc(name.toUpperCase())}${keyBadge}</strong>
           <span style="font-size:10.5px;color:${p.healthy ? '#10b981' : '#f59e0b'}">${p.healthy ? '● ok' : `${p.cooldown_remaining_sec}s`}</span>
         </div>
         <div style="font-size:11.5px;color:#a1a1aa;margin-top:5px">${p.calls_today} / ${p.daily_budget} today</div>
         <div style="font-size:10.5px;color:#71717a;margin-top:2px">${p.success_count} ok · ${p.error_count} err · ${p.last_latency_ms}ms</div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
   }
 
   const bondsEl = document.getElementById('bondsList');
