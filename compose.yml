@@ -276,7 +276,7 @@ services:
   #    Reachable by ALL 12 AI agents from both Linux containers and win2025-bank-lab
   # ==========================================================================
   stalwart-mail:
-    image: stalwartlabs/mail-server:v0.11.8-alpine
+    image: stalwartlabs/mail-server:v0.11.8
     container_name: babel_stalwart_mail
     hostname: stalwart-mail
     restart: unless-stopped
