@@ -87,10 +87,25 @@ foreach ($kv in $logMap.GetEnumerator()) {
     wevtutil epl $kv.Key $outFile /ow:true 2>$null
 }
 
-# 6. C:\BankLab Workspace Files (excluding Backups folder itself)
+# 6. C:\BankLab Workspace Files (clean only — exclude Backups, Exchange binaries, and junk/installers)
 if (Test-Path "C:\BankLab") {
-    Get-ChildItem -Path "C:\BankLab" -Exclude "Backups" | ForEach-Object {
-        Copy-Item -Path $_.FullName -Destination (Join-Path $BackupRoot "workspace") -Recurse -Force -ErrorAction SilentlyContinue
+    $skipExts = @(".exe", ".msi", ".zip", ".iso", ".cab", ".tmp", ".img", ".vhdx", ".qcow2")
+    Get-ChildItem -Path "C:\BankLab" -Exclude "Backups", "Exchange" | ForEach-Object {
+        $srcRoot = $_.FullName
+        $dstRoot = Join-Path (Join-Path $BackupRoot "workspace") $_.Name
+        if ($_.PSIsContainer) {
+            Get-ChildItem -Path $srcRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+                $skipExts -notcontains $_.Extension.ToLower()
+            } | ForEach-Object {
+                $rel = $_.FullName.Substring($srcRoot.Length).TrimStart("\")
+                $target = Join-Path $dstRoot $rel
+                New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force -ErrorAction SilentlyContinue | Out-Null
+                Copy-Item -Path $_.FullName -Destination $target -Force -ErrorAction SilentlyContinue
+            }
+        } elseif ($skipExts -notcontains $_.Extension.ToLower()) {
+            New-Item -ItemType Directory -Path (Join-Path $BackupRoot "workspace") -Force -ErrorAction SilentlyContinue | Out-Null
+            Copy-Item -Path $srcRoot -Destination $dstRoot -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
