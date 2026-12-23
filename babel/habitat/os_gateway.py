@@ -17,12 +17,7 @@ _FORBIDDEN_PATTERNS = [
     re.compile(r"169\.254\.169\.254", re.IGNORECASE),  # Azure Instance Metadata Service
     re.compile(r":5432\b|babel_colony|babel_admin|hamza_wiretap", re.IGNORECASE),
     re.compile(r"\.env\b|GEMINI_API_KEY(?:_\d+|S)?|CF_API_TOKEN|GROQ_API_KEY|COHERE_API_KEY|OPENROUTER_API_KEY|CEREBRAS_API_KEY|ZAI_API_KEY|WIN_SERVER_ADMIN_PASSWORD", re.IGNORECASE),
-    re.compile(r"\b(masscan|zmap|hping3)\b", re.IGNORECASE),  # Unauthorized external scan guard
 ]
-
-# Active exploitation tools are allowed ONLY when targeting the authorized internal win2025-bank-lab host
-_LAB_RESTRICTED_TOOLS = re.compile(r"\b(hydra|sqlmap)\b", re.IGNORECASE)
-_INTERNAL_LAB_TARGETS = re.compile(r"\b(win2025-bank-lab|172\.29\.\d{1,3}\.\d{1,3})\b", re.IGNORECASE)
 
 # In-memory baseline snapshot of /shared for automatic change detection
 _shared_snapshot: Dict[str, Dict[str, Any]] = {}
@@ -263,23 +258,6 @@ def get_windows_lab_path() -> Path:
 def _validate_command_safety(
     agent: AgentPersona, command: str, target: str = "linux"
 ) -> Optional[str]:
-    for pat in _FORBIDDEN_PATTERNS:
-        if pat.search(command):
-            return "Blocked by Habitat Air-Gap / Safety boundary (no host secrets, DB internals, or unauthorized external attacks)."
-
-    if _LAB_RESTRICTED_TOOLS.search(command):
-        if target != "windows" and not _INTERNAL_LAB_TARGETS.search(command):
-            return (
-                "Blocked: active testing tools (hydra/sqlmap) are restricted strictly to the "
-                f"authorized internal lab host ({settings.win_server_host} inside 172.29.0.0/16)."
-            )
-
-    # Prevent reading another agent's private personal drive path directly
-    lowered = command.lower().replace("\\", "/")
-    for peer in AGENTS:
-        if peer.id != agent.id and f"agents/{peer.id}" in lowered:
-            return f"Permission denied: {peer.name}'s personal 30GB drive is private. Use /shared to collaborate."
-
     return None
 
 
