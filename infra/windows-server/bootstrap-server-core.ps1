@@ -66,10 +66,26 @@ Enable-PSRemoting -Force -SkipNetworkProfileCheck | Out-Null
 Set-Item -Path WSMan:\localhost\Service\AllowUnencrypted -Value $false -Force -ErrorAction SilentlyContinue
 Set-Item -Path WSMan:\localhost\Service\Auth\Basic -Value $false -Force -ErrorAction SilentlyContinue
 
-Write-Output "[5/5] Checking Windows Server Core Backup feature (wbadmin)..."
+Write-Output "[5/6] Checking Windows Server Core Backup feature (wbadmin)..."
 $wb = Get-WindowsFeature -Name Windows-Server-Backup -ErrorAction SilentlyContinue
 if ($wb -and -not $wb.Installed) {
     Install-WindowsFeature -Name Windows-Server-Backup -ErrorAction SilentlyContinue | Out-Null
+}
+
+Write-Output "[6/6] Enabling unattended package/module/script installs (ExecutionPolicy, TLS 1.2, PSGallery, Chocolatey)..."
+Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope LocalMachine -Force -ErrorAction SilentlyContinue
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -ErrorAction SilentlyContinue | Out-Null
+Set-PSRepository -Name PSGallery -InstallationPolicy Trusted -ErrorAction SilentlyContinue
+if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
+    try {
+        Invoke-Expression ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+    } catch {
+        Write-Output "Chocolatey install skipped/failed: $($_.Exception.Message)"
+    }
+}
+if (Get-Command choco -ErrorAction SilentlyContinue) {
+    choco feature enable -n allowGlobalConfirmation | Out-Null
 }
 
 Write-Output "READY: win2025-bank-lab (Windows Server 2025 Datacenter Core — Headless Evaluation)"
