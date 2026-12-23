@@ -12,6 +12,38 @@ from babel.llm.providers import PROVIDER_ADAPTERS, ProviderHttpError, embed_text
 
 _THINK_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
 _FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+_BAD_ESCAPE_RE = re.compile(r'\\(?!["\\/bfnrtu])')
+_TRAILING_COMMA_RE = re.compile(r",\s*([}\]])")
+
+
+def _try_parse_json_dict(candidate: str) -> Optional[Dict[str, Any]]:
+    text = (candidate or "").strip()
+    if not text:
+        return None
+    attempts = [
+        text,
+        _TRAILING_COMMA_RE.sub(r"\1", text),
+        _BAD_ESCAPE_RE.sub(r"\\\\", text),
+        _TRAILING_COMMA_RE.sub(r"\1", _BAD_ESCAPE_RE.sub(r"\\\\", text)),
+    ]
+    decoder = json.JSONDecoder()
+    for variant in attempts:
+        try:
+            parsed = json.loads(variant)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+        # Handle "Extra data" when a model appends commentary after a valid JSON object
+        brace = variant.find("{")
+        if brace != -1:
+            try:
+                parsed, _ = decoder.raw_decode(variant, brace)
+                if isinstance(parsed, dict):
+                    return parsed
+            except Exception:
+                pass
+    return None
 
 
 def extract_json_object(raw_text: str) -> Dict[str, Any]:
@@ -19,27 +51,21 @@ def extract_json_object(raw_text: str) -> Dict[str, Any]:
         raise ValueError("Empty LLM response")
     cleaned = _THINK_RE.sub("", str(raw_text)).strip()
 
-    try:
-        parsed = json.loads(cleaned)
-        if isinstance(parsed, dict):
-            return parsed
-    except Exception:
-        pass
+    parsed = _try_parse_json_dict(cleaned)
+    if parsed is not None:
+        return parsed
 
     fenced = _FENCE_RE.search(cleaned)
     if fenced:
-        try:
-            parsed = json.loads(fenced.group(1).strip())
-            if isinstance(parsed, dict):
-                return parsed
-        except Exception:
-            pass
+        parsed = _try_parse_json_dict(fenced.group(1))
+        if parsed is not None:
+            return parsed
 
     start = cleaned.find("{")
     end = cleaned.rfind("}")
     if start != -1 and end > start:
-        parsed = json.loads(cleaned[start : end + 1])
-        if isinstance(parsed, dict):
+        parsed = _try_parse_json_dict(cleaned[start : end + 1])
+        if parsed is not None:
             return parsed
 
     raise ValueError(f"Unable to parse JSON object from output: {cleaned[:180]}")

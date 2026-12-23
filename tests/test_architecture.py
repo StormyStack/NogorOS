@@ -202,6 +202,11 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         parsed = extract_json_object(raw)
         self.assertEqual(parsed["spoken_text"], "hello world")
 
+        # Repairs for extra trailing data, invalid Windows backslash escapes, and trailing commas
+        self.assertTrue(extract_json_object('{"ok": true}\n{"extra": 1}')["ok"])
+        win_obj = extract_json_object(r'{"path": "C:\BankLab\AD",}')
+        self.assertIn("BankLab", win_obj["path"])
+
         telemetry = llm_router.get_telemetry()
         self.assertEqual(
             set(telemetry.keys()),

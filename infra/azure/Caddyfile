@@ -2,6 +2,12 @@
 :80 {
     encode zstd gzip
 
+    # Silently reject common internet vulnerability scanner / bot probe paths before hitting babel-core
+    @scanner {
+        path *.php /wp-* /xmlrpc.php /_next* /_rsc* /__rsc* /__nextjs_action* /_middleware* /RSC/* /vendor/* /laravel/* /yii/* /zend/* /lib/vendor/* /.action* /cve* /api/auth* /.env* /.git*
+    }
+    respond @scanner 404
+
     # Real-time Server-Sent Events (disable proxy buffering)
     handle /api/events* {
         reverse_proxy babel-core:3456 {
