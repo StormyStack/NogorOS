@@ -280,8 +280,10 @@ services:
     container_name: nogoros_stalwart_mail
     hostname: stalwart-mail
     restart: unless-stopped
+    environment:
+      STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-admin:Admin@123}
     volumes:
-      - /mnt/babel-data/stalwart:/opt/stalwart-mail
+      - /mnt/babel-data/stalwart:/opt/stalwart
     networks:
       habitat_lan_net:
         aliases:
