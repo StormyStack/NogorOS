@@ -5,7 +5,7 @@
 #           Security/Sysmon .evtx logs, and C:\BankLab\ workspace files.
 # ============================================================================
 param(
-    [string]$BackupRoot = "C:\BankLab\Backups\staging"
+    [string]$BackupRoot = "C:\BankLab\Backups\win2025_bank_lab_backup"
 )
 
 $ErrorActionPreference = "Continue"
@@ -14,7 +14,14 @@ $Timestamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
 if (Test-Path $BackupRoot) {
     Remove-Item -Path $BackupRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
-$SubDirs = @("ad_gpo", "iis", "sql", "exchange_services", "event_logs", "workspace")
+$SubDirs = @(
+    "01_AD_DS",
+    "02_Mailpit_Exchange",
+    "03_IIS_Config",
+    "04_SQL_Express",
+    "05_Event_Logs",
+    "06_BankLab_Workspace"
+)
 foreach ($s in $SubDirs) {
     New-Item -ItemType Directory -Path (Join-Path $BackupRoot $s) -Force | Out-Null
 }
@@ -23,35 +30,35 @@ foreach ($s in $SubDirs) {
 try {
     if (Get-Module -ListAvailable -Name ActiveDirectory) {
         Import-Module ActiveDirectory -ErrorAction SilentlyContinue
-        Get-ADUser -Filter * -Properties * -ErrorAction SilentlyContinue | Export-Clixml (Join-Path $BackupRoot "ad_gpo\ad_users.xml")
-        Get-ADGroup -Filter * -Properties * -ErrorAction SilentlyContinue | Export-Clixml (Join-Path $BackupRoot "ad_gpo\ad_groups.xml")
-        Get-ADOrganizationalUnit -Filter * -ErrorAction SilentlyContinue | Export-Clixml (Join-Path $BackupRoot "ad_gpo\ad_ous.xml")
+        Get-ADUser -Filter * -Properties * -ErrorAction SilentlyContinue | Export-Clixml (Join-Path $BackupRoot "01_AD_DS\ad_users.xml")
+        Get-ADGroup -Filter * -Properties * -ErrorAction SilentlyContinue | Export-Clixml (Join-Path $BackupRoot "01_AD_DS\ad_groups.xml")
+        Get-ADOrganizationalUnit -Filter * -ErrorAction SilentlyContinue | Export-Clixml (Join-Path $BackupRoot "01_AD_DS\ad_ous.xml")
     }
     if (Get-Module -ListAvailable -Name GroupPolicy) {
         Import-Module GroupPolicy -ErrorAction SilentlyContinue
-        Backup-GPO -All -Path (Join-Path $BackupRoot "ad_gpo") -ErrorAction SilentlyContinue | Out-Null
+        Backup-GPO -All -Path (Join-Path $BackupRoot "01_AD_DS") -ErrorAction SilentlyContinue | Out-Null
     }
     if (Get-Service NTDS -ErrorAction SilentlyContinue) {
-        reg export "HKLM\SYSTEM\CurrentControlSet\Services\NTDS" (Join-Path $BackupRoot "ad_gpo\ntds_reg.reg") /y | Out-Null
+        reg export "HKLM\SYSTEM\CurrentControlSet\Services\NTDS" (Join-Path $BackupRoot "01_AD_DS\ntds_reg.reg") /y | Out-Null
     }
-    wbadmin get versions 2>&1 | Out-File (Join-Path $BackupRoot "ad_gpo\wbadmin_versions.txt") -Encoding utf8
+    wbadmin get versions 2>&1 | Out-File (Join-Path $BackupRoot "01_AD_DS\wbadmin_versions.txt") -Encoding utf8
 } catch {
-    "AD/GPO export note: $($_.Exception.Message)" | Out-File (Join-Path $BackupRoot "ad_gpo\export_note.txt") -Encoding utf8
+    "AD/GPO export note: $($_.Exception.Message)" | Out-File (Join-Path $BackupRoot "01_AD_DS\export_note.txt") -Encoding utf8
 }
 
 # 2. IIS Configuration Backup (appcmd add backup)
 $appcmd = Join-Path $env:SystemRoot "System32\inetsrv\appcmd.exe"
 if (Test-Path $appcmd) {
-    & $appcmd add backup "BabelCore_$Timestamp" 2>&1 | Out-File (Join-Path $BackupRoot "iis\appcmd_backup.log") -Encoding utf8
+    & $appcmd add backup "BabelCore_$Timestamp" 2>&1 | Out-File (Join-Path $BackupRoot "03_IIS_Config\appcmd_backup.log") -Encoding utf8
     $iisCfg = Join-Path $env:SystemRoot "System32\inetsrv\config"
     if (Test-Path $iisCfg) {
-        Copy-Item -Path (Join-Path $iisCfg "*.config") -Destination (Join-Path $BackupRoot "iis") -Force -ErrorAction SilentlyContinue
+        Copy-Item -Path (Join-Path $iisCfg "*.config") -Destination (Join-Path $BackupRoot "03_IIS_Config") -Force -ErrorAction SilentlyContinue
     }
 }
 
 # 3. SQL Server Express Consistent .bak Dumps (via sqlcmd)
 if (Get-Command sqlcmd -ErrorAction SilentlyContinue) {
-    $sqlDir = Join-Path $BackupRoot "sql"
+    $sqlDir = Join-Path $BackupRoot "04_SQL_Express"
     $dbs = sqlcmd -S ".\SQLEXPRESS" -E -h -1 -Q "SET NOCOUNT ON; SELECT name FROM sys.databases WHERE database_id > 4 AND state_desc = 'ONLINE';" 2>$null
     foreach ($db in $dbs) {
         $name = ($db -as [string]).Trim()
@@ -62,7 +69,7 @@ if (Get-Command sqlcmd -ErrorAction SilentlyContinue) {
 }
 
 # 4. Exchange / Mailpit DB & Service Config Inventory
-Get-Service | Select-Object Name, Status, StartType | ConvertTo-Json -Depth 2 | Out-File (Join-Path $BackupRoot "exchange_services\services.json") -Encoding utf8
+Get-Service | Select-Object Name, Status, StartType | ConvertTo-Json -Depth 2 | Out-File (Join-Path $BackupRoot "02_Mailpit_Exchange\services.json") -Encoding utf8
 if (Test-Path "C:\BankLab\Exchange") {
     $mpTask = Get-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
     if ($mpTask) {
@@ -70,7 +77,7 @@ if (Test-Path "C:\BankLab\Exchange") {
         Stop-Process -Name "mailpit" -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
     }
-    Copy-Item -Path "C:\BankLab\Exchange\mailpit.db*" -Destination (Join-Path $BackupRoot "exchange_services") -Force -ErrorAction SilentlyContinue
+    Copy-Item -Path "C:\BankLab\Exchange\mailpit.db*" -Destination (Join-Path $BackupRoot "02_Mailpit_Exchange") -Force -ErrorAction SilentlyContinue
     if ($mpTask) {
         Start-ScheduledTask -TaskName "BankLabMailServer" -ErrorAction SilentlyContinue
     }
@@ -83,7 +90,7 @@ $logMap = @{
     "Microsoft-Windows-Sysmon/Operational" = "Sysmon.evtx"
 }
 foreach ($kv in $logMap.GetEnumerator()) {
-    $outFile = Join-Path $BackupRoot ("event_logs\" + $kv.Value)
+    $outFile = Join-Path $BackupRoot ("05_Event_Logs\" + $kv.Value)
     wevtutil epl $kv.Key $outFile /ow:true 2>$null
 }
 
@@ -92,7 +99,7 @@ if (Test-Path "C:\BankLab") {
     $skipExts = @(".exe", ".msi", ".zip", ".iso", ".cab", ".tmp", ".img", ".vhdx", ".qcow2")
     Get-ChildItem -Path "C:\BankLab" -Exclude "Backups", "Exchange" | ForEach-Object {
         $srcRoot = $_.FullName
-        $dstRoot = Join-Path (Join-Path $BackupRoot "workspace") $_.Name
+        $dstRoot = Join-Path (Join-Path $BackupRoot "06_BankLab_Workspace") $_.Name
         if ($_.PSIsContainer) {
             Get-ChildItem -Path $srcRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
                 $skipExts -notcontains $_.Extension.ToLower()
@@ -103,7 +110,7 @@ if (Test-Path "C:\BankLab") {
                 Copy-Item -Path $_.FullName -Destination $target -Force -ErrorAction SilentlyContinue
             }
         } elseif ($skipExts -notcontains $_.Extension.ToLower()) {
-            New-Item -ItemType Directory -Path (Join-Path $BackupRoot "workspace") -Force -ErrorAction SilentlyContinue | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $BackupRoot "06_BankLab_Workspace") -Force -ErrorAction SilentlyContinue | Out-Null
             Copy-Item -Path $srcRoot -Destination $dstRoot -Force -ErrorAction SilentlyContinue
         }
     }
@@ -116,7 +123,10 @@ $manifest = @{
     staging_path = $BackupRoot
 }
 $manifest | ConvertTo-Json -Depth 3 | Out-File (Join-Path $BackupRoot "export_manifest.json") -Encoding utf8
+if (Test-Path "C:\OEM\restore-server-core.ps1") {
+    Copy-Item -Path "C:\OEM\restore-server-core.ps1" -Destination $BackupRoot -Force -ErrorAction SilentlyContinue
+}
 $ZipOut = "C:\BankLab\Backups\win2025_staging.zip"
 if (Test-Path $ZipOut) { Remove-Item -Path $ZipOut -Force -ErrorAction SilentlyContinue }
-Compress-Archive -Path "$BackupRoot\*" -DestinationPath $ZipOut -Force -ErrorAction SilentlyContinue
+Compress-Archive -Path $BackupRoot -DestinationPath $ZipOut -Force -ErrorAction SilentlyContinue
 Write-Output "WIN2025_BACKUP_STAGED:$ZipOut"

@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+Secret.txt
+secret.txt
 infra/windows-server/win2025_key.pub
 
 # Python Bytecode & Virtual Environments

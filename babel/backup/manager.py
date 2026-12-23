@@ -727,25 +727,25 @@ class FixedLayoutBackupManager:
                 (LATEST_DUMP_NAME, "prev_1.dump"),
             ):
                 try:
-                    data = await r2_client.get_bytes(f"backups/dumps/{src_name}")
+                    data = await r2_client.get_bytes(f"dumps/{src_name}")
                     await r2_client.put_bytes(
-                        f"backups/dumps/{dst_name}", data, "application/octet-stream"
+                        f"dumps/{dst_name}", data, "application/octet-stream"
                     )
                 except Exception:
                     pass
 
             await r2_client.put_bytes(
-                f"backups/dumps/{LATEST_DUMP_NAME}", dump_bytes, "application/octet-stream"
+                f"dumps/{LATEST_DUMP_NAME}", dump_bytes, "application/octet-stream"
             )
             await r2_client.put_bytes(
-                f"backups/{SCRIPTS_ARCHIVE_NAME}", scripts_bytes, "application/gzip"
+                SCRIPTS_ARCHIVE_NAME, scripts_bytes, "application/gzip"
             )
             for fname, content in log_files.items():
                 await r2_client.put_bytes(
-                    f"backups/logs/{fname}", content, "text/plain; charset=utf-8"
+                    f"logs/{fname}", content, "text/plain; charset=utf-8"
                 )
 
-            # Sync dedicated backups/windows_server/ folder respecting R2 size cap
+            # Sync dedicated windows_server/ folder at R2 bucket root respecting R2 size cap
             win_allowed: set[str] = set()
             if win_archive_bytes is not None and win_manifest_bytes is not None:
                 cap_bytes = int(settings.r2_max_total_size_gb * (1024**3))
@@ -757,44 +757,44 @@ class FixedLayoutBackupManager:
                 if keep_prev:
                     try:
                         prev_win = await r2_client.get_bytes(
-                            f"backups/{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}"
+                            f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}"
                         )
                         await r2_client.put_bytes(
-                            f"backups/{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}",
+                            f"{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}",
                             prev_win,
                             "application/gzip",
                         )
-                        win_allowed.add(f"backups/{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}")
+                        win_allowed.add(f"{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}")
                     except Exception:
                         pass
 
                 await r2_client.put_bytes(
-                    f"backups/{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
+                    f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
                     win_archive_bytes,
                     "application/gzip",
                 )
                 await r2_client.put_bytes(
-                    f"backups/{WIN_BACKUP_SUBDIR}/{WIN_MANIFEST_NAME}",
+                    f"{WIN_BACKUP_SUBDIR}/{WIN_MANIFEST_NAME}",
                     win_manifest_bytes,
                     "application/json",
                 )
-                win_allowed.add(f"backups/{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}")
-                win_allowed.add(f"backups/{WIN_BACKUP_SUBDIR}/{WIN_MANIFEST_NAME}")
+                win_allowed.add(f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}")
+                win_allowed.add(f"{WIN_BACKUP_SUBDIR}/{WIN_MANIFEST_NAME}")
 
             await r2_client.put_bytes(
-                f"backups/{POINTER_NAME}", pointer_bytes, "application/json"
+                POINTER_NAME, pointer_bytes, "application/json"
             )
 
-            # Enforce strict cleanup: remove any legacy/extra objects under backups/
+            # Enforce strict cleanup: remove any legacy/extra objects (including old backups/ prefix)
             allowed_keys = {
-                f"backups/{POINTER_NAME}",
-                f"backups/{SCRIPTS_ARCHIVE_NAME}",
-                *(f"backups/dumps/{d}" for d in ALLOWED_DUMP_NAMES),
-                *(f"backups/logs/{fn}" for fn in log_files.keys()),
+                POINTER_NAME,
+                SCRIPTS_ARCHIVE_NAME,
+                *(f"dumps/{d}" for d in ALLOWED_DUMP_NAMES),
+                *(f"logs/{fn}" for fn in log_files.keys()),
                 *win_allowed,
-                *(f"backups/{WIN_BACKUP_SUBDIR}/{wf}" for wf in ALLOWED_WIN_BACKUP_FILES),
+                *(f"{WIN_BACKUP_SUBDIR}/{wf}" for wf in ALLOWED_WIN_BACKUP_FILES),
             }
-            existing = await r2_client.list_objects(prefix="backups/")
+            existing = await r2_client.list_objects(prefix="")
             for obj in existing:
                 if obj["key"] not in allowed_keys:
                     await r2_client.delete_object(obj["key"])
@@ -893,7 +893,7 @@ class FixedLayoutBackupManager:
                     "latest_archive": {
                         "file_name": WIN_ARCHIVE_NAME,
                         "local_path": f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
-                        "r2_key": f"backups/{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
+                        "r2_key": f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
                         "size_bytes": len(win_archive_bytes),
                         "sha256": win_sha,
                         "files_packed": win_files_packed,
@@ -902,7 +902,7 @@ class FixedLayoutBackupManager:
                         {
                             "file_name": WIN_PREV_ARCHIVE_NAME,
                             "local_path": f"{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}",
-                            "r2_key": f"backups/{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}",
+                            "r2_key": f"{WIN_BACKUP_SUBDIR}/{WIN_PREV_ARCHIVE_NAME}",
                             "sha256": prev_win_sha,
                         }
                         if prev_win_sha
@@ -914,7 +914,7 @@ class FixedLayoutBackupManager:
                 _atomic_write_bytes(win_dir / WIN_MANIFEST_NAME, win_manifest_bytes)
                 win_meta = {
                     "dir": f"{WIN_BACKUP_SUBDIR}/",
-                    "r2_prefix": f"backups/{WIN_BACKUP_SUBDIR}/",
+                    "r2_prefix": f"{WIN_BACKUP_SUBDIR}/",
                     "latest_archive": win_manifest["latest_archive"],
                     "previous_archive": win_manifest["previous_archive"],
                     "manifest_file": WIN_MANIFEST_NAME,
@@ -932,7 +932,7 @@ class FixedLayoutBackupManager:
                     {
                         "file_name": name,
                         "local_path": f"dumps/{name}",
-                        "r2_key": f"backups/dumps/{name}",
+                        "r2_key": f"dumps/{name}",
                         "size_bytes": len(pdata),
                         "sha256": _sha256_bytes(pdata),
                     }
@@ -946,7 +946,7 @@ class FixedLayoutBackupManager:
                 "latest_dump": {
                     "file_name": LATEST_DUMP_NAME,
                     "local_path": f"dumps/{LATEST_DUMP_NAME}",
-                    "r2_key": f"backups/dumps/{LATEST_DUMP_NAME}",
+                    "r2_key": f"dumps/{LATEST_DUMP_NAME}",
                     "format": dump_format,
                     "size_bytes": len(dump_bytes),
                     "sha256": dump_sha,
@@ -957,7 +957,7 @@ class FixedLayoutBackupManager:
                 "scripts_archive": {
                     "file_name": SCRIPTS_ARCHIVE_NAME,
                     "local_path": SCRIPTS_ARCHIVE_NAME,
-                    "r2_key": f"backups/{SCRIPTS_ARCHIVE_NAME}",
+                    "r2_key": SCRIPTS_ARCHIVE_NAME,
                     "size_bytes": len(scripts_bytes),
                     "sha256": scripts_sha,
                     "files_packed": files_packed,
@@ -965,7 +965,7 @@ class FixedLayoutBackupManager:
                 },
                 "logs": {
                     "dir": "logs/",
-                    "r2_prefix": "backups/logs/",
+                    "r2_prefix": "logs/",
                     "agent_count": len(log_files),
                     "files": sorted(log_files.keys()),
                 },
@@ -1047,7 +1047,7 @@ class FixedLayoutBackupManager:
             expected_scripts_sha = ""
             expected_win_hashes: Dict[str, str] = {}
             try:
-                raw_ptr = await self._load_bytes(source, POINTER_NAME, f"backups/{POINTER_NAME}")
+                raw_ptr = await self._load_bytes(source, POINTER_NAME, POINTER_NAME)
                 ptr = json.loads(raw_ptr.decode("utf-8"))
                 ld = ptr.get("latest_dump") or {}
                 if ld.get("file_name") and ld.get("sha256"):
@@ -1073,7 +1073,7 @@ class FixedLayoutBackupManager:
             for name in ALLOWED_DUMP_NAMES:
                 try:
                     raw_dump = await self._load_bytes(
-                        source, f"dumps/{name}", f"backups/dumps/{name}"
+                        source, f"dumps/{name}", f"dumps/{name}"
                     )
                 except Exception as exc:
                     last_err = str(exc)
@@ -1106,7 +1106,7 @@ class FixedLayoutBackupManager:
                 raise RuntimeError(f"Unable to restore any database dump ({last_err})")
 
             scripts_bytes = await self._load_bytes(
-                source, SCRIPTS_ARCHIVE_NAME, f"backups/{SCRIPTS_ARCHIVE_NAME}"
+                source, SCRIPTS_ARCHIVE_NAME, SCRIPTS_ARCHIVE_NAME
             )
             scripts_verified = False
             if expected_scripts_sha:
@@ -1124,7 +1124,7 @@ class FixedLayoutBackupManager:
                         wbytes = await self._load_bytes(
                             source,
                             f"{WIN_BACKUP_SUBDIR}/{wname}",
-                            f"backups/{WIN_BACKUP_SUBDIR}/{wname}",
+                            f"{WIN_BACKUP_SUBDIR}/{wname}",
                         )
                     except Exception:
                         continue
@@ -1158,7 +1158,7 @@ class FixedLayoutBackupManager:
         r2_total_bytes = 0
         if r2_client.is_configured:
             try:
-                r2_objects = await r2_client.list_objects(prefix="backups/")
+                r2_objects = await r2_client.list_objects(prefix="")
                 r2_total_bytes = sum(o["size"] for o in r2_objects)
             except Exception:
                 pass
