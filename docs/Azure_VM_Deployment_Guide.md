@@ -1,6 +1,6 @@
 # Azure VM Step-by-Step Deployment & Disaster Recovery Guide (Post-SSH)
 
-এই গাইডটি তৈরি করা হয়েছে **Azure Portal থেকে VM তৈরি করার ঠিক পরের ধাপ (`ssh` লগইন)** থেকে শুরু করে পুরো **Project Babel (v4.0 — All-Linux Python Edition)** সিস্টেমটি ২৪/৭ চালু করা এবং **Cloudflare R2** থেকে যেকোনো সময় রিস্টোর করার জন্য।
+এই গাইডটি তৈরি করা হয়েছে **Azure Portal থেকে VM তৈরি করার ঠিক পরের ধাপ (`ssh` লগইন)** থেকে শুরু করে পুরো **NogorOS (নগর) — Autonomous AI Civilization** সিস্টেমটি ২৪/৭ চালু করা এবং **Cloudflare R2** থেকে যেকোনো সময় রিস্টোর করার জন্য।
 
 ---
 
@@ -67,39 +67,41 @@ sudo bash infra/azure/provision-azure-vm.sh
 cd ~/babel
 sudo docker compose up -d --build
 ```
-এতে একসাথে চালু হবে:
-- **PostgreSQL 19.0 (`pgvector/pgvector:pg19`)**
-- **Project Babel Python Core (`FastAPI` + `Hamza Ali Mazari` + `6h Differential R2 Backup`)**
-- **Caddy Reverse Proxy** (`:80` / `:443`)
-- **২টি `Kali Linux Rolling` কন্টেইনার** (`Shuvo`, `Jannat`)
-- **১০টি `Ubuntu 24.04 LTS` কন্টেইনার** (`Diya`, `Rifat`, `Masfi`, `Durjoy`, `Prodipti`, `Prity`, `Borsha`, `Sourav`, `Riya`, `Rafi`)
-- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` ব্যাংক ল্যাব (`win2025-bank-lab`)** — Free 180-day Microsoft Evaluation License (`$0`), **`3 vCPU`, `8 GB RAM`** (`mem_limit: 10g`), `140 GB` thin-provisioned স্টোরেজ (**প্রতি এজেন্টের জন্য `5 GB` পার্সোনাল কোটা** `C:\BankLab\Agents\<agent_id>`-এ), OpenSSH, WinRM, Chocolatey, AD DS (`banklab.local`), Mailpit (SMTP `:25` / API `:8025`), IIS + `.NET 11` ASP.NET Core Hosting Bundle, এবং SQL Server Express (`.\SQLEXPRESS` / `BankLabDB`)।
+এতে একসাথে চালু হবে (সব কন্টেইনার `nogoros_*` নামে):
+- **PostgreSQL 19.0 (`pgvector/pgvector:pg19`)** — `nogoros_pg19`
+- **NogorOS Python Core (`FastAPI` + `Hamza Ali Mazari` + `6h Differential R2 Backup`)** — `nogoros_core_python`
+- **Caddy Reverse Proxy** (`:80` / `:443`, জিরো-বাফার SSE + স্ক্যানার পাথ ব্লকিং) — `nogoros_caddy_ingress`
+- **২টি `Kali Linux Rolling` কন্টেইনার** (`nogoros_linux_shuvo`, `nogoros_linux_jannat`)
+- **১০টি `Ubuntu 24.04 LTS` কন্টেইনার** (`nogoros_linux_diya`, `nogoros_linux_rifat`, `nogoros_linux_masfi`, `nogoros_linux_durjoy`, `nogoros_linux_prodipti`, `nogoros_linux_prity`, `nogoros_linux_borsha`, `nogoros_linux_sourav`, `nogoros_linux_riya`, `nogoros_linux_rafi`)
+- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` ব্যাংক ল্যাব (`nogoros_win2025_bank_lab` / `win2025-bank-lab`)** — Free 180-day Microsoft Evaluation License (`$0`), **`3 vCPU`, `8 GB RAM`** (`mem_limit: 10g`), `140 GB` thin-provisioned স্টোরেজ (**প্রতি এজেন্টের জন্য `5 GB` পার্সোনাল কোটা** `C:\BankLab\Agents\<agent_id>`-এ), OpenSSH, WinRM, Chocolatey, AD DS (`banklab.local`), IIS + `.NET 11` ASP.NET Core Hosting Bundle, এবং SQL Server Express (`.\SQLEXPRESS` / `BankLabDB`)।
+- **১টি Shared `Stalwart Mail Server` (`stalwartlabs/mail-server:v0.11.8`, কন্টেইনার `nogoros_stalwart_mail` / হোস্টনেম `stalwart-mail` ও `mail.banklab.local`)** — `habitat_lan_net`-এ এয়ার-গ্যাপড (PostgreSQL বা `.env`-এ অ্যাক্সেস নেই), `/mnt/babel-data/stalwart` ভলিউমে পারসিস্টেড; সব ১২টি Linux কন্টেইনার ও `win2025-bank-lab` থেকে SMTP (`:587`), IMAP (`:143`) ও JMAP (`:8080/jmap/`) অ্যাক্সেসযোগ্য এবং `mail_accounts` টেবিলে ম্যানেজড।
 
 ---
 
-## ধাপ ৪.১: Windows Server 2025 ব্যাকআপ (Cloudflare R2 রুট লেআউট) ও ইউনিভার্সাল GUI/Core রিস্টোর
+## ধাপ ৪.১: Windows Server 2025 ও Stalwart Mail ব্যাকআপ (Cloudflare R2 রুট লেআউট) ও ইউনিভার্সাল GUI/Core রিস্টোর
 
-- **লোকাল ফোল্ডার:** `<BACKUP_LOCAL_DIR>/windows_server/`
+- **লোকাল ফোল্ডার:** `<BACKUP_LOCAL_DIR>/windows_server/` এবং Stalwart ডেটা `/mnt/babel-data/stalwart` (`nogoros_core_python`-এ read-only মাউন্ট করা)
 - **Cloudflare R2 বাকেট রুট (`babel-backups`, কোনো `backups/` ফোল্ডার ছাড়াই):**
   - `dumps/latest.dump` (+ `prev_1..prev_3.dump`)
   - `windows_server/win2025_core_state_latest.tar.gz`, `win2025_core_state_prev_1.tar.gz`, `win2025_manifest.json`
+  - `stalwart_backup/stalwart_latest.tar.gz` (স্বয়ংক্রিয়ভাবে `/mnt/babel-data/stalwart` থেকে তৈরি ও R2-তে আপলোড হয়)
   - `agent_scripts_latest.tar.gz`, `logs/<Agent>.log`, `latest_pointer.json`
-- **প্রি-ব্যাকআপ পাওয়ারশেল হুক ও ক্লিন ফোল্ডার স্ট্রাকচার:** `infra/windows-server/backup-server-core.ps1` স্বয়ংক্রিয়ভাবে সব জাঙ্ক/ইনস্টলার বাদ দিয়ে `win2025_bank_lab_backup/` ফোল্ডারে (`01_AD_DS`, `02_Mailpit_Exchange`, `03_IIS_Config` + `wwwroot`, `04_SQL_Express`, `05_Event_Logs`, `06_BankLab_Workspace`, `restore-server-core.ps1`) প্যাক করে এবং `manager.py` সেটিকে `scp` দিয়ে টেনে এনে সরাসরি R2-তে আপলোড করে।
+- **প্রি-ব্যাকআপ পাওয়ারশেল হুক ও ক্লিন ফোল্ডার স্ট্রাকচার:** `infra/windows-server/backup-server-core.ps1` স্বয়ংক্রিয়ভাবে সব জাঙ্ক/ইনস্টলার বাদ দিয়ে `win2025_bank_lab_backup/` ফোল্ডারে (`01_AD_DS`, `02_Service_Inventory`, `03_IIS_Config` + `wwwroot`, `04_SQL_Express`, `05_Event_Logs`, `06_BankLab_Workspace`, `restore-server-core.ps1`) প্যাক করে এবং `manager.py` সেটিকে `scp` দিয়ে টেনে এনে সরাসরি R2-তে আপলোড করে (পুরোনো Mailpit/Exchange ব্যাকআপ বাদ দেওয়া হয়েছে — মেইল সার্ভার আলাদাভাবে `stalwart_backup/`-এ ব্যাকআপ হয়)।
 - **যেকোনো নতুন Windows Server (Desktop GUI বা Server Core)-এ ১ কমান্ডে রিস্টোর:**
   ```powershell
   powershell -ExecutionPolicy Bypass -File C:\OEM\restore-server-core.ps1 -BackupZip C:\BankLab\Backups\win2025_staging.zip
   ```
 - **কলোনি রিস্টোর (উইন্ডোজ ব্যাকআপসহ বা ছাড়া):**
   ```bash
-  sudo docker exec babel_core_python python scripts/restore_backup.py --source r2
-  sudo docker exec babel_core_python python scripts/restore_backup.py --source local --skip-windows
+  sudo docker exec nogoros_core_python python scripts/restore_backup.py --source r2
+  sudo docker exec nogoros_core_python python scripts/restore_backup.py --source local --skip-windows
   ```
 
 ### যাচাই করুন:
 ```bash
 sudo docker compose ps
-sudo docker exec babel_core_python python scripts/verify_apis.py
-sudo docker exec babel_core_python python scripts/run_backup.py --mode full
+sudo docker exec nogoros_core_python python scripts/verify_apis.py
+sudo docker exec nogoros_core_python python scripts/run_backup.py --mode full
 ```
 
 ---
@@ -116,12 +118,13 @@ sudo docker exec babel_core_python python scripts/run_backup.py --mode full
 ```bash
 # লাইভ লগ দেখা
 sudo docker compose logs -f babel-core
+sudo docker compose logs -f stalwart-mail
 
 # ম্যানুয়াল Differential বা Full ব্যাকআপ
-sudo docker exec babel_core_python python scripts/run_backup.py --mode diff
-sudo docker exec babel_core_python python scripts/run_backup.py --mode full
+sudo docker exec nogoros_core_python python scripts/run_backup.py --mode diff
+sudo docker exec nogoros_core_python python scripts/run_backup.py --mode full
 
 # নতুন কোনো VM-এ Cloudflare R2 থেকে সম্পূর্ণ Restore
-sudo docker exec babel_core_python python scripts/restore_backup.py --source r2
+sudo docker exec nogoros_core_python python scripts/restore_backup.py --source r2
 sudo docker compose restart babel-core
 ```
