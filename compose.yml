@@ -45,6 +45,7 @@ services:
       - /mnt/babel-data/stalwart:/mnt/babel-data/stalwart:ro
       - /mnt/babel-data/ssh:/mnt/babel-data/ssh:ro
       - /var/run/docker.sock:/var/run/docker.sock
+      - ./infra/windows-server:/app/infra/windows-server:ro
     networks:
       - control_plane_net
       - habitat_lan_net

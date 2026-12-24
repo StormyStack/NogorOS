@@ -21,8 +21,12 @@ from babel.habitat.os_gateway import ensure_habitat_directories, seed_shared_sna
 from babel.personas import AGENTS, sync_runtime_agents
 
 _SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "venv", ".git", "downloads", "temp"}
-_SKIP_WIN_EXTS = {".img", ".qcow2", ".raw", ".vhd", ".vhdx", ".vmdk", ".iso", ".fd", ".vars"}
+_SKIP_WIN_EXTS = {
+    ".img", ".qcow2", ".raw", ".vhd", ".vhdx", ".vmdk", ".iso", ".fd", ".vars",
+    ".boot", ".rom", ".mac", ".base", ".ver",
+}
 _MAX_SINGLE_FILE_BYTES = 25 * 1024 * 1024  # 25 MB cap per individual workspace file
+_MAX_WIN_BACKUP_FILE_BYTES = 500 * 1024 * 1024  # 500 MB cap for Windows Server backup archives
 
 LATEST_DUMP_NAME = "latest.dump"
 PREV_DUMP_NAMES = ("prev_1.dump", "prev_2.dump", "prev_3.dump")
@@ -34,17 +38,30 @@ JSON_DUMP_MAGIC = b"BABEL_JSON_DUMP_V1\n"
 # Dedicated Windows Server 2025 Datacenter Core backup layout
 WIN_BACKUP_SUBDIR = "windows_server"
 WIN_ARCHIVE_NAME = "win2025_core_state_latest.tar.gz"
+WIN_PREV_ARCHIVE_NAME = "win2025_core_state_prev_1.tar.gz"
+WIN_MANIFEST_NAME = "win2025_manifest.json"
+WIN_STAGING_ZIP_REL = Path("exports") / "win2025_staging.zip"
+ALLOWED_WIN_ARCHIVE_NAMES = (WIN_ARCHIVE_NAME, WIN_PREV_ARCHIVE_NAME)
+ALLOWED_WIN_BACKUP_FILES = (WIN_ARCHIVE_NAME, WIN_PREV_ARCHIVE_NAME, WIN_MANIFEST_NAME)
+
 STALWART_BACKUP_SUBDIR = "stalwart_backup"
 STALWART_ARCHIVE_NAME = "stalwart_latest.tar.gz"
 STALWART_DATA_DIR = Path("/mnt/babel-data/stalwart")
-WIN_PREV_ARCHIVE_NAME = "win2025_core_state_prev_1.tar.gz"
-WIN_MANIFEST_NAME = "win2025_manifest.json"
-ALLOWED_WIN_ARCHIVE_NAMES = (WIN_ARCHIVE_NAME, WIN_PREV_ARCHIVE_NAME)
-ALLOWED_WIN_BACKUP_FILES = (WIN_ARCHIVE_NAME, WIN_PREV_ARCHIVE_NAME, WIN_MANIFEST_NAME)
 
 
 def _utc_now() -> datetime:
     return settings.now_local()
+
+
+def _parse_iso_dt(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            pass
+    return datetime.now(timezone.utc)
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -61,6 +78,14 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
 def _safe_log_filename(agent_name: str, agent_id: str) -> str:
     clean = re.sub(r"[^A-Za-z0-9_-]+", "_", (agent_name or agent_id).strip()).strip("_")
     return f"{clean or agent_id}.log"
+
+
+def _is_within_directory(path: Path, base: Path) -> bool:
+    try:
+        path.resolve().relative_to(base.resolve())
+        return True
+    except ValueError:
+        return False
 
 
 def _collect_workspace_files() -> List[Tuple[str, Path]]:
@@ -88,7 +113,7 @@ def _collect_workspace_files() -> List[Tuple[str, Path]]:
             for fname in filenames:
                 fp = Path(dirpath) / fname
                 try:
-                    if fp.stat().st_size > _MAX_SINGLE_FILE_BYTES:
+                    if not fp.is_file() or fp.stat().st_size > _MAX_SINGLE_FILE_BYTES:
                         continue
                     rel = f"{prefix}/{fp.relative_to(base_dir).as_posix()}"
                     collected.append((rel, fp))
@@ -100,10 +125,15 @@ def _collect_workspace_files() -> List[Tuple[str, Path]]:
 def _build_scripts_archive_bytes() -> Tuple[bytes, int]:
     files = _collect_workspace_files()
     buf = io.BytesIO()
+    packed = 0
     with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=6) as tar:
         for rel, abs_fp in files:
-            tar.add(str(abs_fp), arcname=rel)
-    return buf.getvalue(), len(files)
+            try:
+                tar.add(str(abs_fp), arcname=rel)
+                packed += 1
+            except OSError:
+                continue
+    return buf.getvalue(), packed
 
 
 def _collect_windows_server_files() -> List[Tuple[str, Path]]:
@@ -116,11 +146,13 @@ def _collect_windows_server_files() -> List[Tuple[str, Path]]:
     for dirpath, dirnames, filenames in os.walk(win_root):
         dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
         for fname in filenames:
+            if fname.startswith(".") and fname.endswith(".tmp"):
+                continue
             if Path(fname).suffix.lower() in _SKIP_WIN_EXTS:
                 continue
             fp = Path(dirpath) / fname
             try:
-                if fp.stat().st_size > _MAX_SINGLE_FILE_BYTES:
+                if not fp.is_file() or fp.stat().st_size > _MAX_WIN_BACKUP_FILE_BYTES:
                     continue
                 rel = f"windows_server/{fp.relative_to(win_root).as_posix()}"
                 collected.append((rel, fp))
@@ -135,9 +167,21 @@ def _build_windows_archive_bytes() -> Tuple[bytes, int, List[str]]:
     components: List[str] = []
     with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=6) as tar:
         for rel, abs_fp in files:
-            tar.add(str(abs_fp), arcname=rel)
-            components.append(rel)
-    return buf.getvalue(), len(files), components
+            try:
+                tar.add(str(abs_fp), arcname=rel)
+                components.append(rel)
+            except OSError:
+                continue
+    return buf.getvalue(), len(components), components
+
+
+def _build_stalwart_archive_bytes() -> Optional[bytes]:
+    if not STALWART_DATA_DIR.exists():
+        return None
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=6) as tf:
+        tf.add(STALWART_DATA_DIR, arcname="stalwart")
+    return buf.getvalue()
 
 
 def _unpack_windows_archive(archive_bytes: bytes) -> int:
@@ -153,84 +197,14 @@ def _unpack_windows_archive(archive_bytes: bytes) -> int:
             if not rel_name.startswith("windows_server/"):
                 continue
             dest = (root / rel_name).resolve()
-            if not str(dest).startswith(str(win_root)):
+            if not _is_within_directory(dest, win_root):
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             extracted = tar.extractfile(member)
             if extracted is not None:
-                dest.write_bytes(extracted.read())
+                _atomic_write_bytes(dest, extracted.read())
                 restored += 1
     return restored
-
-
-async def _run_windows_prebackup_hook() -> Dict[str, Any]:
-    """
-    Runs the headless Windows Server 2025 Core application- & VSS-consistent
-    pre-backup export script on win2025-bank-lab (when running in azure_cluster).
-    Captures AD DS/GPO, IIS config, SQL Express .bak, Stalwart/service configs,
-    Security/Sysmon .evtx logs, and C:\\BankLab\\ workspace files.
-    """
-    if not settings.win_server_enabled or not settings.win_server_backup_enabled:
-        return {"hook_ran": False, "reason": "windows_server_backup_disabled"}
-    if settings.habitat_mode != "azure_cluster":
-        return {"hook_ran": False, "reason": "local_sandbox_mode"}
-
-    from babel.habitat.os_gateway import _exec_azure_windows_powershell
-
-    script_path = settings.root_dir / "infra" / "windows-server" / "backup-server-core.ps1"
-    if not script_path.exists():
-        return {"hook_ran": False, "reason": "hook_script_missing"}
-
-    ps_cmd = script_path.read_text(encoding="utf-8")
-    res = await _exec_azure_windows_powershell(ps_cmd)
-
-    pulled_zip = False
-    pull_err = ""
-    if res.get("exit_code", 1) == 0:
-        exports_dir = settings.win_server_storage_dir / "exports"
-        exports_dir.mkdir(parents=True, exist_ok=True)
-        local_zip = exports_dir / "win2025_staging.zip"
-        scp_args = [
-            "scp",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "StrictHostKeyChecking=no",
-            "-o",
-            "ConnectTimeout=8",
-            "-P",
-            str(settings.win_server_ssh_port),
-        ]
-        if settings.win_server_ssh_key_path:
-            scp_args.extend(["-i", settings.win_server_ssh_key_path])
-        scp_args.extend(
-            [
-                f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/BankLab/Backups/win2025_staging.zip",
-                str(local_zip),
-            ]
-        )
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *scp_args,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, err = await asyncio.wait_for(proc.communicate(), timeout=45.0)
-            if proc.returncode == 0 and local_zip.exists():
-                pulled_zip = True
-            else:
-                pull_err = err.decode("utf-8", errors="replace").strip()[:300]
-        except Exception as exc:
-            pull_err = str(exc)[:300]
-
-    return {
-        "hook_ran": True,
-        "exit_code": res.get("exit_code", 1),
-        "pulled_zip": pulled_zip,
-        "pull_error": pull_err,
-        "stdout": (res.get("stdout") or "")[:400],
-        "stderr": (res.get("stderr") or "")[:400],
-    }
 
 
 def _unpack_scripts_archive(archive_bytes: bytes) -> int:
@@ -240,15 +214,129 @@ def _unpack_scripts_archive(archive_bytes: bytes) -> int:
         for member in tar.getmembers():
             if not member.isfile():
                 continue
-            dest = (root / member.name).resolve()
-            if not str(dest).startswith(str(root)):
+            rel_name = member.name.lstrip("/")
+            dest = (root / rel_name).resolve()
+            if not _is_within_directory(dest, root):
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             extracted = tar.extractfile(member)
             if extracted is not None:
-                dest.write_bytes(extracted.read())
+                _atomic_write_bytes(dest, extracted.read())
                 restored += 1
     return restored
+
+
+def _find_windows_backup_script() -> Tuple[Optional[Path], List[str]]:
+    candidates = [
+        settings.root_dir / "infra" / "windows-server" / "backup-server-core.ps1",
+        settings.root_dir.parent / "infra" / "windows-server" / "backup-server-core.ps1",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path, [str(p) for p in candidates]
+    return None, [str(p) for p in candidates]
+
+
+async def _scp_pull_windows_zip(local_zip: Path) -> Tuple[bool, str]:
+    """
+    Pulls C:/BankLab/Backups/win2025_staging.zip from Windows OpenSSH into a temp file
+    and atomically moves it into place. Tries legacy SCP (-O) first, then SFTP-style
+    leading-slash path (/C:/...) for OpenSSH 9.0+ compatibility.
+    """
+    local_zip.parent.mkdir(parents=True, exist_ok=True)
+    tmp_zip = local_zip.with_name(f".{local_zip.name}.tmp")
+    remote_host = f"{settings.win_server_admin_user}@{settings.win_server_host}"
+
+    base_opts = [
+        "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "ConnectTimeout=10",
+        "-P", str(settings.win_server_ssh_port),
+    ]
+    if settings.win_server_ssh_key_path:
+        base_opts.extend(["-i", settings.win_server_ssh_key_path])
+
+    attempts = [
+        ["scp", "-O", *base_opts, f"{remote_host}:C:/BankLab/Backups/win2025_staging.zip", str(tmp_zip)],
+        ["scp", *base_opts, f"{remote_host}:/C:/BankLab/Backups/win2025_staging.zip", str(tmp_zip)],
+    ]
+
+    last_err = ""
+    for scp_args in attempts:
+        tmp_zip.unlink(missing_ok=True)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *scp_args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, err = await asyncio.wait_for(proc.communicate(), timeout=180.0)
+            if proc.returncode == 0 and tmp_zip.exists() and tmp_zip.stat().st_size > 0:
+                os.replace(tmp_zip, local_zip)
+                return True, ""
+            last_err = err.decode("utf-8", errors="replace").strip()[:300] or f"scp exited with code {proc.returncode}"
+        except Exception as exc:
+            last_err = str(exc)[:300]
+        finally:
+            tmp_zip.unlink(missing_ok=True)
+
+    return False, last_err
+
+
+async def _run_windows_prebackup_hook() -> Dict[str, Any]:
+    """
+    Runs the headless Windows Server 2025 Core application- & VSS-consistent
+    pre-backup export script on win2025-bank-lab (when running in azure_cluster).
+    Captures AD DS/GPO, IIS config, SQL Express .bak, service configs,
+    Security/Sysmon .evtx logs, and C:\BankLab\ workspace files.
+    """
+    if not settings.win_server_enabled or not settings.win_server_backup_enabled:
+        return {"hook_ran": False, "reason": "windows_server_backup_disabled"}
+    if settings.habitat_mode != "azure_cluster":
+        return {"hook_ran": False, "reason": "local_sandbox_mode"}
+
+    from babel.habitat.os_gateway import _exec_azure_windows_powershell
+
+    script_path, checked_paths = _find_windows_backup_script()
+    if script_path is None:
+        return {
+            "hook_ran": False,
+            "reason": "hook_script_missing",
+            "checked_paths": checked_paths,
+        }
+
+    ps_cmd = script_path.read_text(encoding="utf-8")
+    try:
+        res = await _exec_azure_windows_powershell(ps_cmd)
+    except Exception as exc:
+        return {
+            "hook_ran": True,
+            "exit_code": 1,
+            "pulled_zip": False,
+            "pull_error": f"powershell execution failed: {str(exc)[:260]}",
+            "stdout": "",
+            "stderr": str(exc)[:400],
+        }
+
+    pulled_zip = False
+    pull_err = ""
+    zip_size_bytes = 0
+    if res.get("exit_code", 1) == 0:
+        local_zip = settings.win_server_storage_dir / WIN_STAGING_ZIP_REL
+        pulled_zip, pull_err = await _scp_pull_windows_zip(local_zip)
+        if pulled_zip and local_zip.exists():
+            zip_size_bytes = local_zip.stat().st_size
+
+    return {
+        "hook_ran": True,
+        "script_path": str(script_path),
+        "exit_code": res.get("exit_code", 1),
+        "pulled_zip": pulled_zip,
+        "zip_size_bytes": zip_size_bytes,
+        "pull_error": pull_err,
+        "stdout": (res.get("stdout") or "")[:400],
+        "stderr": (res.get("stderr") or "")[:400],
+    }
 
 
 async def _export_full_db_payload() -> Dict[str, Any]:
@@ -274,7 +362,13 @@ async def _export_full_db_payload() -> Dict[str, Any]:
                 "relationships": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM relationships")],
                 "life_events": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM life_events ORDER BY id ASC")],
                 "shared_file_events": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM shared_file_events ORDER BY id ASC")],
-                "knowledge_facts": [_serialize_row(r) for r in await conn.fetch("SELECT id, subject, predicate, object, category, status, confidence, source_agent_id, created_at, updated_at FROM knowledge_facts ORDER BY id ASC")],
+                "knowledge_facts": [
+                    _serialize_row(r)
+                    for r in await conn.fetch(
+                        "SELECT id, subject, predicate, object, category, status, confidence, source_agent_id, created_at, updated_at "
+                        "FROM knowledge_facts ORDER BY id ASC"
+                    )
+                ],
                 "agent_tools": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM agent_tools")],
                 "relationship_memories": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM relationship_memories ORDER BY id ASC")],
                 "hamza_reports": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM hamza_reports ORDER BY id ASC")],
@@ -339,7 +433,7 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                           last_activity_at = EXCLUDED.last_activity_at, message_count = EXCLUDED.message_count
                         """,
                         ch["id"], ch["type"], ch["name"], json.dumps(ch["participants"]),
-                        datetime.fromisoformat(ch["last_activity_at"]), int(ch["message_count"]),
+                        _parse_iso_dt(ch.get("last_activity_at")), int(ch.get("message_count", 0)),
                     )
                 for o in db_payload.get("os_command_logs", []):
                     await conn.execute(
@@ -355,7 +449,7 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         o.get("purpose", ""), o["command"], int(o["exit_code"]),
                         o.get("stdout_snippet", ""), o.get("stderr_snippet", ""),
                         int(o.get("storage_used_bytes", 0)), int(o.get("step_number", 1)),
-                        datetime.fromisoformat(o["created_at"]),
+                        _parse_iso_dt(o.get("created_at")),
                     )
                 for m in db_payload.get("messages", []):
                     await conn.execute(
@@ -371,7 +465,7 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         m["content"], m.get("reasoning", ""), m.get("plan_note", ""),
                         m.get("subtext", ""), m.get("provider_used", "gemini"),
                         m.get("model_used", ""), m.get("os_action_id"),
-                        bool(m.get("is_event", False)), datetime.fromisoformat(m["created_at"]),
+                        bool(m.get("is_event", False)), _parse_iso_dt(m.get("created_at")),
                     )
                 for mem_row in db_payload.get("agent_memories", []):
                     emb = mem_row.get("embedding")
@@ -389,7 +483,7 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         mem_row["summary_text"], json.dumps(mem_row["witnesses"]),
                         emb if isinstance(emb, str) else None,
                         int(mem_row.get("importance", 6)), mem_row.get("memory_kind", "episodic"),
-                        datetime.fromisoformat(mem_row["created_at"]),
+                        _parse_iso_dt(mem_row.get("created_at")),
                     )
                 for rel in db_payload.get("relationships", []):
                     await conn.execute(
@@ -408,7 +502,7 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         int(rel["affinity"]), int(rel.get("trust", 30)), int(rel.get("romance", 0)),
                         rel.get("status", "stranger"), rel["vibe"],
                         rel.get("last_interaction_note", ""), int(rel.get("dm_count", 0)),
-                        datetime.fromisoformat(rel["updated_at"]),
+                        _parse_iso_dt(rel.get("updated_at")),
                     )
                 for ev in db_payload.get("life_events", []):
                     await conn.execute(
@@ -420,7 +514,7 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         """,
                         int(ev["id"]), ev["event_type"], json.dumps(ev.get("actor_ids", [])),
                         ev["title"], ev.get("description", ""), json.dumps(ev.get("metadata", {})),
-                        datetime.fromisoformat(ev["created_at"]),
+                        _parse_iso_dt(ev.get("created_at")),
                     )
                 for sev in db_payload.get("shared_file_events", []):
                     await conn.execute(
@@ -434,7 +528,21 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         int(sev["id"]), sev["action"], sev["file_path"],
                         sev.get("author_id", "colony"), sev.get("author_name", "Colony"),
                         int(sev.get("size_bytes", 0)), sev.get("sha256", ""),
-                        sev.get("summary", ""), datetime.fromisoformat(sev["created_at"]),
+                        sev.get("summary", ""), _parse_iso_dt(sev.get("created_at")),
+                    )
+                for kf in db_payload.get("knowledge_facts", []):
+                    await conn.execute(
+                        """
+                        INSERT INTO knowledge_facts
+                        (id, subject, predicate, object, category, status, confidence, source_agent_id, created_at, updated_at)
+                        OVERRIDING SYSTEM VALUE
+                        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::timestamptz,$10::timestamptz)
+                        ON CONFLICT (id) DO NOTHING
+                        """,
+                        int(kf["id"]), kf["subject"], kf["predicate"], kf["object"],
+                        kf.get("category", "general"), kf.get("status", "active"),
+                        float(kf.get("confidence", 0.8)), kf.get("source_agent_id"),
+                        _parse_iso_dt(kf.get("created_at")), _parse_iso_dt(kf.get("updated_at")),
                     )
                 for rep in db_payload.get("hamza_reports", []):
                     await conn.execute(
@@ -451,7 +559,7 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         json.dumps(rep.get("social_highlights", [])),
                         json.dumps(rep.get("os_activity_highlights", [])),
                         int(rep.get("messages_analyzed", 0)),
-                        datetime.fromisoformat(rep["created_at"]),
+                        _parse_iso_dt(rep.get("created_at")),
                     )
                 for ch_msg in db_payload.get("hamza_chats", []):
                     await conn.execute(
@@ -462,11 +570,12 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         ON CONFLICT (id) DO NOTHING
                         """,
                         int(ch_msg["id"]), ch_msg["role"], ch_msg["content"],
-                        datetime.fromisoformat(ch_msg["created_at"]),
+                        _parse_iso_dt(ch_msg.get("created_at")),
                     )
                 for tbl in (
                     "messages", "os_command_logs", "agent_memories",
-                    "life_events", "shared_file_events", "hamza_reports", "hamza_chats",
+                    "life_events", "shared_file_events", "knowledge_facts",
+                    "hamza_reports", "hamza_chats",
                 ):
                     await conn.execute(
                         f"SELECT setval(pg_get_serial_sequence('{tbl}', 'id'), "
@@ -580,6 +689,8 @@ class FixedLayoutBackupManager:
       - dumps/latest.dump + prev_1.dump .. prev_3.dump (strictly max 4 .dump files)
       - agent_scripts_latest.tar.gz (single overwritten workspace + /shared archive)
       - logs/<AgentName>.log (single logs/ folder with one file per agent)
+      - windows_server/win2025_core_state_latest.tar.gz + prev_1 + manifest
+      - stalwart_backup/stalwart_latest.tar.gz (when mounted)
       - latest_pointer.json (compact metadata pointer)
     Automatically deletes legacy full_cycle_*/diff_cycle_*/timestamped archives.
     """
@@ -675,7 +786,6 @@ class FixedLayoutBackupManager:
                 shutil.rmtree(entry, ignore_errors=True)
                 removed.append(f"logs/{entry.name}/")
 
-        # Whitelist dedicated windows_server/ folder; prune only stray unknown files inside it
         win_dir = self._windows_backup_dir()
         for entry in list(win_dir.iterdir()):
             if entry.is_file() and entry.name not in ALLOWED_WIN_BACKUP_FILES:
@@ -783,20 +893,29 @@ class FixedLayoutBackupManager:
                 )
                 win_allowed.add(f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}")
                 win_allowed.add(f"{WIN_BACKUP_SUBDIR}/{WIN_MANIFEST_NAME}")
-
-            # Upload Stalwart Mail Server backup (stalwart_backup/stalwart_latest.tar.gz) if mounted
-            stalwart_allowed: set[str] = set()
-            if STALWART_DATA_DIR.exists():
-                import io, tarfile
-
-                buf = io.BytesIO()
-                with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-                    tf.add(STALWART_DATA_DIR, arcname="stalwart")
-                stalwart_bytes = buf.getvalue()
-                stalwart_key = f"{STALWART_BACKUP_SUBDIR}/{STALWART_ARCHIVE_NAME}"
+            elif win_manifest_bytes is not None:
+                # Hook failed and we preserved previous archive(s) — still sync manifest and keep existing archives
                 await r2_client.put_bytes(
-                    stalwart_key, stalwart_bytes, "application/gzip"
+                    f"{WIN_BACKUP_SUBDIR}/{WIN_MANIFEST_NAME}",
+                    win_manifest_bytes,
+                    "application/json",
                 )
+                win_allowed.update(
+                    f"{WIN_BACKUP_SUBDIR}/{wf}" for wf in ALLOWED_WIN_BACKUP_FILES
+                )
+
+            # Upload Stalwart Mail Server backup (best-effort so it never blocks core R2 sync)
+            stalwart_allowed: set[str] = set()
+            stalwart_key = f"{STALWART_BACKUP_SUBDIR}/{STALWART_ARCHIVE_NAME}"
+            try:
+                stalwart_bytes = await asyncio.to_thread(_build_stalwart_archive_bytes)
+                if stalwart_bytes:
+                    await r2_client.put_bytes(
+                        stalwart_key, stalwart_bytes, "application/gzip"
+                    )
+                    stalwart_allowed.add(stalwart_key)
+            except Exception as exc:
+                print(f"[Backup Warning] Stalwart R2 upload skipped: {exc}")
                 stalwart_allowed.add(stalwart_key)
 
             await r2_client.put_bytes(
@@ -811,8 +930,6 @@ class FixedLayoutBackupManager:
                 *(f"logs/{fn}" for fn in log_files.keys()),
                 *win_allowed,
                 *stalwart_allowed,
-                f"{STALWART_BACKUP_SUBDIR}/{STALWART_ARCHIVE_NAME}",
-                *(f"{WIN_BACKUP_SUBDIR}/{wf}" for wf in ALLOWED_WIN_BACKUP_FILES),
             }
             existing = await r2_client.list_objects(prefix="")
             for obj in existing:
@@ -823,8 +940,9 @@ class FixedLayoutBackupManager:
         except Exception as exc:
             return False, str(exc)[:220]
 
-    async def _build_dump_bytes(self) -> Tuple[bytes, str, Dict[str, int]]:
-        db_payload = await _export_full_db_payload()
+    async def _build_dump_bytes(
+        self, db_payload: Dict[str, Any]
+    ) -> Tuple[bytes, str, Dict[str, int]]:
         row_counts = {k: len(v) for k, v in db_payload.items()}
 
         pg_bytes = await _create_pg_dump_bytes()
@@ -832,14 +950,16 @@ class FixedLayoutBackupManager:
             return pg_bytes, "pg_dump_fc", row_counts
 
         # Clean fallback dump format when PostgreSQL or pg_dump isn't available locally
-        compressed = gzip.compress(
-            json.dumps(db_payload, ensure_ascii=False).encode("utf-8"), compresslevel=6
-        )
-        return JSON_DUMP_MAGIC + compressed, "json_gzip_dump", row_counts
+        def _compress_json() -> bytes:
+            raw = json.dumps(db_payload, ensure_ascii=False).encode("utf-8")
+            return JSON_DUMP_MAGIC + gzip.compress(raw, compresslevel=6)
 
-    async def _write_per_agent_logs(self) -> Dict[str, bytes]:
+        return await asyncio.to_thread(_compress_json), "json_gzip_dump", row_counts
+
+    async def _write_per_agent_logs(
+        self, db_payload: Dict[str, Any]
+    ) -> Dict[str, bytes]:
         logs_dir = self._logs_dir()
-        db_payload = await _export_full_db_payload()
         all_os_logs = db_payload.get("os_command_logs", [])
         all_msgs = db_payload.get("messages", [])
 
@@ -852,10 +972,9 @@ class FixedLayoutBackupManager:
             ag_msgs = [m for m in all_msgs if m.get("sender_id") == ag.id]
             text = _format_agent_log(ag.name, ag.id, ag_os, ag_msgs)
             data = text.encode("utf-8")
-            (logs_dir / fname).write_bytes(data)
+            _atomic_write_bytes(logs_dir / fname, data)
             log_bytes_map[fname] = data
 
-        # Remove stale log files only if they aren't current agents? Keep clean set of active agents.
         for entry in list(logs_dir.iterdir()):
             if entry.is_file() and entry.name not in valid_names:
                 entry.unlink(missing_ok=True)
@@ -866,20 +985,23 @@ class FixedLayoutBackupManager:
             now = _utc_now()
             removed_legacy = self._cleanup_legacy_local_files()
 
+            # Export DB payload once and reuse for both dump and per-agent logs
+            db_payload = await _export_full_db_payload()
+
             # 1. Database dump: rotate strictly to latest.dump + prev_1..prev_3.dump (max 4)
-            dump_bytes, dump_format, row_counts = await self._build_dump_bytes()
+            dump_bytes, dump_format, row_counts = await self._build_dump_bytes(db_payload)
             dump_sha = _sha256_bytes(dump_bytes)
             self._rotate_local_dumps()
             dumps_dir = self._dumps_dir()
             _atomic_write_bytes(dumps_dir / LATEST_DUMP_NAME, dump_bytes)
 
             # 2. Single workspace/scripts archive (atomically overwritten in place)
-            scripts_bytes, files_packed = _build_scripts_archive_bytes()
+            scripts_bytes, files_packed = await asyncio.to_thread(_build_scripts_archive_bytes)
             scripts_sha = _sha256_bytes(scripts_bytes)
             _atomic_write_bytes(self._root_dir() / SCRIPTS_ARCHIVE_NAME, scripts_bytes)
 
             # 3. Per-agent logs inside one logs/ folder
-            log_files = await self._write_per_agent_logs()
+            log_files = await self._write_per_agent_logs(db_payload)
 
             # 3b. Dedicated Windows Server 2025 Core backup (windows_server/)
             win_meta: Optional[Dict[str, Any]] = None
@@ -887,14 +1009,45 @@ class FixedLayoutBackupManager:
             win_manifest_bytes: Optional[bytes] = None
             if settings.win_server_enabled and settings.win_server_backup_enabled:
                 hook_info = await _run_windows_prebackup_hook()
-                win_archive_bytes, win_files_packed, win_components = _build_windows_archive_bytes()
-                win_sha = _sha256_bytes(win_archive_bytes)
-                self._rotate_local_windows_backups()
-                win_dir = self._windows_backup_dir()
-                _atomic_write_bytes(win_dir / WIN_ARCHIVE_NAME, win_archive_bytes)
-                prev_win_path = win_dir / WIN_PREV_ARCHIVE_NAME
-                prev_win_sha = _sha256_bytes(prev_win_path.read_bytes()) if prev_win_path.exists() else ""
+                staging_zip_path = settings.win_server_storage_dir / WIN_STAGING_ZIP_REL
+                hook_ok = (
+                    hook_info.get("pulled_zip") is True
+                    or settings.habitat_mode != "azure_cluster"
+                    or (staging_zip_path.exists() and staging_zip_path.stat().st_size > 0)
+                )
 
+                win_dir = self._windows_backup_dir()
+                existing_latest = win_dir / WIN_ARCHIVE_NAME
+                existing_prev = win_dir / WIN_PREV_ARCHIVE_NAME
+
+                win_files_packed = 0
+                win_components: List[str] = []
+                if hook_ok:
+                    built_bytes, win_files_packed, win_components = await asyncio.to_thread(
+                        _build_windows_archive_bytes
+                    )
+                    if win_files_packed > 0:
+                        win_archive_bytes = built_bytes
+                        self._rotate_local_windows_backups()
+                        _atomic_write_bytes(existing_latest, win_archive_bytes)
+                    else:
+                        print("[Backup Warning] Windows backup directory had 0 eligible files; keeping previous archive.")
+                else:
+                    print(f"[Backup Warning] Windows pre-backup hook failed ({hook_info}); preserving previous archive.")
+
+                latest_archive_meta = None
+                if existing_latest.exists():
+                    latest_bytes = win_archive_bytes if win_archive_bytes is not None else existing_latest.read_bytes()
+                    latest_archive_meta = {
+                        "file_name": WIN_ARCHIVE_NAME,
+                        "local_path": f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
+                        "r2_key": f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
+                        "size_bytes": len(latest_bytes),
+                        "sha256": _sha256_bytes(latest_bytes),
+                        "files_packed": win_files_packed,
+                    }
+
+                prev_win_sha = _sha256_bytes(existing_prev.read_bytes()) if existing_prev.exists() else ""
                 win_manifest = {
                     "hostname": settings.win_server_host,
                     "edition": settings.win_server_edition,
@@ -910,14 +1063,8 @@ class FixedLayoutBackupManager:
                         "C:\\BankLab Workspace",
                     ],
                     "prebackup_hook": hook_info,
-                    "latest_archive": {
-                        "file_name": WIN_ARCHIVE_NAME,
-                        "local_path": f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
-                        "r2_key": f"{WIN_BACKUP_SUBDIR}/{WIN_ARCHIVE_NAME}",
-                        "size_bytes": len(win_archive_bytes),
-                        "sha256": win_sha,
-                        "files_packed": win_files_packed,
-                    },
+                    "archive_updated": win_archive_bytes is not None,
+                    "latest_archive": latest_archive_meta,
                     "previous_archive": (
                         {
                             "file_name": WIN_PREV_ARCHIVE_NAME,
@@ -935,7 +1082,9 @@ class FixedLayoutBackupManager:
                 win_meta = {
                     "dir": f"{WIN_BACKUP_SUBDIR}/",
                     "r2_prefix": f"{WIN_BACKUP_SUBDIR}/",
-                    "latest_archive": win_manifest["latest_archive"],
+                    "archive_updated": win_archive_bytes is not None,
+                    "prebackup_hook": hook_info,
+                    "latest_archive": latest_archive_meta,
                     "previous_archive": win_manifest["previous_archive"],
                     "manifest_file": WIN_MANIFEST_NAME,
                     "manifest_sha256": _sha256_bytes(win_manifest_bytes),
@@ -959,7 +1108,7 @@ class FixedLayoutBackupManager:
                 )
 
             pointer = {
-                "version": "5.1",
+                "version": "5.2",
                 "layout": "fixed",
                 "updated_at": now.isoformat(),
                 "db_backend": get_db_backend(),
@@ -1133,7 +1282,7 @@ class FixedLayoutBackupManager:
                 if _sha256_bytes(scripts_bytes) != expected_scripts_sha:
                     raise RuntimeError("SHA-256 mismatch for agent_scripts_latest.tar.gz")
                 scripts_verified = True
-            files_restored = _unpack_scripts_archive(scripts_bytes)
+            files_restored = await asyncio.to_thread(_unpack_scripts_archive, scripts_bytes)
 
             win_restored = ""
             win_verified = False
@@ -1151,7 +1300,7 @@ class FixedLayoutBackupManager:
                     exp_wsha = expected_win_hashes.get(wname, "")
                     if exp_wsha and _sha256_bytes(wbytes) != exp_wsha:
                         continue
-                    win_files_restored = _unpack_windows_archive(wbytes)
+                    win_files_restored = await asyncio.to_thread(_unpack_windows_archive, wbytes)
                     win_restored = wname
                     win_verified = bool(exp_wsha)
                     break
