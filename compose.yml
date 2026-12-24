@@ -284,6 +284,7 @@ services:
       - /mnt/babel-data/stalwart:/opt/stalwart-mail
     networks:
       habitat_lan_net:
+        ipv4_address: 172.29.0.200
         aliases:
           - stalwart-mail
           - mail.banklab.local
