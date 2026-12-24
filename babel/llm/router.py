@@ -93,13 +93,11 @@ class MultiLlmRouter:
 
     WEIGHTED_RING: List[str] = [
         "gemini",
-        "cerebras",
         "groq",
         "gemini",
         "cloudflare",
         "zai",
         "gemini",
-        "cerebras",
         "groq",
         "cohere",
         "cloudflare",

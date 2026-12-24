@@ -234,16 +234,6 @@ def load_config() -> AppConfig:
             ),
             daily_budget=50,
         ),
-        "cerebras": ProviderSetting(
-            name="cerebras",
-            api_key=os.getenv("CEREBRAS_API_KEY", "").strip(),
-            base_url=os.getenv("CEREBRAS_BASE_URL", "https://api.cerebras.ai/v1").rstrip("/"),
-            models=_split_csv(
-                os.getenv("CEREBRAS_MODELS"),
-                ["gpt-oss-120b", "qwen-3.8-27b"],
-            ),
-            daily_budget=100,
-        ),
     }
     return cfg
 
