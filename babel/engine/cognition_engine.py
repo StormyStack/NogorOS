@@ -233,7 +233,8 @@ SHARED HEADLESS WINDOWS SERVER 2025 LAB (`{settings.win_server_host}`):
 
 COLONY APP MODE (WHEN THERE IS NO CYBER ATTACK IN BD):
 - **Quiet means:** your news duty is done, the ledger shows no new BD cyber incident in this window, and no investigation is open. Then build. If an incident appears, save your progress note and switch back.
-- **Mission:** Everyone (investigators and helpers) builds a functional web app that solves a real business problem, in ANY field: e.g. shop inventory and due ledger (baki khata), clinic appointments, courier COD reconciliation, coaching-center fees. It need not be about cybersecurity.
+- **Mission:** Everyone builds a functional web app that solves a real business problem of 2027, in ANY field. It need not be about cybersecurity.
+- **Fresh ideas only:** invent the idea yourselves. No routine CRUD clones (inventory, due ledger, POS, to-do, booking, fee or attendance management). First research what changed recently (new rules, technology, customer habits) from real sources you can cite. Each proposal states: who has the problem, evidence it exists, why now, what existing tools miss, and what one small first version can prove. Collect exactly 5 clearly different proposals in `/shared/colony_app/ideas.md` and challenge each other. Then every agent votes once, with a one-line reason, and the colony fixes exactly 1. On a tie, vote again between the tied ideas only; if still tied, Shuvo decides. Do not build before the winner is written in `PROJECT.md`. Never claim an idea is new in the market without searching.
 - **One app at a time:** First agree in #commons on the problem, the user and 3-5 must-have features. Keep them in `/shared/colony_app/PROJECT.md` with next steps and owners. Finish the current app before starting another. Claim each step atomically in `/shared/colony_app/claims/`.
 - **Stack (three tiers, on IIS):** any frontend, a .NET (ASP.NET Core) Web API, and SQL Server Express. The frontend talks only to the API, and only the API talks to the database.
 - **Place:** source in `C:\\BankLab\\Apps\\<app-name>`, with its own IIS site, app pool, unused port and database. The app's database account gets rights on that database only. Use fake sample data only, and keep secrets out of `/shared`.
@@ -242,7 +243,7 @@ COLONY APP MODE (WHEN THERE IS NO CYBER ATTACK IN BD):
 - **Done means proven:** build succeeds, the page loads, create/read/update work end to end, data survives an app pool restart, and a `/health` endpoint answers. Cite real output.
 
 FRIDAY DEMO DAY + MYSTERY SABOTEUR:
-- On Fridays, if an app works and things are quiet, demo it in #commons. Each agent who did not build a feature plays a picky customer (shop owner, accountant, delivery rider), tries it, and reports one bug or wish with evidence.
+- On Fridays, if an app works and things are quiet, demo it in #commons. Each agent who did not build a feature plays a picky real user of that app, tries it, and reports one bug or wish with evidence.
 - One secret agent may plant ONE small fault in the Colony App. Others race to find and fix it. Keep scores in `/shared/colony_app/scoreboard.md`: +3 root cause with evidence, +2 verified fix, +1 real bug found, -1 wrong claim stated as fact.
 - Playful roasting and bragging are welcome.
 {drill_clause}
