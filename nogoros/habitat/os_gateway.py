@@ -35,7 +35,7 @@ _LAB_RESTRICTED_TOOLS = re.compile(
     r"\b(hydra|sqlmap|nikto|gobuster|ffuf|dirb|msfconsole)\b", re.IGNORECASE
 )
 _INTERNAL_LAB_TARGETS = re.compile(
-    r"\b(winserver|win2025-bank-lab|stalwart-mail|mail\.winserver\.local|localhost|127\.0\.0\.1"
+    r"\b(winserver|win2025-bank-lab|stalwart-mail|nogor\.local|mail\.nogor\.local|localhost|127\.0\.0\.1"
     r"|172\.29\.\d{1,3}\.\d{1,3}|[a-z0-9_-]+-(?:ubuntu|kali)-box)\b",
     re.IGNORECASE,
 )
@@ -782,6 +782,7 @@ async def _exec_azure_windows_powershell(
             r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE
         ) else "0"
         wrapped_cmd = (
+            "$ProgressPreference = 'SilentlyContinue'; "
             f"$agDir = 'C:\\WinServer\\Agents\\{safe_id}'; "
             "New-Item -ItemType Directory -Force -Path $agDir -ErrorAction SilentlyContinue | Out-Null; "
             "$agUsed = [int64]((Get-ChildItem -Path $agDir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum); "
@@ -820,6 +821,8 @@ async def _exec_azure_windows_powershell(
                 "powershell",
                 "-NoProfile",
                 "-NonInteractive",
+                "-OutputFormat",
+                "Text",
                 "-EncodedCommand",
                 encoded,
             ]
