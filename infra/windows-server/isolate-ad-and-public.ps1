@@ -276,31 +276,21 @@ foreach ($kp in @(
 }
 
 if ($pubKey) {
-    Set-StrictDirectoryAcl -Path $agentKeysDir -AccessRules @(
-        @{ Identity = "NT AUTHORITY\SYSTEM"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone },
-        @{ Identity = "BUILTIN\Administrators"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone }
-    )
+    $domKeysDir = Join-Path $agentKeysDir ($acctPrefix.ToLower())
+    foreach ($kd in @($agentKeysDir, $domKeysDir)) {
+        Set-StrictDirectoryAcl -Path $kd -AccessRules @(
+            @{ Identity = "NT AUTHORITY\SYSTEM"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone },
+            @{ Identity = "BUILTIN\Administrators"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone }
+        )
+    }
     $asciiNoBom = New-Object System.Text.ASCIIEncoding
     foreach ($ag in $AgentList) {
-        $keyFile = Join-Path $agentKeysDir "$ag.pub"
-        [System.IO.File]::WriteAllText($keyFile, ($pubKey + "`n"), $asciiNoBom)
-        try {
-            $fAcl = New-Object System.Security.AccessControl.FileSecurity
-            $fAcl.SetAccessRuleProtection($true, $false)
-            $fAcl.SetOwner([System.Security.Principal.NTAccount]"BUILTIN\Administrators")
-            foreach ($entry in @(
-                @("NT AUTHORITY\SYSTEM", "FullControl"),
-                @("BUILTIN\Administrators", "FullControl"),
-                @("$acctPrefix\$ag", "Read")
-            )) {
-                $r = New-Object System.Security.AccessControl.FileSystemAccessRule(
-                    $entry[0], $entry[1], $InheritNone, $PropNone, "Allow"
-                )
-                $fAcl.AddAccessRule($r)
-            }
-            Set-Acl -Path $keyFile -AclObject $fAcl
-        } catch {
-            Write-Output "SSH key ACL note ($ag): $($_.Exception.Message)"
+        foreach ($keyFile in @(
+            (Join-Path $agentKeysDir "$ag.pub"),
+            (Join-Path $domKeysDir "$ag.pub")
+        )) {
+            [System.IO.File]::WriteAllText($keyFile, ($pubKey + "`n"), $asciiNoBom)
+            icacls $keyFile /inheritance:r /grant "NT AUTHORITY\SYSTEM:F" /grant "BUILTIN\Administrators:F" | Out-Null
         }
     }
 
