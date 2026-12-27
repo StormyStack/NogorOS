@@ -117,7 +117,7 @@ class AppConfig:
 
     # Shared Headless Windows Server 2025 Datacenter (Server Core — No GUI, Free 180-day Eval)
     win_server_enabled: bool = os.getenv("WIN_SERVER_ENABLED", "true").lower() != "false"
-    win_server_host: str = os.getenv("WIN_SERVER_HOST", "win2025-bank-lab").strip()
+    win_server_host: str = os.getenv("WIN_SERVER_HOST", "winserver").strip()
     win_server_ssh_port: int = int(os.getenv("WIN_SERVER_SSH_PORT", "22"))
     win_server_winrm_port: int = int(os.getenv("WIN_SERVER_WINRM_PORT", "5985"))
     win_server_admin_user: str = os.getenv("WIN_SERVER_ADMIN_USER", "babeladmin").strip()

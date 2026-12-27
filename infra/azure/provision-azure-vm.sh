@@ -60,7 +60,7 @@ if ! mountpoint -q "${WIN_MNT}"; then
 fi
 mkdir -p "${WIN_MNT}/lab" "${WIN_MNT}/scripts" "${WIN_MNT}/exports" "${WIN_MNT}/logs"
 
-echo "[6/7] Generating SSH keypair for babel-core -> win2025-bank-lab (public key only exposed to Windows OEM)..."
+echo "[6/7] Generating SSH keypair for babel-core -> winserver (public key only exposed to Windows OEM)..."
 SSH_PRIV_DIR="${DATA_ROOT}/ssh"
 SSH_PUB_DIR="${DATA_ROOT}/ssh_pub"
 mkdir -p "${SSH_PRIV_DIR}" "${SSH_PUB_DIR}"
@@ -77,12 +77,12 @@ if [ -d "${SCRIPT_REPO_ROOT}/infra/windows-server" ]; then
   chmod 644 "${SCRIPT_REPO_ROOT}/infra/windows-server/win2025_key.pub"
 fi
 
-echo "[7/7] Applying DOCKER-USER Air-Gap Firewall (Full Internet ON, Azure IMDS & PG19 BLOCKED from Habitat & win2025-bank-lab)..."
-# Block all 12 AI agents + win2025-bank-lab (172.29.0.0/16) from querying Azure Instance Metadata Service (169.254.169.254)
+echo "[7/7] Applying DOCKER-USER Air-Gap Firewall (Full Internet ON, Azure IMDS & PG19 BLOCKED from Habitat & winserver)..."
+# Block all 12 AI agents + winserver (172.29.0.0/16) from querying Azure Instance Metadata Service (169.254.169.254)
 iptables -C DOCKER-USER -s 172.29.0.0/16 -d 169.254.169.254 -j DROP 2>/dev/null || \
   iptables -I DOCKER-USER 1 -s 172.29.0.0/16 -d 169.254.169.254 -j DROP
 
-# Block all habitat containers (including win2025-bank-lab) from reaching PostgreSQL 19.0 port 5432 directly
+# Block all habitat containers (including winserver) from reaching PostgreSQL 19.0 port 5432 directly
 iptables -C DOCKER-USER -s 172.29.0.0/16 -p tcp --dport 5432 -j DROP 2>/dev/null || \
   iptables -I DOCKER-USER 2 -s 172.29.0.0/16 -p tcp --dport 5432 -j DROP
 

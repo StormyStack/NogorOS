@@ -26,7 +26,7 @@ _FORBIDDEN_PATTERNS = [
 # In-memory baseline snapshot of /shared for automatic change detection
 _shared_snapshot: Dict[str, Dict[str, Any]] = {}
 
-# Two-way /shared <-> C:\BankLab\Shared sync guards (Azure cluster mode)
+# Two-way /shared <-> C:\WinServer\Shared sync guards (Azure cluster mode)
 _SHARED_SYNC_MAX_BYTES = 25 * 1024 * 1024  # 25 MB per file cap for fast SCP sync
 _SHARED_SYNC_SKIP_EXTS = {".vhdx", ".vhd", ".evtx", ".tmp", ".lock", ".swp", ".part", ".crdownload"}
 _shared_sync_lock = asyncio.Lock()
@@ -391,7 +391,7 @@ async def execute_agent_os_command(
             res = {
                 "exit_code": 127,
                 "stdout": "",
-                "stderr": "Windows Server 2025 Core lab (win2025-bank-lab) is disabled by configuration.",
+                "stderr": "Windows Server 2025 Core (winserver) is disabled by configuration.",
             }
         elif settings.habitat_mode == "azure_cluster":
             if not _initial_win_sync_done:
@@ -491,7 +491,7 @@ async def _run_scp(args: List[str], timeout: float = 20.0) -> bool:
 
 
 async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
-    """Pushes specific relative paths from Linux /shared to C:\\BankLab\\Shared on win2025-bank-lab via SCP."""
+    """Pushes specific relative paths from Linux /shared to C:\\WinServer\\Shared on winserver via SCP."""
     if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
         return {"synced": 0, "skipped": len(rel_paths)}
 
@@ -521,7 +521,7 @@ async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
         # Ensure all target parent directories exist on Windows in a single SSH call
         parent_dirs = sorted(
             {
-                "C:\\BankLab\\Shared" + ("\\" + str(Path(rel).parent).replace("/", "\\") if str(Path(rel).parent) != "." else "")
+                "C:\\WinServer\\Shared" + ("\\" + str(Path(rel).parent).replace("/", "\\") if str(Path(rel).parent) != "." else "")
                 for rel, _ in eligible
             }
         )
@@ -531,7 +531,7 @@ async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
         )
         await _exec_azure_windows_powershell(mkdir_ps, agent_id=None)
 
-        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/BankLab/Shared"
+        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/WinServer/Shared"
         for rel, fp in eligible:
             scp_args = _ssh_base_args("scp") + [str(fp), f"{remote_prefix}/{rel}"]
             if await _run_scp(scp_args):
@@ -541,7 +541,7 @@ async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
 
 
 async def sync_all_shared_to_windows() -> Dict[str, Any]:
-    """One-time catch-up sync of existing Linux /shared files to C:\\BankLab\\Shared."""
+    """One-time catch-up sync of existing Linux /shared files to C:\\WinServer\\Shared."""
     global _initial_win_sync_done
     if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
         _initial_win_sync_done = True
@@ -566,7 +566,7 @@ async def sync_all_shared_to_windows() -> Dict[str, Any]:
 
 
 async def sync_shared_from_windows() -> Dict[str, Any]:
-    """Pulls new or newer files from C:\\BankLab\\Shared on win2025-bank-lab back to Linux /shared via SCP."""
+    """Pulls new or newer files from C:\\WinServer\\Shared on winserver back to Linux /shared via SCP."""
     if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
         return {"pulled": 0}
 
@@ -574,7 +574,7 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
     pulled = 0
     async with _shared_sync_lock:
         list_ps = (
-            "$root = 'C:\\BankLab\\Shared'; "
+            "$root = 'C:\\WinServer\\Shared'; "
             "if (-not (Test-Path $root)) { '[]'; exit 0 }; "
             "$items = @(Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue | "
             f"Where-Object {{ $_.Length -le {_SHARED_SYNC_MAX_BYTES} }} | "
@@ -594,7 +594,7 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
             return {"pulled": 0}
 
         entries = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
-        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/BankLab/Shared"
+        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/WinServer/Shared"
         for item in entries:
             rel = str(item.get("rel") or "").strip().lstrip("/").replace("\\", "/")
             size = int(item.get("size") or 0)
@@ -631,7 +631,7 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
 async def _exec_azure_windows_powershell(
     cmd: str, agent_id: Optional[str] = None
 ) -> Dict[str, Any]:
-    """Executes non-interactive PowerShell over OpenSSH on shared headless win2025-bank-lab, enforcing 5GB per-agent quota."""
+    """Executes non-interactive PowerShell over OpenSSH on shared headless WinServer, enforcing 5GB per-agent quota."""
     import base64
 
     if agent_id:
@@ -640,11 +640,11 @@ async def _exec_azure_windows_powershell(
             r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE
         ) else "0"
         wrapped_cmd = (
-            f"$agDir = 'C:\\BankLab\\Agents\\{agent_id}'; "
+            f"$agDir = 'C:\\WinServer\\Agents\\{agent_id}'; "
             "New-Item -ItemType Directory -Force -Path $agDir -ErrorAction SilentlyContinue | Out-Null; "
             "$agUsed = [int64]((Get-ChildItem -Path $agDir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum); "
             f"if (($agUsed -ge {quota_bytes}) -and ('{is_cleanup}' -ne '1')) {{ "
-            f"[Console]::Error.WriteLine('Disk quota exceeded on win2025-bank-lab: {agent_id} used ' + [math]::Round($agUsed/1GB,2) + ' GB / {settings.win_server_agent_quota_gb} GB limit in ' + $agDir); "
+            f"[Console]::Error.WriteLine('Disk quota exceeded on winserver: {agent_id} used ' + [math]::Round($agUsed/1GB,2) + ' GB / {settings.win_server_agent_quota_gb} GB limit in ' + $agDir); "
             "exit 122 }; "
             "$env:AGENT_WIN_DIR = $agDir; "
             f"{cmd}"
@@ -696,7 +696,7 @@ async def _exec_azure_windows_powershell(
         return {
             "exit_code": 127,
             "stdout": "",
-            "stderr": "ssh client not installed in babel-core container for win2025-bank-lab execution.",
+            "stderr": "ssh client not installed in babel-core container for winserver execution.",
         }
     except Exception as exc:
         return {"exit_code": 1, "stdout": "", "stderr": str(exc)}
@@ -712,7 +712,7 @@ async def _exec_local_windows_isolated(
     env["TARGET_OS"] = "windows"
     env["WIN_SERVER_HOST"] = settings.win_server_host
     env["WIN_SERVER_EDITION"] = settings.win_server_edition
-    env["BANK_LAB_ROOT"] = str(get_windows_lab_path() / "lab")
+    env["WINSERVER_ROOT"] = str(get_windows_lab_path() / "lab")
     env["AGENT_WIN_DIR"] = str(win_lab)
 
     shell_bin = shutil.which("pwsh") or shutil.which("powershell")

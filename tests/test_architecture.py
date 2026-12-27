@@ -106,11 +106,9 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         self.assertIn("100% optional background capabilities", combined)
         self.assertIn("prothom alo", combined)
         self.assertIn("news_fetcher.py", combined)
-        self.assertIn("win2025-bank-lab", combined)
+        self.assertIn("winserver", combined)
         self.assertIn("windows server 2025 datacenter", combined)
-        self.assertIn("strictly mandatory for all 12 residents", combined)
-        self.assertIn("not limited only to diya, durjoy, and masfi", combined)
-        self.assertIn("bd bank it person", combined)
+        self.assertIn("c:\\winserver\\agents\\", combined)
         self.assertIn('"target": "linux | windows', combined)
 
         # Strict observer air-gap
@@ -209,8 +207,8 @@ class TestProjectBabelArchitecture(unittest.TestCase):
 
         # Repairs for extra trailing data, invalid Windows backslash escapes, and trailing commas
         self.assertTrue(extract_json_object('{"ok": true}\n{"extra": 1}')["ok"])
-        win_obj = extract_json_object(r'{"path": "C:\BankLab\AD",}')
-        self.assertIn("BankLab", win_obj["path"])
+        win_obj = extract_json_object(r'{"path": "C:\WinServer\AD",}')
+        self.assertIn("WinServer", win_obj["path"])
 
         telemetry = llm_router.get_telemetry()
         self.assertEqual(
@@ -514,10 +512,10 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         diya = get_agent("diya")
         assert shuvo is not None and diya is not None
 
-        # External scans still blocked; internal win2025-bank-lab allowed
+        # External scans still blocked; internal winserver allowed
         self.assertIsNotNone(_validate_command_safety(shuvo, "sqlmap -u http://example.com/login"))
         self.assertIsNone(
-            _validate_command_safety(shuvo, "sqlmap -u http://win2025-bank-lab/login", target="linux")
+            _validate_command_safety(shuvo, "sqlmap -u http://winserver/login", target="linux")
         )
         self.assertIsNotNone(
             _validate_command_safety(diya, "Invoke-WebRequest http://169.254.169.254", target="windows")
@@ -544,7 +542,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         drives = inspect_all_drives_for_hamza()
         self.assertIn("windows_server_lab", drives)
         wl = drives["windows_server_lab"]
-        self.assertEqual(wl["hostname"], "win2025-bank-lab")
+        self.assertEqual(wl["hostname"], "winserver")
         self.assertTrue(wl["headless"])
         self.assertGreaterEqual(wl["vcpu"], 3)
         self.assertGreaterEqual(wl["ram_gb"], 8)
@@ -610,17 +608,17 @@ class TestProjectBabelArchitecture(unittest.TestCase):
 
         asyncio.run(_roundtrip())
 
-    def test_scene_director_bank_lab_sparks_and_weighting(self) -> None:
+    def test_scene_director_winserver_sparks_and_weighting(self) -> None:
         from babel.engine.scene_director import DM_SPARKS, PUBLIC_SPARKS, SceneDirector
 
-        self.assertTrue(any("win2025-bank-lab" in s for s in PUBLIC_SPARKS))
-        self.assertTrue(any("win2025-bank-lab" in s for s in DM_SPARKS))
+        self.assertTrue(any("winserver" in s for s in PUBLIC_SPARKS))
+        self.assertTrue(any("winserver" in s for s in DM_SPARKS))
         self.assertTrue(any("banglish" in s.lower() for s in PUBLIC_SPARKS))
         self.assertTrue(any("banglish" in s.lower() for s in DM_SPARKS))
         self.assertTrue(any("all 12" in s.lower() for s in PUBLIC_SPARKS))
 
         sd = SceneDirector()
-        sd.current_spark = "Windows Server 2025 Bank Lab (`win2025-bank-lab`): AD DS/IIS/Exchange audit"
+        sd.current_spark = "WinServer (`winserver`): AD DS/IIS/SQL audit"
         ch = {"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]}
         counts = {a.id: 0 for a in AGENTS}
         for _ in range(400):
@@ -629,20 +627,20 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         other_avg = sum(v for k, v in counts.items() if k not in ("diya", "durjoy", "masfi", "shuvo", "jannat")) / 7
         self.assertGreater(specialist_avg, other_avg)
 
-    def test_all_12_agents_banglish_and_mandatory_win2025(self) -> None:
+    def test_all_12_agents_banglish_and_winserver(self) -> None:
         from pathlib import Path
 
         for agent in SEED_AGENTS:
             bio = f"{agent.personality} {agent.cognitive_profile}".lower()
             self.assertIn("banglish", bio, f"{agent.id} missing Banglish voice guidance")
             self.assertIn("বাংলা", bio, f"{agent.id} missing Bangla phrase guidance")
-            self.assertIn("win2025-bank-lab", bio, f"{agent.id} missing mandatory win2025-bank-lab usage")
+            self.assertIn("winserver", bio, f"{agent.id} missing winserver usage")
             self.assertIn("powershell", bio, f"{agent.id} missing PowerShell usage")
 
         hamza_src = Path("babel/engine/hamza_spy.py").read_text(encoding="utf-8").lower()
         self.assertIn("all 12 agents", hamza_src)
         self.assertIn("banglish", hamza_src)
-        self.assertIn("win2025-bank-lab", hamza_src)
+        self.assertIn("winserver", hamza_src)
 
 
 if __name__ == "__main__":

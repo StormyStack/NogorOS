@@ -1,22 +1,23 @@
 ﻿# ============================================================================
 # Project Babel — Headless Windows Server 2025 Datacenter Core Bootstrap
 # Free 180-day Microsoft Evaluation License ($0 cost) · NO GUI / CLI Only
-# Enables OpenSSH Server, WinRM/PowerShell Remoting & C:\BankLab\ structure.
+# Enables OpenSSH Server, WinRM/PowerShell Remoting & C:\WinServer\ structure.
 # ============================================================================
 $ErrorActionPreference = "Continue"
 
-Write-Output "[1/4] Creating C:\BankLab enterprise bank-simulation workspace..."
+Write-Output "[1/4] Creating C:\WinServer general-purpose workspace..."
 $dirs = @(
-    "C:\BankLab",
-    "C:\BankLab\AD",
-    "C:\BankLab\IIS",
-    "C:\BankLab\SQL",
-    "C:\BankLab\Exchange",
-    "C:\BankLab\Logs",
-    "C:\BankLab\Scripts",
-    "C:\BankLab\Backups",
-    "C:\BankLab\Evidence",
-    "C:\BankLab\Agents"
+    "C:\WinServer",
+    "C:\WinServer\AD",
+    "C:\WinServer\IIS",
+    "C:\WinServer\SQL",
+    "C:\WinServer\Apps",
+    "C:\WinServer\Shared",
+    "C:\WinServer\Logs",
+    "C:\WinServer\Scripts",
+    "C:\WinServer\Backups",
+    "C:\WinServer\Evidence",
+    "C:\WinServer\Agents"
 )
 foreach ($d in $dirs) {
     if (-not (Test-Path $d)) {
@@ -25,7 +26,7 @@ foreach ($d in $dirs) {
 }
 $agents = @("rifat","durjoy","rafi","sourav","masfi","shuvo","riya","prodipti","diya","prity","borsha","jannat")
 foreach ($ag in $agents) {
-    $agPath = Join-Path "C:\BankLab\Agents" $ag
+    $agPath = Join-Path "C:\WinServer\Agents" $ag
     if (-not (Test-Path $agPath)) {
         New-Item -ItemType Directory -Path $agPath -Force | Out-Null
     }
@@ -96,5 +97,5 @@ if (Get-Command choco -ErrorAction SilentlyContinue) {
     choco feature enable -n allowGlobalConfirmation | Out-Null
 }
 
-Write-Output "READY: win2025-bank-lab (Windows Server 2025 Datacenter Core — Headless Evaluation)"
+Write-Output "READY: WinServer (Windows Server 2025 Datacenter Core — Headless Evaluation)"
 Write-Output "Roles available for unattended CLI install: AD-Domain-Services, DNS, AD-Certificate, Web-Server (IIS), SQL Server Express, Exchange Server (Eval), FS-FileServer (SMB), Sysmon"

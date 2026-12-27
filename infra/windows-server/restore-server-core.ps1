@@ -1,14 +1,14 @@
 ﻿# ============================================================================
 # Project Babel — Universal One-Command Restore for Windows Server (GUI & Core)
 # Works identically on Windows Server Desktop Experience (GUI) AND Server Core.
-# Restores C:\BankLab\, AD DS (OUs/Users), IIS configs, and SQL Express .bak dumps.
+# Restores C:\WinServer\, AD DS (OUs/Users), IIS configs, and SQL Express .bak dumps.
 # (Mailpit/Exchange removed — Stalwart Mail is restored separately from root/stalwart_backup/)
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File .\restore-server-core.ps1 -BackupZip C:\BankLab\Backups\win2025_staging.zip
+#   powershell -ExecutionPolicy Bypass -File .\restore-server-core.ps1 -BackupZip C:\WinServer\Backups\win2025_staging.zip
 # ============================================================================
 param(
-    [string]$BackupZip = "C:\BankLab\Backups\win2025_staging.zip",
-    [string]$DefaultRestoredUserPassword = "ChangeMe#Bank2026!"
+    [string]$BackupZip = "C:\WinServer\Backups\win2025_staging.zip",
+    [string]$DefaultRestoredUserPassword = "ChangeMe#WinSrv2026!"
 )
 
 $ErrorActionPreference = "Continue"
@@ -18,35 +18,38 @@ if (-not (Test-Path $BackupZip)) {
     exit 1
 }
 
-$StageDir = "C:\BankLab\Backups\restore_tmp"
+$StageDir = "C:\WinServer\Backups\restore_tmp"
 if (Test-Path $StageDir) { Remove-Item -Path $StageDir -Recurse -Force -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 
 Write-Output "[1/6] Extracting $BackupZip ..."
 Expand-Archive -Path $BackupZip -DestinationPath $StageDir -Force
 
-$RootDir = Join-Path $StageDir "win2025_bank_lab_backup"
+$RootDir = Join-Path $StageDir "winserver_backup"
+if (-not (Test-Path $RootDir)) { $RootDir = Join-Path $StageDir "win2025_bank_lab_backup" }
 if (-not (Test-Path $RootDir)) { $RootDir = $StageDir }
 
-function Resolve-BackupFolder([string]$NewName, [string]$LegacyName) {
-    $p1 = Join-Path $RootDir $NewName
-    if (Test-Path $p1) { return $p1 }
-    return (Join-Path $RootDir $LegacyName)
+function Resolve-BackupFolder([string[]]$Candidates) {
+    foreach ($c in $Candidates) {
+        $p = Join-Path $RootDir $c
+        if (Test-Path $p) { return $p }
+    }
+    return (Join-Path $RootDir $Candidates[0])
 }
 
-# 1. Restore C:\BankLab workspace files
-$wsSrc = Resolve-BackupFolder "06_BankLab_Workspace" "workspace"
+# 1. Restore C:\WinServer workspace files
+$wsSrc = Resolve-BackupFolder @("06_WinServer_Workspace", "06_BankLab_Workspace", "workspace")
 if (Test-Path $wsSrc) {
-    Write-Output "[2/6] Restoring C:\BankLab workspace files..."
-    New-Item -ItemType Directory -Path "C:\BankLab" -Force | Out-Null
-    Copy-Item -Path "$wsSrc\*" -Destination "C:\BankLab" -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Output "[2/6] Restoring C:\WinServer workspace files..."
+    New-Item -ItemType Directory -Path "C:\WinServer" -Force | Out-Null
+    Copy-Item -Path "$wsSrc\*" -Destination "C:\WinServer" -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # 2. Mailpit/Exchange removed (Stalwart Mail is restored separately on Linux host from stalwart_backup/)
 Write-Output "[3/6] Skipping legacy Mailpit/Exchange restore (using Stalwart Mail container on Linux host)."
 
 # 3. Restore AD DS OUs, Groups & Agent Users (if AD DS is installed on this server)
-$adSrc = Resolve-BackupFolder "01_AD_DS" "ad_gpo"
+$adSrc = Resolve-BackupFolder @("01_AD_DS", "ad_gpo")
 if ((Test-Path $adSrc) -and (Get-Module -ListAvailable -Name ActiveDirectory)) {
     Write-Output "[4/6] Restoring AD DS OUs, Groups & Users..."
     Import-Module ActiveDirectory -ErrorAction SilentlyContinue
@@ -66,7 +69,7 @@ if ((Test-Path $adSrc) -and (Get-Module -ListAvailable -Name ActiveDirectory)) {
                     continue
                 }
                 if (-not (Get-ADUser -Identity $sam -ErrorAction SilentlyContinue)) {
-                    $upn = if ($u.UserPrincipalName) { $u.UserPrincipalName } else { "$sam@banklab.local" }
+                    $upn = if ($u.UserPrincipalName) { $u.UserPrincipalName } else { "$sam@winserver.local" }
                     New-ADUser `
                         -Name $sam `
                         -SamAccountName $sam `
@@ -84,7 +87,7 @@ if ((Test-Path $adSrc) -and (Get-Module -ListAvailable -Name ActiveDirectory)) {
 }
 
 # 4. Restore IIS configuration files & wwwroot (and ensure .NET Hosting Bundle if choco is available)
-$iisSrc = Resolve-BackupFolder "03_IIS_Config" "iis"
+$iisSrc = Resolve-BackupFolder @("03_IIS_Config", "iis")
 $iisDst = Join-Path $env:SystemRoot "System32\inetsrv\config"
 if ((Test-Path $iisSrc) -and (Test-Path $iisDst)) {
     Write-Output "[5/6] Restoring IIS configuration files & .NET web apps..."
@@ -103,7 +106,7 @@ if ((Test-Path $iisSrc) -and (Test-Path $iisDst)) {
 }
 
 # 5. Restore SQL Express .bak databases (auto-installs SQL Express + sqlcmd via choco if missing)
-$sqlSrc = Resolve-BackupFolder "04_SQL_Express" "sql"
+$sqlSrc = Resolve-BackupFolder @("04_SQL_Express", "sql")
 if (Test-Path $sqlSrc) {
     if ((-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
         choco install sql-server-express sqlserver-cmdlineutils -y | Out-Null

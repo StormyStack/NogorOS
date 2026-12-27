@@ -239,7 +239,7 @@ def _find_windows_backup_script() -> Tuple[Optional[Path], List[str]]:
 
 async def _scp_pull_windows_zip(local_zip: Path) -> Tuple[bool, str]:
     """
-    Pulls C:/BankLab/Backups/win2025_staging.zip from Windows OpenSSH into a temp file
+    Pulls C:/WinServer/Backups/win2025_staging.zip from Windows OpenSSH into a temp file
     and atomically moves it into place. Tries legacy SCP (-O) first, then SFTP-style
     leading-slash path (/C:/...) for OpenSSH 9.0+ compatibility.
     """
@@ -257,8 +257,8 @@ async def _scp_pull_windows_zip(local_zip: Path) -> Tuple[bool, str]:
         base_opts.extend(["-i", settings.win_server_ssh_key_path])
 
     attempts = [
-        ["scp", "-O", *base_opts, f"{remote_host}:C:/BankLab/Backups/win2025_staging.zip", str(tmp_zip)],
-        ["scp", *base_opts, f"{remote_host}:/C:/BankLab/Backups/win2025_staging.zip", str(tmp_zip)],
+        ["scp", "-O", *base_opts, f"{remote_host}:C:/WinServer/Backups/win2025_staging.zip", str(tmp_zip)],
+        ["scp", *base_opts, f"{remote_host}:/C:/WinServer/Backups/win2025_staging.zip", str(tmp_zip)],
     ]
 
     last_err = ""
@@ -286,9 +286,9 @@ async def _scp_pull_windows_zip(local_zip: Path) -> Tuple[bool, str]:
 async def _run_windows_prebackup_hook() -> Dict[str, Any]:
     """
     Runs the headless Windows Server 2025 Core application- & VSS-consistent
-    pre-backup export script on win2025-bank-lab (when running in azure_cluster).
+    pre-backup export script on WinServer (when running in azure_cluster).
     Captures AD DS/GPO, IIS config, SQL Express .bak, service configs,
-    Security/Sysmon .evtx logs, and C:\BankLab\ workspace files.
+    Security/Sysmon .evtx logs, and C:\\WinServer\\ workspace files.
     """
     if not settings.win_server_enabled or not settings.win_server_backup_enabled:
         return {"hook_ran": False, "reason": "windows_server_backup_disabled"}
@@ -1060,7 +1060,7 @@ class FixedLayoutBackupManager:
                         "SQL Server Express (.bak via sqlcmd)",
                         "Stalwart Mail & Service Config Inventory",
                         "Security / System / Sysmon (.evtx)",
-                        "C:\\BankLab Workspace",
+                        "C:\\WinServer Workspace",
                     ],
                     "prebackup_hook": hook_info,
                     "archive_updated": win_archive_bytes is not None,

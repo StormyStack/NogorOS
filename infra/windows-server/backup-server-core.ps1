@@ -2,11 +2,11 @@
 # Project Babel — Windows Server 2025 Core Application- & VSS-Consistent Backup
 # Runs headless via OpenSSH / WinRM pre-backup hook before tar/R2 sync.
 # Captures: AD DS/GPO, IIS config, SQL Express .bak, Windows service inventory,
-#           Security/Sysmon .evtx logs, and C:\BankLab\ workspace files.
+#           Security/Sysmon .evtx logs, and C:\WinServer\ workspace files.
 #           (Mailpit/Exchange removed — Stalwart Mail is backed up separately in root/stalwart_backup/)
 # ============================================================================
 param(
-    [string]$BackupRoot = "C:\BankLab\Backups\win2025_bank_lab_backup"
+    [string]$BackupRoot = "C:\WinServer\Backups\winserver_backup"
 )
 
 $ErrorActionPreference = "Continue"
@@ -21,7 +21,7 @@ $SubDirs = @(
     "03_IIS_Config",
     "04_SQL_Express",
     "05_Event_Logs",
-    "06_BankLab_Workspace"
+    "06_WinServer_Workspace"
 )
 foreach ($s in $SubDirs) {
     New-Item -ItemType Directory -Path (Join-Path $BackupRoot $s) -Force | Out-Null
@@ -88,12 +88,12 @@ foreach ($kv in $logMap.GetEnumerator()) {
     wevtutil epl $kv.Key $outFile /ow:true 2>$null
 }
 
-# 6. C:\BankLab Workspace Files (clean only — exclude Backups and junk/installers)
-if (Test-Path "C:\BankLab") {
+# 6. C:\WinServer Workspace Files (clean only — exclude Backups and junk/installers)
+if (Test-Path "C:\WinServer") {
     $skipExts = @(".exe", ".msi", ".zip", ".iso", ".cab", ".tmp", ".img", ".vhdx", ".qcow2")
-    Get-ChildItem -Path "C:\BankLab" -Exclude "Backups" | ForEach-Object {
+    Get-ChildItem -Path "C:\WinServer" -Exclude "Backups" | ForEach-Object {
         $srcRoot = $_.FullName
-        $dstRoot = Join-Path (Join-Path $BackupRoot "06_BankLab_Workspace") $_.Name
+        $dstRoot = Join-Path (Join-Path $BackupRoot "06_WinServer_Workspace") $_.Name
         if ($_.PSIsContainer) {
             Get-ChildItem -Path $srcRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
                 $skipExts -notcontains $_.Extension.ToLower()
@@ -104,7 +104,7 @@ if (Test-Path "C:\BankLab") {
                 Copy-Item -Path $_.FullName -Destination $target -Force -ErrorAction SilentlyContinue
             }
         } elseif ($skipExts -notcontains $_.Extension.ToLower()) {
-            New-Item -ItemType Directory -Path (Join-Path $BackupRoot "06_BankLab_Workspace") -Force -ErrorAction SilentlyContinue | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $BackupRoot "06_WinServer_Workspace") -Force -ErrorAction SilentlyContinue | Out-Null
             Copy-Item -Path $srcRoot -Destination $dstRoot -Force -ErrorAction SilentlyContinue
         }
     }
@@ -120,7 +120,7 @@ $manifest | ConvertTo-Json -Depth 3 | Out-File (Join-Path $BackupRoot "export_ma
 if (Test-Path "C:\OEM\restore-server-core.ps1") {
     Copy-Item -Path "C:\OEM\restore-server-core.ps1" -Destination $BackupRoot -Force -ErrorAction SilentlyContinue
 }
-$ZipOut = "C:\BankLab\Backups\win2025_staging.zip"
+$ZipOut = "C:\WinServer\Backups\win2025_staging.zip"
 if (Test-Path $ZipOut) { Remove-Item -Path $ZipOut -Force -ErrorAction SilentlyContinue }
 Compress-Archive -Path $BackupRoot -DestinationPath $ZipOut -Force -ErrorAction SilentlyContinue
 Write-Output "WIN2025_BACKUP_STAGED:$ZipOut"

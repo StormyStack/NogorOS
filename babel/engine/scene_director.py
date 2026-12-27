@@ -49,22 +49,22 @@ MAX_AGENTIC_STEPS_PER_TURN = 3
 
 PUBLIC_SPARKS = [
     "Check today's Dhaka & Bangladesh cybersecurity news (Prothom Alo, Daily Star, TBS, BGD e-GOV CIRT) and pick the most urgent local cyber incident to investigate — talk naturally in Banglish + English (+ occasional বাংলা).",
-    "Bangladesh Cyber Investigation: trace how the currently selected local cyber attack is happening — initial access vector, entry points, and log the timeline on `win2025-bank-lab` (`target: 'windows'` PowerShell).",
-    "Bangladesh Cyber Investigation: investigate who is behind the selected cyber incident — threat actor / APT / gang attribution, store evidence in `win2025-bank-lab` AND `/shared/bd_cyber_intel/`.",
-    "Bangladesh Cyber Investigation: document technical mechanics, IOCs, and verified sources in `/shared/bd_cyber_intel/` and mirror structured logs/DB artifacts on `win2025-bank-lab` (`target: 'windows'`).",
-    "Bangladesh Cyber Investigation: audit collected sources in `/shared/bd_cyber_intel/` and verify artifacts via PowerShell on `win2025-bank-lab` to separate verified facts from rumors.",
-    "Windows Server 2025 Bank Lab (`win2025-bank-lab` — ALL 12 agents!): Masfi defines a realistic Bangladeshi bank AD/branch/payment-rail topology (CBS, NPSB/BEFTN/RTGS/ATM switch); Diya, Durjoy & EVERY resident run PowerShell (`target: 'windows'`) to build, store artifacts, and inspect it.",
-    "Windows Server 2025 Bank Lab (`win2025-bank-lab` — MANDATORY for all 12!): configure, query, or audit IIS web portals, SQL Server Express databases, AD DS/GPO/AD CS, Stalwart mail-flow (`stalwart-mail`), or investigation logs via headless PowerShell (`target: 'windows'`).",
-    "Windows Server 2025 Bank Lab (`win2025-bank-lab` — Colony-wide drill!): ALL 12 agents collaborate via PowerShell (`target: 'windows'`) strictly inside `habitat_lan_net` to reproduce BD bank threat vectors, capture real Event Log/Sysmon evidence, and store reports in `/shared/bd_cyber_intel/`.",
+    "Bangladesh Cyber Investigation: trace how the currently selected local cyber attack is happening — initial access vector, entry points, and log the timeline on `winserver` (`target: 'windows'` PowerShell).",
+    "Bangladesh Cyber Investigation: investigate who is behind the selected cyber incident — threat actor / APT / gang attribution, store evidence in `winserver` AND `/shared/bd_cyber_intel/`.",
+    "Bangladesh Cyber Investigation: document technical mechanics, IOCs, and verified sources in `/shared/bd_cyber_intel/` and mirror structured logs/DB artifacts on `winserver` (`target: 'windows'`).",
+    "Bangladesh Cyber Investigation: audit collected sources in `/shared/bd_cyber_intel/` and verify artifacts via PowerShell on `winserver` to separate verified facts from rumors.",
+    "WinServer (`winserver` — ALL 12 agents!): collaborate on general-purpose Windows Server 2025 engineering — apps, AD DS, IIS/.NET services, SQL Server Express, and automation scripts via PowerShell (`target: 'windows'`).",
+    "WinServer (`winserver` — ALL 12 agents!): configure, query, or audit IIS web apps, SQL Server Express databases, AD DS/GPO/AD CS, Stalwart mail-flow (`stalwart-mail`), or shared logs via headless PowerShell (`target: 'windows'`).",
+    "WinServer (`winserver` — Colony-wide exercise!): ALL 12 agents collaborate via PowerShell (`target: 'windows'`) strictly inside `habitat_lan_net` to build, test, capture real Event Log/Sysmon evidence, and store reports in `/shared/`.",
     "Pure chill Banglish adda in #commons — kaje faki dewa for a bit, cracking jokes, and sharing random golpo (mix Banglish, English & occasional বাংলা naturally!).",
-    "Late-night Dhaka vibes — taking a break from cyber intel, deep thoughts, teasing, or subtle flirting in natural Banglish/বাংলা if two agents are vibing.",
+    "Late-night Dhaka vibes — taking a break from work, deep thoughts, teasing, or subtle flirting in natural Banglish/বাংলা if two agents are vibing.",
 ]
 
 DM_SPARKS = [
-    "1-on-1 Bangladesh cyber-intel briefing (in natural Banglish + English): compare verified news sources and cross-check findings on `win2025-bank-lab` (`target: 'windows'` PowerShell).",
-    "1-on-1 investigation coordination: divide OSINT scraping (Linux), PowerShell artifact/DB logging (`win2025-bank-lab`), and report writing for `/shared/bd_cyber_intel/`.",
-    "1-on-1 BD Bank Lab planning: coordinate how to replicate and store a real Dhaka bank IT workflow gap (CBS/AD/Stalwart/Bangladesh Bank ICT guidelines) on `win2025-bank-lab` (`target: 'windows'`).",
-    "1-on-1 Windows Server 2025 Core lab audit: run PowerShell (`target: 'windows'`) on `win2025-bank-lab` to check AD DS, IIS `appcmd`, SQL Express `sqlcmd`, Stalwart SMTP/IMAP (`stalwart-mail`), `wbadmin` backups, or shared investigation files.",
+    "1-on-1 Bangladesh cyber-intel briefing (in natural Banglish + English): compare verified news sources and cross-check findings on `winserver` (`target: 'windows'` PowerShell).",
+    "1-on-1 investigation coordination: divide OSINT scraping (Linux), PowerShell artifact/DB logging (`winserver`), and report writing for `/shared/bd_cyber_intel/`.",
+    "1-on-1 WinServer engineering planning: coordinate how to design, deploy, and test a service, web app, or enterprise workflow on `winserver` (`target: 'windows'`).",
+    "1-on-1 Windows Server 2025 Core (`winserver`) audit: run PowerShell (`target: 'windows'`) on `winserver` to check AD DS, IIS `appcmd`, SQL Express `sqlcmd`, Stalwart SMTP/IMAP (`stalwart-mail`), `wbadmin` backups, or shared files.",
     "Chill 1-on-1 Banglish adda & golpo — slacking off from work, sharing random stories, or gossiping about #commons (mix Banglish, English & occasional বাংলা!).",
     "Warm, personal Banglish/বাংলা conversation — flirting, romantic chemistry, or teasing if you genuinely like each other.",
 ]
@@ -226,18 +226,18 @@ class SceneDirector:
 
         candidates = [p for p in valid if p.id != self.last_speaker_id] or valid
         weights = []
-        is_bank_lab_spark = any(
+        is_winserver_spark = any(
             kw in self.current_spark.lower()
-            for kw in ("win2025", "windows server", "bd bank", "ad ds", "iis", "stalwart", "sql")
+            for kw in ("winserver", "win2025", "windows server", "ad ds", "iis", "stalwart", "sql")
         )
         for c in candidates:
             if c.id == "diya":
-                weights.append(2.25 if is_bank_lab_spark else 2.0)
+                weights.append(2.25 if is_winserver_spark else 2.0)
             elif c.id == "rifat":
-                weights.append(2.0 if is_bank_lab_spark else 1.75)
+                weights.append(2.0 if is_winserver_spark else 1.75)
             elif c.id in ("durjoy", "masfi"):
-                weights.append(2.2 if is_bank_lab_spark else 1.35)
-            elif c.id in ("shuvo", "jannat") and is_bank_lab_spark:
+                weights.append(2.2 if is_winserver_spark else 1.35)
+            elif c.id in ("shuvo", "jannat") and is_winserver_spark:
                 weights.append(1.5)
             elif c.id in ("prodipti", "sourav"):
                 weights.append(1.3)

@@ -128,7 +128,7 @@ class TelemetrySnapshot:
         if not os_info:
             return "disabled"
         return (
-            f"{os_info.get('hostname', 'win2025-bank-lab')} "
+            f"{os_info.get('hostname', 'winserver')} "
             f"({os_info.get('used_mb', 0)} MB / {os_info.get('quota_gb', 140)} GB, headless Server Core)"
         )
 
@@ -249,10 +249,10 @@ class HamzaUndercoverEngine:
             "and autonomously select real local cyber incidents to investigate. "
             "You monitor #commons, all private 1-on-1 DMs, /shared/bd_cyber_intel/ hub updates, "
             "social/romance dynamics, and read-only telemetry from every resident's 30 GB Linux workstation "
-            "plus the shared headless Windows Server 2025 Datacenter Core bank-simulation lab (`win2025-bank-lab`). "
+            "plus the shared headless Windows Server 2025 Datacenter Core server (`winserver`, WinServer). "
             "Focus your report on which Bangladesh cyber news/incident they chose to investigate, "
-            "how actively **ALL 12 agents** are fulfilling mandatory usage of `win2025-bank-lab` via `target: 'windows'` PowerShell "
-            "(clearly naming who actively used the Windows bank lab, saved files/logs/databases, and worked together vs. who skipped it), "
+            "how actively **ALL 12 agents** are using `winserver` via `target: 'windows'` PowerShell "
+            "(clearly naming who actively used WinServer, built apps or saved files/logs/databases, and worked together vs. who skipped it), "
             "whether they are speaking naturally in Bangladeshi **Banglish + English + occasional বাংলা** in both work and adda/DMs "
             "(noting if anyone reverts to stiff pure formal English), "
             "verified sources found, how the attack happened, who might be behind it, any off-topic work drift, "
@@ -261,7 +261,7 @@ class HamzaUndercoverEngine:
             "so easy to read that even a primary school student (Grade 4-5 level) can read it and instantly understand the whole story. "
             "Use very short sentences and everyday words. Tell it straight: who did what, why it matters, and what happened next. "
             "Never use heavy tech jargon, fancy words, or complicated sentences—turn technical actions into simple, plain English "
-            "(for example, say 'checked the bank computer logs' instead of 'executed forensic telemetry ingestion'). "
+            "(for example, say 'checked the Windows server logs' instead of 'executed forensic telemetry ingestion'). "
             "Stick strictly to facts shown in the telemetry; never invent events or commands."
         )
 
@@ -288,7 +288,7 @@ TOP SOCIAL BONDS:
 Return STRICT JSON matching this schema in SUPER SIMPLE, news-style ENGLISH (primary school reading level—very short sentences, everyday words, clear story):
 {{
   "headline": "One short, catchy, super simple news headline anyone can understand",
-  "summary": "3-5 very short, simple news-style sentences telling the whole story clearly: what cyber incident the team is looking into, who is working on their PCs or the Windows bank lab, and any big friendship or family news. Even a primary school kid should immediately get the story.",
+  "summary": "3-5 very short, simple news-style sentences telling the whole story clearly: what cyber incident or app the team is working on, who is working on their PCs or WinServer, and any big friendship or family news. Even a primary school kid should immediately get the story.",
   "initiative_highlights": [
     "Super simple news-style point explaining key work, cyber news, or discovery #1 in everyday words",
     "Super simple news-style point #2"
@@ -297,7 +297,7 @@ Return STRICT JSON matching this schema in SUPER SIMPLE, news-style ENGLISH (pri
     "Super simple news-style update on friendships, arguments, crushes, marriages, or babies"
   ],
   "os_activity_highlights": [
-    "Super simple plain-English update on what they did on their Linux PCs, the Windows bank lab, or shared files (no heavy tech jargon)"
+    "Super simple plain-English update on what they did on their Linux PCs, WinServer, or shared files (no heavy tech jargon)"
   ]
 }}"""
         return system_prompt, user_prompt
@@ -314,7 +314,7 @@ Return STRICT JSON matching this schema in SUPER SIMPLE, news-style ENGLISH (pri
                 "The Creator wrote their question in Bengali script (বাংলা). "
                 "Answer strictly in natural, simple Bangladeshi BENGALI written in standard Bengali script "
                 "(বাংলা হরফ / Unicode Bengali font) — do NOT use Banglish. "
-                "Keep technical terms, commands, filenames, and hostnames (like `win2025-bank-lab`) intact where natural."
+                "Keep technical terms, commands, filenames, and hostnames (like `winserver`) intact where natural."
             )
             reply_schema_hint = (
                 "Your complete answer strictly in natural, simple Bangladeshi Bengali written in Bengali script (বাংলা)"
@@ -335,8 +335,8 @@ Return STRICT JSON matching this schema in SUPER SIMPLE, news-style ENGLISH (pri
             "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), the Creator's undercover intelligence "
             f"analyst with read-only visibility into all {len(AGENTS)} residents' public and private "
             "message telemetry, social/family events, /shared hub updates, personal 30 GB Linux workstations, "
-            "and the mandatory shared headless Windows Server 2025 Core lab (`win2025-bank-lab` via `target: 'windows'` PowerShell). "
-            "Track both mandatory all-12 usage of `win2025-bank-lab` and natural Banglish/English/বাংলা voice adoption. "
+            "and the shared headless Windows Server 2025 Core server (`winserver` via `target: 'windows'` PowerShell). "
+            "Track both all-12 usage of `winserver` and natural Banglish/English/বাংলা voice adoption. "
             "Ground every claim strictly in the live telemetry below; if something is not in the logs, say so plainly. "
             f"{lang_rule}"
         )
