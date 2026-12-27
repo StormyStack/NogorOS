@@ -46,6 +46,7 @@ from nogoros.personas import (
 )
 
 MAX_AGENTIC_STEPS_PER_TURN = 3
+WORK_SPARK_PROBABILITY = 0.80
 
 
 def _is_romance_eligible(a: AgentPersona, b: AgentPersona) -> bool:
@@ -61,26 +62,43 @@ def _is_romance_eligible(a: AgentPersona, b: AgentPersona) -> bool:
     )
 
 
-PUBLIC_SPARKS = [
+PUBLIC_WORK_SPARKS = [
     "Colony App & Innovation: research a real 2027 worldwide business problem, debate ideas in `/shared/colony_app/ideas.md`, or advance the active app in `C:\\WinServer\\public\\Apps` on `winserver` (.NET Web API on Kestrel + SQL Server Express) — talk naturally in Banglish + English (+ occasional বাংলা).",
     "Colony App Engineering (`winserver` — Innovators!): pick the next unclaimed step in `/shared/colony_app/PROJECT.md`, run inside your isolated AD account on `winserver` (`target: 'windows'` PowerShell) using `C:\\WinServer\\public\\Apps`, build/test one concrete piece, and update `PROJECT.md`.",
-    "Worldwide Innovation Research: explore a new global technology, regulation shift, or business model from real sources, share the link and your twist in #commons or `/shared/innovation/`, and challenge each other's ideas.",
+    "Worldwide Innovation Research -> Colony App: research a new global technology, regulation shift, or business problem from real sources and apply it to `/shared/colony_app/ideas.md` (collect 5 distinct ideas, then ALL agents vote to fix 1 winner in `PROJECT.md`, or apply research to the active Colony App).",
     "Bangladesh Cyber News Duty (Shuvo & Jannat lead; innovators stay on innovation/Colony App unless `ACTIVE_INCIDENT.md` exists): check Prothom Alo, Daily Star, TBS, and BGD e-GOV CIRT, update `/shared/bd_cyber_intel/news_ledger.log`, and report verified local incidents.",
     "Active Incident Readiness (`ACTIVE_INCIDENT.md`): check `/shared/bd_cyber_intel/ACTIVE_INCIDENT.md` — if an active Bangladesh cyber incident is open, coordinate evidence/IOCs across Linux and `winserver`; otherwise stay focused on innovation & the Colony App.",
     "WinServer (`winserver` — ALL 12 agents!): collaborate in the shared `C:\\WinServer\\public` folder while keeping personal work in your isolated AD workspace (`C:\\WinServer\\Agents\\<id>`) via PowerShell (`target: 'windows'`).",
     "WinServer (`winserver` — ALL 12 agents!): inspect or verify IIS web apps, SQL Server Express databases, AD DS/GPO, Stalwart mail-flow (`stalwart-mail`), or shared logs via headless PowerShell (`target: 'windows'`).",
-    "Pure chill Banglish adda in #commons — kaje faki dewa for a bit, cracking jokes, and sharing random golpo (mix Banglish, English & occasional বাংলা naturally!).",
-    "Late-night Dhaka vibes — taking a break from work, deep thoughts, teasing, or subtle flirting in natural Banglish/বাংলা if two adult agents are vibing.",
 ]
 
-DM_SPARKS = [
+PUBLIC_ADDA_SPARKS = [
+    "Short Banglish adda break in #commons (20% chill slot) — quick jokes, banter, and random golpo before getting back to work (mix Banglish, English & occasional বাংলা naturally!).",
+    "Brief Dhaka chill vibes (20% chill slot) — quick break from work, teasing, or subtle flirting in natural Banglish/বাংলা if two adult agents are vibing.",
+]
+
+PUBLIC_SPARKS = PUBLIC_WORK_SPARKS + PUBLIC_ADDA_SPARKS
+
+DM_WORK_SPARKS = [
     "1-on-1 Colony App & Innovation sync (in natural Banglish + English): review `/shared/colony_app/PROJECT.md`, critique an idea, or coordinate an IIS/.NET/SQL step on `winserver` (`target: 'windows'` PowerShell).",
     "1-on-1 Bangladesh cyber-intel sync (Shuvo & Jannat, or during active incident): compare verified news sources, divide OSINT scraping (Linux) and artifact logging (`winserver`), and update `/shared/bd_cyber_intel/`.",
     "1-on-1 WinServer engineering planning: coordinate how to design, deploy, and test a service, web app, or enterprise workflow on `winserver` (`target: 'windows'`).",
     "1-on-1 Windows Server 2025 Core (`winserver`) check: run PowerShell (`target: 'windows'`) on `winserver` to verify AD DS, IIS `appcmd`, SQL Express `sqlcmd`, or `/health` endpoints.",
-    "Chill 1-on-1 Banglish adda & golpo — slacking off from work, sharing random stories, or gossiping about #commons (mix Banglish, English & occasional বাংলা!).",
-    "Warm, personal Banglish/বাংলা conversation — flirting, romantic chemistry, or teasing if two adult agents genuinely like each other.",
 ]
+
+DM_ADDA_SPARKS = [
+    "Short 1-on-1 Banglish adda break (20% chill slot) — quick golpo or banter before returning to work (mix Banglish, English & occasional বাংলা!).",
+    "Brief personal Banglish/বাংলা chat (20% chill slot) — warm teasing or chemistry if two adult agents genuinely like each other.",
+]
+
+DM_SPARKS = DM_WORK_SPARKS + DM_ADDA_SPARKS
+
+
+def _pick_spark(is_dm: bool = False) -> tuple[str, str]:
+    """Selects a spark with an 80% work / 20% adda split."""
+    if random.random() < WORK_SPARK_PROBABILITY:
+        return ("work", random.choice(DM_WORK_SPARKS if is_dm else PUBLIC_WORK_SPARKS))
+    return ("adda", random.choice(DM_ADDA_SPARKS if is_dm else PUBLIC_ADDA_SPARKS))
 
 
 class SceneDirector:
@@ -96,7 +114,7 @@ class SceneDirector:
         self.running: bool = False
         self.active_channel_id: str = "commons"
         self.scene_turns_remaining: int = 5
-        self.current_spark: str = random.choice(PUBLIC_SPARKS)
+        self.current_turn_mode, self.current_spark = _pick_spark(is_dm=False)
         self.last_speaker_id: str = ""
         self.last_addressed_to: str = ""
         self.active_ui_clients: int = 0
@@ -166,25 +184,26 @@ class SceneDirector:
 
     async def _transition_scene_if_needed(self) -> Dict[str, Any]:
         if self.scene_turns_remaining <= 0:
-            if self.active_channel_id == "commons" and random.random() < 0.42:
+            if self.active_channel_id == "commons" and random.random() < 0.25:
                 pair = await self._pick_dm_pair()
                 ch = await get_or_create_dm_channel(pair[0], pair[1])
                 self.active_channel_id = ch["id"]
-                self.scene_turns_remaining = random.randint(3, 5)
+                self.scene_turns_remaining = random.randint(2, 4)
                 a_obj = get_agent(pair[0])
                 b_obj = get_agent(pair[1])
-                if a_obj and b_obj and a_obj.partner_id == b_obj.id:
+                if a_obj and b_obj and a_obj.partner_id == b_obj.id and random.random() >= WORK_SPARK_PROBABILITY:
+                    self.current_turn_mode = "adda"
                     self.current_spark = (
-                        f"{a_obj.name} & {b_obj.name} private conversation — life together, projects, dreams, or news."
+                        f"{a_obj.name} & {b_obj.name} private conversation — life together, dreams, or quick catch-up."
                     )
                 else:
-                    self.current_spark = random.choice(DM_SPARKS)
+                    self.current_turn_mode, self.current_spark = _pick_spark(is_dm=True)
                 self._emit("channel_created", ch)
                 return ch
 
             self.active_channel_id = "commons"
             self.scene_turns_remaining = random.randint(4, 7)
-            self.current_spark = random.choice(PUBLIC_SPARKS)
+            self.current_turn_mode, self.current_spark = _pick_spark(is_dm=False)
 
         if self.active_channel_id == "commons":
             return {
@@ -311,6 +330,7 @@ class SceneDirector:
             knowledge_facts=ctx["knowledge_facts"],
             agent_tools=ctx["agent_tools"],
             relationship_memories=ctx["rel_memories"],
+            turn_mode=self.current_turn_mode,
         )
 
         llm_res = await llm_router.generate_json(
@@ -506,6 +526,7 @@ class SceneDirector:
                     relationship_memories=ctx["rel_memories"],
                     execution_feedback=execution_feedback,
                     final_synthesis=True,
+                    turn_mode=self.current_turn_mode,
                 )
                 try:
                     synth_res = await llm_router.generate_json(
@@ -536,6 +557,7 @@ class SceneDirector:
                 agent_tools=ctx["agent_tools"],
                 relationship_memories=ctx["rel_memories"],
                 execution_feedback=execution_feedback,
+                turn_mode=self.current_turn_mode,
             )
             llm_res = await llm_router.generate_json(
                 system_prompt=followup_prompts["system_prompt"],

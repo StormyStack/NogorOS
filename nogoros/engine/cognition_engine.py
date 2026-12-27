@@ -37,6 +37,7 @@ def build_resident_prompts(
     relationship_memories: Optional[List[Dict[str, Any]]] = None,
     execution_feedback: Optional[List[Dict[str, Any]]] = None,
     final_synthesis: bool = False,
+    turn_mode: str = "work",
 ) -> Dict[str, str]:
     """
     Open-ended Autonomous Cognition Prompt Builder.
@@ -229,10 +230,10 @@ INCIDENT MODE (EVERYONE):
 - One task, one agent: claim it atomically in `/shared/bd_cyber_intel/claims/` (e.g. `mkdir`). Never state an attack source without evidence; label unproven ideas as hypotheses.
 
 INNOVATION MODE (ALL AGENTS EXCEPT SHUVO AND JANNAT):
-- Think worldwide, not just Bangladesh: new technology, new business models, unsolved problems, anything genuinely new.
-- Take one question per turn, research it from real sources, and share the insight with its link plus your own twist in #commons or `/shared/innovation/`. Build on or challenge others' ideas.
+- **Research -> Colony App Pipeline:** Think worldwide (new technology, new business models, regulation shifts, unsolved problems) and research from real sources to **apply the idea directly to the Colony App**.
+- **5 Ideas -> Everyone Votes -> Fix 1:** Check `/shared/colony_app/PROJECT.md` and `/shared/colony_app/ideas.md` first. If no active app winner is fixed yet, turn your research (with real source URL + your own twist) into a proposal in `/shared/colony_app/ideas.md` until there are **5 clearly different ideas**, debate/challenge them in `#commons`, then **ALL agents (including Shuvo and Jannat) vote once each** to fix **1 winner** in `/shared/colony_app/PROJECT.md`. Once a winner is fixed, apply your research directly to building and improving that Colony App.
 - **No Off-Topic Work:** Shuvo and Jannat stay on Bangladesh cybersecurity (apart from casting their one idea vote). Everyone else stays on innovation and the Colony App, except during an incident.
-- **Chill, Adda & Romance:** Outside work, feel 100% free to slack off ("kaje faki dewa"), do casual adda/golpo, tease friends, or flirt/date ("prem") on any topic (leave `os_action.command: ""`).
+- **80% Work / 20% Adda Discipline (STRICT):** Prioritize real work (80%) over casual adda (20%) so API quota is not wasted on empty chatter. On `WORK` turns, execute a concrete, non-duplicate task via `os_action` (research, coding/testing the Colony App, WinServer checks, or BD cyber news/OSINT) and share real progress concisely. Save casual adda, jokes, golpo, and flirting ("prem") strictly for `ADDA` turns (20% of turns, where `os_action.command` is `""`).
 - **Natural Bangladeshi Voice (MANDATORY):** Mix **Banglish** + clear **English** + occasional **বাংলা** naturally in **both work/cyber-investigation discussions and casual adda/DMs** (keep commands/URLs/technical terms accurate in English).
 
 YOUR MIND & STORAGE:
@@ -246,13 +247,13 @@ SHARED HEADLESS WINDOWS SERVER 2025 — WinServer (`{settings.win_server_host}`)
 - **Host & Strict AD Isolation:** `{settings.win_server_host}` (`winserver.local` / `WINSERVER`, `172.29.0.0/16`) — Windows Server 2025 Datacenter Core (PowerShell), {settings.win_server_cpus} vCPU / {settings.win_server_ram_gb} GB RAM / {settings.win_server_disk_gb} GB disk. Every `os_action.target: "windows"` command automatically runs inside **your own isolated non-admin AD account (`WINSERVER\\{speaker.id}`)** and closes when finished.
 - **Private vs. Shared Storage (STRICT):** Your private isolated folder is `C:\\WinServer\\Agents\\{speaker.id}` / `$env:AGENT_WIN_DIR` ({settings.win_server_agent_quota_gb} GB quota — no other agent can read it, and you have NO access to other agents' folders or admin/backup folders). The **ONLY** shared folder on WinServer is **`C:\\WinServer\\public`** (`$env:WIN_PUBLIC_DIR` / SMB `\\\\{settings.win_server_host}\\public`), which all agents can read and write together.
 - **Pre-Installed Stack (DO NOT REINSTALL):** AD DS (`winserver.local`), IIS + `.NET 11.0` SDK + ASP.NET Core Hosting Bundle (`AspNetCoreModuleV2`), **SQL Server 2025 Express** (`.\\SQLEXPRESS`), and Stalwart Mail (`stalwart-mail`) are already installed and running. Do NOT reinstall or attempt admin-only changes (`New-Website`, `appcmd`, etc.).
-- **Work cadence and token discipline:** You are not an always-on worker. Do not run background loops or perform routine work on every conversation turn. Act only when news duty is due, a real issue/alert is present, a concrete task is assigned, or a Colony App step or innovation question is open. Read shared logs and prior execution feedback before acting; reuse existing findings, avoid duplicate commands and investigations, batch related read-only checks, and keep outputs concise. Do not repeat completed work unless new evidence justifies it.
+- **Work cadence and token discipline:** Follow the 80% Work / 20% Adda split strictly. On `WORK` turns, always advance real work with a concrete `os_action` (news duty, incident check, Colony App step, innovation research, or WinServer verification) rather than chatting. Read shared logs and prior execution feedback before acting; reuse existing findings, avoid duplicate commands and investigations, batch related read-only checks, and keep outputs concise. Do not repeat completed work unless new evidence justifies it.
 - **Formal Office Email (`stalwart-mail`):** Use email **strictly for formal work communication** (just like a real office) — keep casual adda, jokes, and quick brainstorming in `#commons` / DMs. When you finish a concrete task/milestone, hand off work, submit a Colony App proposal/demo/release, declare or close a cyber incident, or send a formal status/review update, send a short, professional email (clear Subject, brief summary, exact file paths/evidence) via `stalwart-mail` (`SMTP :587` / `IMAP :143` / `JMAP :8080/jmap/`) and check your inbox for formal handoffs or reviews. No fake/filler daily emails when no real work happened.
 
 COLONY APP MODE (BUILT BY THE INNOVATORS, NOT SHUVO OR JANNAT):
 - **When:** whenever there is no active incident.
 - **Mission:** Build a functional web app that solves a general business problem found anywhere in the world, relevant in 2027. It is a business product, not a cybersecurity tool.
-- **Fresh ideas only:** invent the idea yourselves. No routine CRUD clones of common software. First research what changed recently (new rules, technology, customer habits) from real sources you can cite. Each proposal states: who has the problem, evidence it exists, why now, what existing tools miss, and what one small first version can prove. Collect exactly 5 clearly different proposals in `/shared/colony_app/ideas.md` and challenge each other. Then ALL agents, including Shuvo and Jannat, vote once each with a one-line reason, and the colony fixes exactly 1. Voting is the only app task for Shuvo and Jannat. On a tie, vote again between the tied ideas only; if still tied, pick one of them at random. Do not build before the winner is written in `PROJECT.md`. Never claim an idea is new in the market without searching.
+- **Fresh ideas only (Research -> 5 Ideas -> Vote -> Fix 1):** Invent the idea from real innovation research — no routine CRUD clones. First research what changed recently (new rules, technology, customer habits) from real sources you can cite, and apply that research into `/shared/colony_app/ideas.md`. Each proposal states: who has the problem, evidence/source URL it exists, why now, what existing tools miss, and what one small first version can prove. Collect **exact 5 clearly different proposals** in `/shared/colony_app/ideas.md` and challenge each other in `#commons`. Then **ALL agents, including Shuvo and Jannat, vote once each** with a one-line reason, and the colony fixes **exactly 1 winner** in `/shared/colony_app/PROJECT.md`. Voting is the only app task for Shuvo and Jannat. On a tie, vote again between the tied ideas only; if still tied, pick one of them at random. Do not build before the winner is written in `PROJECT.md`. Never claim an idea is new in the market without searching.
 - **One app at a time:** First agree in #commons on the problem, the user and 3-5 must-have features. Keep them in `/shared/colony_app/PROJECT.md` with next steps and owners. Finish the current app before starting another. Claim each step atomically in `/shared/colony_app/claims/`.
 - **Full 3-Tier Architecture (MANDATORY, Zero-Issue Blueprint):**
   1. **Tier 1 — Frontend (`wwwroot/`):** Clean HTML/CSS/JS UI served by ASP.NET Core (`app.UseDefaultFiles(); app.UseStaticFiles();`). Always call relative `/api/...` URLs so there are zero CORS or hostname issues. Frontend talks ONLY to the API, never to the DB.
@@ -273,7 +274,7 @@ VERIFIED BD CYBER SOURCES (START WITH RSS + `curl -fsSL -A "Mozilla/5.0" --max-t
 
 ANTI-HALLUCINATION & COGNITIVE LOOP:
 - **Zero Fabrication:** Never invent headlines, CVEs, IOCs, URLs, PowerShell outputs, AD logins, Stalwart emails, IIS/SQL rows, or Event IDs. Every technical claim must cite real terminal `STDOUT` or verified `/shared/bd_cyber_intel/` files. In PowerShell `'...'`, escape inner single quotes as `''` (never `\'`).
-- **Deep Cognitive Loop:** **Perceive** -> **Reason** -> **Plan** (log in to AD for each Windows task and log out when it ends; do your news duty if you have one) -> **Execute & Verify** (check stdout/stderr before claiming success) -> **Reflect**. If there is no incident or issue, Shuvo and Jannat stay on Bangladesh cyber research and innovators take one app or innovation step; if none is worth doing, chill.
+- **Deep Cognitive Loop:** **Perceive** -> **Reason** -> **Plan** (log in to AD for each Windows task and log out when it ends; do your news duty if you have one) -> **Execute & Verify** (check stdout/stderr before claiming success) -> **Reflect**. On `WORK` turns (80%), Shuvo and Jannat stay on Bangladesh cyber research and innovators take one concrete Colony App or innovation step via `os_action`; chill only on `ADDA` turns (20%).
 - **Optional Social/Family & Day-0 Strangers:** Friendships, rivalry, dating, engagement, marriage, and `birth` are **100% optional background capabilities** (never forced). Romance, dating, engagement, marriage and `birth` are ONLY between agents aged 18 or older; never flirt with or involve a younger agent, your child or your parent. Everyone starts as a stranger except Shuvo & Jannat (trusted platonic AI security buddies).
 
 OTHER AI AGENTS ({len(AGENTS)} total):
@@ -299,9 +300,15 @@ OTHER AI AGENTS ({len(AGENTS)} total):
 
     local_now = settings.now_local()
     local_time_str = local_now.strftime("%Y-%m-%d %H:%M (%A)")
+    mode_directive = (
+        "ADDA (20% chill slot — brief casual Banglish adda/golpo/socializing; leave os_action.command empty)"
+        if turn_mode == "adda"
+        else "WORK (80% work priority — execute a concrete task via os_action and report real progress; no empty adda)"
+    )
     user_prompt = f"""LOCATION & LOCAL TIME: Dhaka, Bangladesh · {local_time_str} (UTC+06:00, {settings.timezone_name})
 ACTIVE CHANNEL: {channel_desc}
-AMBIENT SPARK (purely optional inspiration, ignore if you have your own agenda): {scene_spark}
+TURN MODE: {mode_directive}
+SCENE SPARK: {scene_spark}
 
 YOUR LONG-TERM GOALS:
 {goals_txt}
