@@ -13,7 +13,7 @@
 #   4. Strict NTFS isolation:
 #        - C:\WinServer\Agents\<agent_id> : private to <agent_id> ONLY
 #        - C:\WinServer\Agents            : Traverse-only (cannot list peers)
-#        - C:\WinServer\Backups, AD, Logs, Scripts, IIS, SQL, C:\Users\babeladmin, C:\OEM : Admin ONLY
+#        - C:\WinServer\Backups, AD, Logs, Scripts, IIS, SQL, C:\Users\nogoros-admin, C:\OEM : Admin ONLY
 #        - C:\WinServer\public            : THE single shared folder everyone can read/write
 #        - \\winserver\public             : SMB share for WinServerAgents
 #   5. Least-privilege SQL Express (dbcreator only, NO sysadmin) & TCP 5000-5099 firewall rule.
@@ -398,7 +398,7 @@ foreach ($locked in @(
     "C:\WinServer\SQL",
     "C:\WinServer\Logs",
     "C:\WinServer\Apps",
-    "C:\Users\babeladmin",
+    "C:\Users\nogoros-admin",
     "C:\OEM"
 )) {
     if (Test-Path $locked) {

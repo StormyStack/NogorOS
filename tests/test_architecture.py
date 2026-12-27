@@ -784,7 +784,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIsNone(_validate_command_safety(rafi, r"Get-ChildItem C:\WinServer\public", target="windows"))
         self.assertIsNone(_validate_command_safety(rafi, r"dir \\winserver\public", target="windows"))
 
-        # 4. Azure Windows SSH runs agent commands strictly as `<agent_id>@winserver`, NEVER as babeladmin
+        # 4. Azure Windows SSH runs agent commands strictly as `<agent_id>@winserver`, NEVER as nogoros-admin
         captured_calls: list[tuple[str, ...]] = []
 
         class _FakeProc:

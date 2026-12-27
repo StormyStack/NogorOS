@@ -323,7 +323,7 @@ def _validate_command_safety(
             return f"Permission denied: {peer.name}'s personal drive is private. Use /shared or C:\\WinServer\\public to collaborate."
 
     for admin_path in (
-        "users/babeladmin",
+        "users/nogoros-admin",
         "winserver/backups",
         "winserver/ad",
         "programdata/ssh",
@@ -683,7 +683,7 @@ async def _exec_admin_windows_script_stdin(
     extra_env_agent: Optional[str] = None,
     timeout_sec: float = 120.0,
 ) -> Dict[str, Any]:
-    """Runs a trusted control-plane PowerShell script as babeladmin over stdin (no 32KB cmdline limit; never accepts agent commands)."""
+    """Runs a trusted control-plane PowerShell script as nogoros-admin over stdin (no 32KB cmdline limit; never accepts agent commands)."""
     prefix = ""
     if extra_env_agent:
         safe_extra = re.sub(r"[^a-z0-9_]", "", extra_env_agent.lower())
@@ -766,8 +766,8 @@ async def _exec_azure_windows_powershell(
     """
     Executes non-interactive PowerShell over OpenSSH on headless WinServer.
     - When agent_id is set: connects STRICTLY as the isolated non-admin AD user `<agent_id>@winserver`
-      (NEVER as babeladmin) and enforces the 5 GB personal folder quota.
-    - When agent_id is None: internal control-plane operations (backups, /shared sync) run as babeladmin.
+      (NEVER as nogoros-admin) and enforces the 5 GB personal folder quota.
+    - When agent_id is None: internal control-plane operations (backups, /shared sync) run as nogoros-admin.
     """
     import base64
 

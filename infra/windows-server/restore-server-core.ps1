@@ -65,7 +65,7 @@ if ((Test-Path $adSrc) -and (Get-Module -ListAvailable -Name ActiveDirectory)) {
             $users = Import-Clixml $usersXml
             foreach ($u in $users) {
                 $sam = $u.SamAccountName
-                if (-not $sam -or $sam -in @("Administrator", "Guest", "krbtgt", "DefaultAccount", "WDAGUtilityAccount", "babeladmin")) {
+                if (-not $sam -or $sam -in @("Administrator", "Guest", "krbtgt", "DefaultAccount", "WDAGUtilityAccount", "nogoros-admin")) {
                     continue
                 }
                 if (-not (Get-ADUser -Identity $sam -ErrorAction SilentlyContinue)) {
