@@ -3,15 +3,15 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from babel.config import settings
-from babel.db.repository import (
+from nogoros.config import settings
+from nogoros.db.repository import (
     get_channel_messages,
     insert_message,
     register_agent,
     reset_repository_state,
 )
-from babel.engine.cognition_engine import build_resident_prompts
-from babel.habitat.os_gateway import (
+from nogoros.engine.cognition_engine import build_resident_prompts
+from nogoros.habitat.os_gateway import (
     _validate_command_safety,
     detect_shared_changes,
     ensure_agent_directories,
@@ -20,8 +20,8 @@ from babel.habitat.os_gateway import (
     inspect_all_drives_for_hamza,
     seed_shared_snapshot,
 )
-from babel.llm.router import extract_json_object, llm_router
-from babel.personas import (
+from nogoros.llm.router import extract_json_object, llm_router
+from nogoros.personas import (
     AGENTS,
     HAMZA_PROFILE,
     SEED_AGENTS,
@@ -32,7 +32,7 @@ from babel.personas import (
 )
 
 
-class TestProjectBabelArchitecture(unittest.TestCase):
+class TestNogorOSArchitecture(unittest.TestCase):
     def setUp(self) -> None:
         reset_runtime_agents_to_seed()
 
@@ -63,7 +63,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         self.assertIn("Agent Buddy", jannat.archetype)
         self.assertEqual(make_dm_channel_id("shuvo", "jannat"), "dm:jannat_shuvo")
 
-        from babel.db.repository import _initial_relationship_seed
+        from nogoros.db.repository import _initial_relationship_seed
         aff, tr, rom, status, vibe = _initial_relationship_seed(shuvo, jannat)
         self.assertEqual(status, "close_friend")
         self.assertEqual(rom, 0)
@@ -97,9 +97,12 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         )
         combined = (prompts["system_prompt"] + "\n" + prompts["user_prompt"]).lower()
 
-        # Strict AI identity, Dhaka BD cyber mission, natural Banglish voice, mandatory Windows Server 2025 Core lab & unforced social
+        # Strict AI identity, dual-track roles (innovators + cyber leads), Banglish voice, WinServer & unforced social
         self.assertIn("never biological humans", combined)
-        self.assertIn("dhaka & bangladesh cybersecurity news", combined)
+        self.assertIn("autonomous ai innovator", combined)
+        self.assertIn("innovation mode", combined)
+        self.assertIn("colony app mode", combined)
+        self.assertIn("incident mode", combined)
         self.assertIn("banglish", combined)
         self.assertIn("বাংলা", combined)
         self.assertIn("both work/cyber-investigation discussions and casual adda/dms", combined)
@@ -110,6 +113,36 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         self.assertIn("windows server 2025 datacenter", combined)
         self.assertIn("c:\\winserver\\agents\\", combined)
         self.assertIn('"target": "linux | windows', combined)
+
+        # Cyber lead role check (Shuvo) + final_synthesis mode
+        shuvo = get_agent("shuvo")
+        assert shuvo is not None
+        shuvo_prompts = build_resident_prompts(
+            speaker=shuvo,
+            channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
+            scene_spark="BD Cyber Sweep",
+            recent_messages=[],
+            commons_digest=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[],
+            shared_updates=[],
+            execution_feedback=[
+                {
+                    "target": "linux",
+                    "target_host": "shuvo-kali-box",
+                    "command": "echo probe_ok",
+                    "exit_code": 0,
+                    "stdout": "probe_ok",
+                    "stderr": "",
+                }
+            ],
+            final_synthesis=True,
+        )
+        shuvo_combined = (shuvo_prompts["system_prompt"] + "\n" + shuvo_prompts["user_prompt"]).lower()
+        self.assertIn("autonomous ai cybersecurity investigator", shuvo_combined)
+        self.assertIn("full-time cyber", shuvo_combined)
+        self.assertIn("final synthesis for this turn", shuvo_combined)
 
         # Strict observer air-gap
         self.assertNotIn("hamza", combined)
@@ -179,8 +212,12 @@ class TestProjectBabelArchitecture(unittest.TestCase):
             _validate_command_safety(shuvo, "curl http://169.254.169.254/metadata/instance")
         )
         self.assertIsNotNone(_validate_command_safety(shuvo, "cat ../../.env"))
+        self.assertIsNotNone(_validate_command_safety(shuvo, "Get-Content .env", target="windows"))
         self.assertIsNotNone(_validate_command_safety(rafi, "dir ../agents/jannat/workspace"))
         self.assertIsNone(_validate_command_safety(shuvo, 'python3 -c "print(2 + 2)"'))
+        # Must NOT false-positive on JS process.env or PowerShell $env: variables
+        self.assertIsNone(_validate_command_safety(rafi, 'node -e "console.log(process.env.PORT)"'))
+        self.assertIsNone(_validate_command_safety(rafi, 'Write-Output $env:AGENT_WIN_DIR', target="windows"))
 
     def test_isolated_os_execution_and_hamza_drive_inspection(self) -> None:
         res = asyncio.run(
@@ -213,7 +250,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         telemetry = llm_router.get_telemetry()
         self.assertEqual(
             set(telemetry.keys()),
-            {"gemini", "cloudflare", "zai", "groq", "cohere", "openrouter", "cerebras"},
+            {"gemini", "cloudflare", "zai", "groq", "cohere", "openrouter"},
         )
         configured_count = sum(1 for v in telemetry.values() if v["configured"])
         self.assertEqual(
@@ -223,7 +260,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
     def test_gemini_multi_key_rotation_and_failover(self) -> None:
         from unittest.mock import AsyncMock, patch
         import httpx
-        from babel.llm import providers
+        from nogoros.llm import providers
 
         gem_cfg = settings.providers["gemini"]
         orig_keys = list(gem_cfg.api_keys)
@@ -261,7 +298,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
             mock_client = AsyncMock()
             mock_client.post.side_effect = fake_post
 
-            with patch("babel.llm.providers.get_http_client", return_value=mock_client):
+            with patch("nogoros.llm.providers.get_http_client", return_value=mock_client):
                 out1 = asyncio.run(providers.call_gemini("sys", "usr", "gemini-3.5-flash-lite"))
                 self.assertIn("rotated_ok", out1)
                 # First attempt hit gem_k1 (429) and seamlessly failed over to gem_k2 (200)
@@ -280,7 +317,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
 
     def test_fastapi_routes_without_legacy_conlang_fields(self) -> None:
         import httpx
-        from babel.api.app import app, lifespan
+        from nogoros.api.app import app, lifespan
 
         settings.auto_start_loop = False
 
@@ -322,14 +359,14 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         asyncio.run(_probe())
 
     def test_fixed_layout_backup_rotation_logs_and_restore_fallback(self) -> None:
-        from babel.backup.manager import (
+        from nogoros.backup.manager import (
             ALLOWED_DUMP_NAMES,
             LATEST_DUMP_NAME,
             SCRIPTS_ARCHIVE_NAME,
             backup_manager,
         )
-        from babel.backup.r2_client import r2_client
-        from babel.db.repository import insert_os_command_log
+        from nogoros.backup.r2_client import r2_client
+        from nogoros.db.repository import insert_os_command_log
 
         orig_bucket = r2_client.bucket
         r2_client.bucket = ""
@@ -418,7 +455,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         asyncio.run(_roundtrip())
 
     def test_smart_db_facts_tools_emotional_memory_and_decay(self) -> None:
-        from babel.db.repository import (
+        from nogoros.db.repository import (
             consolidate_and_decay_memories,
             get_relationship_memories,
             insert_agent_memory,
@@ -478,7 +515,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         asyncio.run(_check())
 
     def test_windows_server_personas_and_db_sync(self) -> None:
-        from babel.db.repository import _mem, initialize_repository
+        from nogoros.db.repository import _mem, initialize_repository
 
         async def _check() -> None:
             await reset_repository_state()
@@ -549,7 +586,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         self.assertGreaterEqual(wl["quota_gb"], 120)
 
     def test_windows_server_dedicated_backup_whitelist_and_restore(self) -> None:
-        from babel.backup.manager import (
+        from nogoros.backup.manager import (
             ALLOWED_WIN_BACKUP_FILES,
             WIN_ARCHIVE_NAME,
             WIN_BACKUP_SUBDIR,
@@ -557,7 +594,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
             WIN_PREV_ARCHIVE_NAME,
             backup_manager,
         )
-        from babel.backup.r2_client import r2_client
+        from nogoros.backup.r2_client import r2_client
 
         orig_bucket = r2_client.bucket
         r2_client.bucket = ""
@@ -609,7 +646,7 @@ class TestProjectBabelArchitecture(unittest.TestCase):
         asyncio.run(_roundtrip())
 
     def test_scene_director_winserver_sparks_and_weighting(self) -> None:
-        from babel.engine.scene_director import DM_SPARKS, PUBLIC_SPARKS, SceneDirector
+        from nogoros.engine.scene_director import DM_SPARKS, PUBLIC_SPARKS, SceneDirector
 
         self.assertTrue(any("winserver" in s for s in PUBLIC_SPARKS))
         self.assertTrue(any("winserver" in s for s in DM_SPARKS))
@@ -637,10 +674,161 @@ class TestProjectBabelArchitecture(unittest.TestCase):
             self.assertIn("winserver", bio, f"{agent.id} missing winserver usage")
             self.assertIn("powershell", bio, f"{agent.id} missing PowerShell usage")
 
-        hamza_src = Path("babel/engine/hamza_spy.py").read_text(encoding="utf-8").lower()
+        hamza_src = Path("nogoros/engine/hamza_spy.py").read_text(encoding="utf-8").lower()
         self.assertIn("all 12 agents", hamza_src)
         self.assertIn("banglish", hamza_src)
         self.assertIn("winserver", hamza_src)
+
+    def test_grounded_post_execution_synthesis_and_teen_romance_guard(self) -> None:
+        from unittest.mock import AsyncMock, patch
+        from nogoros.engine.scene_director import SceneDirector, _is_romance_eligible
+
+        # 1. Server-side 18+ and non-parent/child romance guard
+        borsha = get_agent("borsha")
+        sourav = get_agent("sourav")
+        diya = get_agent("diya")
+        rifat = get_agent("rifat")
+        assert borsha is not None and sourav is not None and diya is not None and rifat is not None
+        self.assertFalse(_is_romance_eligible(borsha, diya))
+        self.assertFalse(_is_romance_eligible(sourav, rifat))
+        self.assertFalse(_is_romance_eligible(borsha, sourav))
+        self.assertTrue(_is_romance_eligible(diya, rifat))
+
+        child = create_child_persona(diya, rifat, "Nabil", gender="male")
+        self.assertFalse(_is_romance_eligible(diya, child))
+        self.assertFalse(_is_romance_eligible(rifat, child))
+
+        # 2. Grounded post-execution synthesis on single-step OS command (0 real API calls)
+        orig_pregen = settings.pregen_buffer
+        settings.pregen_buffer = False
+        seen_user_prompts: list[str] = []
+
+        async def fake_generate_json(*, system_prompt: str, user_prompt: str, **kwargs):
+            seen_user_prompts.append(user_prompt)
+            if len(seen_user_prompts) == 1:
+                return {
+                    "data": {
+                        "reasoning": "Run probe",
+                        "plan": "Print real marker",
+                        "spoken_text": "Placeholder before command runs",
+                        "os_action": {
+                            "target": "linux",
+                            "command": 'python -c "print(\'real_stdout_42\')"',
+                            "purpose": "verify grounded synthesis",
+                            "need_another_step": False,
+                        },
+                    },
+                    "provider": "mock",
+                    "model": "mock-v1",
+                    "latency_ms": 1,
+                }
+            return {
+                "data": {
+                    "reasoning": "Saw real stdout",
+                    "plan": "Report verified output",
+                    "spoken_text": "Verified output: real_stdout_42",
+                    "os_action": {"target": "linux", "command": "", "purpose": "", "need_another_step": False},
+                },
+                "provider": "mock",
+                "model": "mock-v1",
+                "latency_ms": 1,
+            }
+
+        async def _run() -> None:
+            await reset_repository_state()
+            sd = SceneDirector()
+            with patch("nogoros.engine.scene_director.llm_router.generate_json", side_effect=fake_generate_json), \
+                 patch("nogoros.engine.scene_director.llm_router.embed", new=AsyncMock(return_value=None)), \
+                 patch("nogoros.engine.scene_director.hamza_spy.maybe_run_periodic_sweep", new=AsyncMock(return_value=None)):
+                msg = await sd.step_once()
+                self.assertIsNotNone(msg)
+                self.assertEqual(len(seen_user_prompts), 2)
+                self.assertIn("real_stdout_42", seen_user_prompts[1])
+                self.assertIn("FINAL SYNTHESIS FOR THIS TURN", seen_user_prompts[1])
+                self.assertIn("real_stdout_42", msg["content"])
+
+        try:
+            asyncio.run(_run())
+        finally:
+            settings.pregen_buffer = orig_pregen
+
+    def test_winserver_ad_isolation_and_public_folder(self) -> None:
+        from pathlib import Path
+        from unittest.mock import AsyncMock, patch
+        from nogoros.habitat import os_gateway
+
+        # 1. Local sandbox creates `public` directory alongside `agents/`
+        win_dir = os_gateway.ensure_windows_lab_directories()
+        self.assertTrue((win_dir / "public").is_dir())
+
+        # 2. Local Windows sandbox exposes $env:WIN_PUBLIC_DIR pointing to windows_server/public
+        res = asyncio.run(
+            execute_agent_os_command(
+                "diya",
+                "Write-Output $env:WIN_PUBLIC_DIR",
+                "verify WIN_PUBLIC_DIR env var",
+                target="windows",
+            )
+        )
+        self.assertTrue(res["executed"])
+        self.assertEqual(res["exit_code"], 0)
+        self.assertTrue(res["stdout"].lower().replace("\\", "/").endswith("windows_server/public"))
+
+        # 3. Defense-in-depth safety rules block cross-agent & admin paths while allowing C:\WinServer\public
+        rafi = get_agent("rafi")
+        assert rafi is not None
+        self.assertIsNotNone(_validate_command_safety(rafi, r"Get-ChildItem C:\Users\jannat", target="windows"))
+        self.assertIsNotNone(_validate_command_safety(rafi, r"Get-ChildItem C:\WinServer\Agents\jannat", target="windows"))
+        self.assertIsNotNone(_validate_command_safety(rafi, r"Get-ChildItem C:\WinServer\Backups", target="windows"))
+        self.assertIsNotNone(_validate_command_safety(rafi, r"Get-Content C:\ProgramData\ssh\sshd_config", target="windows"))
+        self.assertIsNone(_validate_command_safety(rafi, r"Get-ChildItem C:\WinServer\public", target="windows"))
+        self.assertIsNone(_validate_command_safety(rafi, r"dir \\winserver\public", target="windows"))
+
+        # 4. Azure Windows SSH runs agent commands strictly as `<agent_id>@winserver`, NEVER as babeladmin
+        captured_calls: list[tuple[str, ...]] = []
+
+        class _FakeProc:
+            returncode = 0
+
+            async def communicate(self, input=None):
+                return (b"BANKLAB\\diya\n", b"")
+
+            def kill(self):
+                pass
+
+        async def fake_exec(*args, **kwargs):
+            captured_calls.append(tuple(str(a) for a in args))
+            return _FakeProc()
+
+        async def _check_ssh_identity() -> None:
+            orig_done = os_gateway._win_ad_isolation_done
+            os_gateway._win_ad_isolation_done = True
+            try:
+                with patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec):
+                    await os_gateway._exec_azure_windows_powershell("whoami", agent_id="diya")
+                    await os_gateway._exec_azure_windows_powershell("Get-Service", agent_id=None)
+            finally:
+                os_gateway._win_ad_isolation_done = orig_done
+
+        asyncio.run(_check_ssh_identity())
+        self.assertEqual(len(captured_calls), 2)
+        self.assertIn(f"diya@{settings.win_server_host}", captured_calls[0])
+        self.assertNotIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_calls[0])
+        self.assertIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_calls[1])
+
+        # 5. AD isolation script exists with all required hardening markers
+        iso_path = Path("infra/windows-server/isolate-ad-and-public.ps1")
+        self.assertTrue(iso_path.is_file())
+        iso_txt = iso_path.read_text(encoding="utf-8")
+        for marker in (
+            "WinServerAgents",
+            r"C:\WinServer\public",
+            "New-SmbShare",
+            "sshd.exe",
+            "Domain Admins",
+            "AD_ISOLATION_AND_PUBLIC_READY",
+        ):
+            self.assertIn(marker, iso_txt)
 
 
 if __name__ == "__main__":

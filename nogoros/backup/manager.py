@@ -13,12 +13,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from babel.backup.r2_client import r2_client
-from babel.config import settings
-from babel.db.pool import get_db_backend, get_pool
-from babel.db.repository import _mem, _row_to_persona, _serialize_row
-from babel.habitat.os_gateway import ensure_habitat_directories, seed_shared_snapshot
-from babel.personas import AGENTS, sync_runtime_agents
+from nogoros.backup.r2_client import r2_client
+from nogoros.config import settings
+from nogoros.db.pool import get_db_backend, get_pool
+from nogoros.db.repository import _mem, _row_to_persona, _serialize_row
+from nogoros.habitat.os_gateway import ensure_habitat_directories, seed_shared_snapshot
+from nogoros.personas import AGENTS, sync_runtime_agents
 
 _SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "venv", ".git", "downloads", "temp"}
 _SKIP_WIN_EXTS = {
@@ -295,7 +295,7 @@ async def _run_windows_prebackup_hook() -> Dict[str, Any]:
     if settings.habitat_mode != "azure_cluster":
         return {"hook_ran": False, "reason": "local_sandbox_mode"}
 
-    from babel.habitat.os_gateway import _exec_azure_windows_powershell
+    from nogoros.habitat.os_gateway import _exec_azure_windows_powershell
 
     script_path, checked_paths = _find_windows_backup_script()
     if script_path is None:

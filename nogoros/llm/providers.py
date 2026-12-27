@@ -5,7 +5,7 @@ from typing import Any, Callable, Coroutine, Dict, List, Optional
 
 import httpx
 
-from babel.config import settings
+from nogoros.config import settings
 
 
 class ProviderHttpError(RuntimeError):
@@ -312,8 +312,8 @@ async def call_openrouter(
         "https://openrouter.ai/api/v1/chat/completions",
         headers={
             "Authorization": f"Bearer {cfg.api_key}",
-            "HTTP-Referer": "https://project-babel.local",
-            "X-Title": "Project Babel v4.0",
+            "HTTP-Referer": "https://nogoros.local",
+            "X-Title": "NogorOS v5.0",
         },
         json={
             "model": model,

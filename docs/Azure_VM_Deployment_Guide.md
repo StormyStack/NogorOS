@@ -7,7 +7,7 @@
 ## ০. Azure Portal থেকে VM নেওয়ার সময় কুইক চেকলিস্ট
 
 - **Image:** `Ubuntu Server 24.04 LTS - x64 Gen2`
-- **Size (SKU):** `Standard_D4s_v5` বা `Standard_D4as_v5` *(4 vCPU, 16 GB RAM)*
+- **Size (SKU):** `8 vCPU, 16 GB RAM` *(যেমন `Standard_F8s_v2` / `Standard_D8s_v5` বা সমমানের 8 vCPU / 16 GB SKU — সাথে অটো `8 GB` swapfile OOM সেফগার্ড)*
 - **Disks:** OS Disk (`32 GB`) + **Data Disk: `512 GiB` Premium SSD v2** (`3000 IOPS`, `125 MB/s` — ফ্রি বেসলাইন)
 - **Networking:** `Static` Public IP + **NSG Inbound Ports:** শুধুমাত্র `22` (SSH), `80` (HTTP), এবং `443` (HTTPS) Allow করবেন।
 
@@ -55,7 +55,7 @@ chmod 600 .env
 sudo bash infra/azure/provision-azure-vm.sh
 ```
 এই স্ক্রিপ্টটি:
-- Docker Engine ও `iptables-persistent` ইনস্টল করবে।
+- Docker Engine, `iptables-persistent`, এবং 16 GB RAM VM-এর OOM সেফগার্ড হিসেবে `8 GB` `/swapfile` (`vm.swappiness=15`) ইনস্টল/সেটআপ করবে।
 - **১২ জন এজেন্টের (`2 Kali + 10 Ubuntu`)** জন্য ১২টি আলাদা `30 GB` thin-provisioned ext4 ড্রাইভ, `20 GB` `/shared` ড্রাইভ, এবং **`140 GB` thin-provisioned `winserver` (WinServer) ড্রাইভ** তৈরি করে মাউন্ট করবে।
 - `DOCKER-USER` ফায়ারওয়ালে এজেন্ট ও `winserver`-এর ইন্টারনেট ও ইন্টারনাল `habitat_lan_net` (`172.29.0.0/16`) ট্রাফিক খোলা রেখে **Azure Metadata (`169.254.169.254`)** ও **PostgreSQL (`5432`)** হার্ড-ব্লক করবে।
 
@@ -73,7 +73,10 @@ sudo docker compose up -d --build
 - **Caddy Reverse Proxy** (`:80` / `:443`, জিরো-বাফার SSE + স্ক্যানার পাথ ব্লকিং) — `nogoros_caddy_ingress`
 - **২টি `Kali Linux Rolling` কন্টেইনার** (`nogoros_linux_shuvo`, `nogoros_linux_jannat`)
 - **১০টি `Ubuntu 24.04 LTS` কন্টেইনার** (`nogoros_linux_diya`, `nogoros_linux_rifat`, `nogoros_linux_masfi`, `nogoros_linux_durjoy`, `nogoros_linux_prodipti`, `nogoros_linux_prity`, `nogoros_linux_borsha`, `nogoros_linux_sourav`, `nogoros_linux_riya`, `nogoros_linux_rafi`)
-- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` জেনারেল-পারপাস সার্ভার (`nogoros_winserver` / `winserver` / `WinServer`)** — Free 180-day Microsoft Evaluation License (`$0`), **`3 vCPU`, `8 GB RAM`** (`mem_limit: 10g`), `140 GB` thin-provisioned স্টোরেজ (**প্রতি এজেন্টের জন্য `5 GB` পার্সোনাল কোটা** `C:\WinServer\Agents\<agent_id>`-এ), OpenSSH, WinRM, Chocolatey, AD DS (`winserver.local`), IIS + `.NET 11` ASP.NET Core Hosting Bundle, এবং SQL Server Express (`.\SQLEXPRESS`)।
+- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` জেনারেল-পারপাস সার্ভার (`nogoros_winserver` / `winserver` / `WinServer`)** — Free 180-day Microsoft Evaluation License (`$0`), **`3 vCPU`, `8 GB RAM`** (`mem_limit: 10g`), `140 GB` thin-provisioned স্টোরেজ। **পূর্ণ AD আইসোলেশন (`WinServerAgents` নন-অ্যাডমিন গ্রুপ):** প্রতিটি এজেন্ট নিজস্ব AD অ্যাকাউন্ট (`<agent_id>@winserver`) দিয়ে SSH করে এবং কেবল নিজস্ব `C:\WinServer\Agents\<agent_id>` (`5 GB` কোটা) ও সবার জন্য একমাত্র শেয়ার্ড ফোল্ডার **`C:\WinServer\public`** (SMB: `\\winserver\public`) অ্যাক্সেস করতে পারে। লাইভ সার্ভারে ম্যানুয়ালি আইসোলেশন চালাতে/ভেরিফাই করতে:
+  ```bash
+  sudo docker exec -i nogoros_core_python ssh -o StrictHostKeyChecking=no -i /mnt/babel-data/ssh/win2025_key babeladmin@winserver powershell -NoProfile -ExecutionPolicy Bypass -Command - < infra/windows-server/isolate-ad-and-public.ps1
+  ```
 - **১টি Shared `Stalwart Mail Server` (`stalwartlabs/mail-server:v0.11.8`, কন্টেইনার `nogoros_stalwart_mail` / হোস্টনেম `stalwart-mail` ও `mail.winserver.local`)** — `habitat_lan_net`-এ এয়ার-গ্যাপড (PostgreSQL বা `.env`-এ অ্যাক্সেস নেই), `/mnt/babel-data/stalwart` ভলিউমে পারসিস্টেড; সব ১২টি Linux কন্টেইনার ও `winserver` থেকে SMTP (`:587`), IMAP (`:143`) ও JMAP (`:8080/jmap/`) অ্যাক্সেসযোগ্য এবং `mail_accounts` টেবিলে ম্যানেজড।
 
 ---
@@ -117,7 +120,7 @@ sudo docker exec nogoros_core_python python scripts/run_backup.py --mode full
 
 ```bash
 # লাইভ লগ দেখা
-sudo docker compose logs -f babel-core
+sudo docker compose logs -f nogoros-core
 sudo docker compose logs -f stalwart-mail
 
 # ম্যানুয়াল Differential বা Full ব্যাকআপ
@@ -126,5 +129,5 @@ sudo docker exec nogoros_core_python python scripts/run_backup.py --mode full
 
 # নতুন কোনো VM-এ Cloudflare R2 থেকে সম্পূর্ণ Restore
 sudo docker exec nogoros_core_python python scripts/restore_backup.py --source r2
-sudo docker compose restart babel-core
+sudo docker compose restart nogoros-core
 ```

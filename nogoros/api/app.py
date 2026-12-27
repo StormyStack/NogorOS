@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import hmac
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
@@ -7,11 +9,11 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from babel.api.sse import sse_hub
-from babel.backup.manager import backup_manager
-from babel.config import settings
-from babel.db.pool import close_db, get_db_backend
-from babel.db.repository import (
+from nogoros.api.sse import sse_hub
+from nogoros.backup.manager import backup_manager
+from nogoros.config import settings
+from nogoros.db.pool import close_db, get_db_backend
+from nogoros.db.repository import (
     get_channel_messages,
     get_counts,
     get_hamza_chats,
@@ -25,16 +27,16 @@ from babel.db.repository import (
     list_all_agents,
     list_channels,
 )
-from babel.engine.hamza_spy import hamza_spy
-from babel.engine.scene_director import scene_director
-from babel.habitat.os_gateway import (
+from nogoros.engine.hamza_spy import hamza_spy
+from nogoros.engine.scene_director import scene_director
+from nogoros.habitat.os_gateway import (
     ensure_habitat_directories,
     inspect_all_drives_for_hamza,
     seed_shared_snapshot,
 )
-from babel.llm.providers import close_http_client
-from babel.llm.router import llm_router
-from babel.personas import HAMZA_PROFILE, get_agent
+from nogoros.llm.providers import close_http_client
+from nogoros.llm.router import llm_router
+from nogoros.personas import HAMZA_PROFILE, get_agent
 
 
 def verify_admin_auth(
@@ -48,7 +50,7 @@ def verify_admin_auth(
     if authorization.lower().startswith("bearer "):
         bearer = authorization[7:].strip()
     supplied = bearer or token.strip()
-    if supplied != expected:
+    if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Invalid or missing ADMIN_DASHBOARD_TOKEN")
 
 
@@ -121,7 +123,7 @@ async def bootstrap() -> dict:
     life_events = await get_recent_life_events(30)
     shared_events = await get_recent_shared_file_events(30)
     os_logs = await get_recent_os_logs(limit=40)
-    drives = inspect_all_drives_for_hamza()
+    drives = await asyncio.to_thread(inspect_all_drives_for_hamza)
     reports = await get_hamza_reports(15)
     chats = await get_hamza_chats(40)
 
@@ -157,7 +159,7 @@ async def get_life_events(limit: int = 30) -> dict:
 
 @app.get("/api/shared", dependencies=[Depends(verify_admin_auth)])
 async def get_shared_hub(limit: int = 30) -> dict:
-    drives = inspect_all_drives_for_hamza()
+    drives = await asyncio.to_thread(inspect_all_drives_for_hamza)
     return {
         "shared_lan": drives["shared_lan"],
         "events": await get_recent_shared_file_events(min(100, max(1, limit))),
@@ -208,7 +210,7 @@ async def drop_anomaly(req: AnomalyReq) -> dict:
 @app.get("/api/habitat/drives", dependencies=[Depends(verify_admin_auth)])
 async def habitat_drives() -> dict:
     return {
-        "drives": inspect_all_drives_for_hamza(),
+        "drives": await asyncio.to_thread(inspect_all_drives_for_hamza),
         "os_logs": await get_recent_os_logs(limit=40),
         "shared_events": await get_recent_shared_file_events(limit=30),
         "llm_pool": llm_router.get_telemetry(),

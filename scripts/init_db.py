@@ -8,10 +8,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from babel.config import settings
-from babel.db.pool import close_db, get_db_backend, get_pool, init_pg_pool
-from babel.db.repository import initialize_repository, reset_repository_state
-from babel.habitat.os_gateway import ensure_habitat_directories, seed_shared_snapshot
+from nogoros.config import settings
+from nogoros.db.pool import close_db, get_db_backend, get_pool, init_pg_pool
+from nogoros.db.repository import initialize_repository, reset_repository_state
+from nogoros.habitat.os_gateway import ensure_habitat_directories, seed_shared_snapshot
 
 
 def wipe_local_storage() -> None:
@@ -55,7 +55,7 @@ async def drop_legacy_tables_if_pg() -> None:
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description="Initialize or cleanly reset Project Babel to Day-0.")
+    parser = argparse.ArgumentParser(description="Initialize or cleanly reset NogorOS to Day-0.")
     parser.add_argument(
         "--reset",
         action="store_true",

@@ -1,5 +1,5 @@
 ﻿# ============================================================================
-# Project Babel — Windows Server 2025 Core Application- & VSS-Consistent Backup
+# NogorOS — Windows Server 2025 Core Application- & VSS-Consistent Backup
 # Runs headless via OpenSSH / WinRM pre-backup hook before tar/R2 sync.
 # Captures: AD DS/GPO, IIS config, SQL Express .bak, Windows service inventory,
 #           Security/Sysmon .evtx logs, and C:\WinServer\ workspace files.
@@ -50,7 +50,7 @@ try {
 # 2. IIS Configuration Backup (appcmd add backup)
 $appcmd = Join-Path $env:SystemRoot "System32\inetsrv\appcmd.exe"
 if (Test-Path $appcmd) {
-    & $appcmd add backup "BabelCore_$Timestamp" 2>&1 | Out-File (Join-Path $BackupRoot "03_IIS_Config\appcmd_backup.log") -Encoding utf8
+    & $appcmd add backup "NogorOSCore_$Timestamp" 2>&1 | Out-File (Join-Path $BackupRoot "03_IIS_Config\appcmd_backup.log") -Encoding utf8
     $iisCfg = Join-Path $env:SystemRoot "System32\inetsrv\config"
     if (Test-Path $iisCfg) {
         Copy-Item -Path (Join-Path $iisCfg "*.config") -Destination (Join-Path $BackupRoot "03_IIS_Config") -Force -ErrorAction SilentlyContinue

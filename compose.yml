@@ -13,6 +13,8 @@ services:
     volumes:
       - /mnt/babel-data/pg19:/var/lib/postgresql
       - ./database/migrations/001_init_pg19.sql:/docker-entrypoint-initdb.d/001_init_pg19.sql:ro
+    mem_limit: 1536m
+    shm_size: 256m
     networks:
       - control_plane_net
     healthcheck:
@@ -22,9 +24,9 @@ services:
       retries: 6
 
   # ==========================================================================
-  # 2. PROJECT BABEL PYTHON CORE (FastAPI + Scene Director + Hamza + 6h R2 Backup)
+  # 2. NOGOROS PYTHON CORE (FastAPI + Scene Director + Hamza + 6h R2 Backup)
   # ==========================================================================
-  babel-core:
+  nogoros-core:
     build: .
     container_name: nogoros_core_python
     restart: unless-stopped
@@ -46,6 +48,7 @@ services:
       - /mnt/babel-data/ssh:/mnt/babel-data/ssh:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - ./infra/windows-server:/app/infra/windows-server:ro
+    mem_limit: 1024m
     networks:
       - control_plane_net
       - habitat_lan_net
@@ -57,7 +60,7 @@ services:
     container_name: nogoros_caddy_ingress
     restart: unless-stopped
     depends_on:
-      - babel-core
+      - nogoros-core
     ports:
       - "80:80"
       - "443:443"
@@ -65,6 +68,7 @@ services:
       - ./infra/azure/Caddyfile:/etc/caddy/Caddyfile:ro
       - /mnt/babel-data/caddy_data:/data
       - /mnt/babel-data/caddy_config:/config
+    mem_limit: 192m
     networks:
       - control_plane_net
 
@@ -78,6 +82,8 @@ services:
     container_name: nogoros_linux_shuvo
     hostname: shuvo-kali-box
     restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/shuvo:/home/shuvo
       - /mnt/babel-data/habitat/shared:/shared
@@ -91,6 +97,8 @@ services:
     container_name: nogoros_linux_jannat
     hostname: jannat-kali-box
     restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/jannat:/home/jannat
       - /mnt/babel-data/habitat/shared:/shared
@@ -107,6 +115,8 @@ services:
     container_name: nogoros_linux_diya
     hostname: diya-ubuntu-box
     restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/diya:/home/diya
       - /mnt/babel-data/habitat/shared:/shared
@@ -120,6 +130,8 @@ services:
     container_name: nogoros_linux_rifat
     hostname: rifat-ubuntu-box
     restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/rifat:/home/rifat
       - /mnt/babel-data/habitat/shared:/shared
@@ -133,6 +145,8 @@ services:
     container_name: nogoros_linux_masfi
     hostname: masfi-ubuntu-box
     restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/masfi:/home/masfi
       - /mnt/babel-data/habitat/shared:/shared
@@ -146,6 +160,8 @@ services:
     container_name: nogoros_linux_durjoy
     hostname: durjoy-ubuntu-box
     restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/durjoy:/home/durjoy
       - /mnt/babel-data/habitat/shared:/shared
@@ -159,6 +175,8 @@ services:
     container_name: nogoros_linux_prodipti
     hostname: prodipti-ubuntu-box
     restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/prodipti:/home/prodipti
       - /mnt/babel-data/habitat/shared:/shared
@@ -172,6 +190,8 @@ services:
     container_name: nogoros_linux_prity
     hostname: prity-ubuntu-box
     restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/prity:/home/prity
       - /mnt/babel-data/habitat/shared:/shared
@@ -185,6 +205,8 @@ services:
     container_name: nogoros_linux_borsha
     hostname: borsha-ubuntu-box
     restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/borsha:/home/borsha
       - /mnt/babel-data/habitat/shared:/shared
@@ -198,6 +220,8 @@ services:
     container_name: nogoros_linux_sourav
     hostname: sourav-ubuntu-box
     restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/sourav:/home/sourav
       - /mnt/babel-data/habitat/shared:/shared
@@ -211,6 +235,8 @@ services:
     container_name: nogoros_linux_riya
     hostname: riya-ubuntu-box
     restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/riya:/home/riya
       - /mnt/babel-data/habitat/shared:/shared
@@ -224,6 +250,8 @@ services:
     container_name: nogoros_linux_rafi
     hostname: rafi-ubuntu-box
     restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 256
     volumes:
       - /mnt/babel-data/habitat/agents/rafi:/home/rafi
       - /mnt/babel-data/habitat/shared:/shared
@@ -281,6 +309,7 @@ services:
     container_name: nogoros_stalwart_mail
     hostname: stalwart-mail
     restart: unless-stopped
+    mem_limit: 512m
     volumes:
       - /mnt/babel-data/stalwart:/opt/stalwart-mail
     networks:

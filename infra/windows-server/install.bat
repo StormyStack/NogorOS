@@ -1,6 +1,6 @@
 @echo off
 REM ============================================================================
-REM Project Babel — dockurr/windows Auto-Run OEM Bootstrap Wrapper
+REM NogorOS — dockurr/windows Auto-Run OEM Bootstrap Wrapper
 REM Executed automatically by Windows Setup on first boot from C:\OEM\
 REM ============================================================================
 if not exist "C:\WinServer\Logs" mkdir "C:\WinServer\Logs"

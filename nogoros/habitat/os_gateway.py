@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from babel.config import settings
-from babel.personas import AGENTS, AgentPersona, get_agent
+from nogoros.config import settings
+from nogoros.personas import AGENTS, SEED_AGENTS, AgentPersona, get_agent
 
 logger = logging.getLogger(__name__)
 
@@ -20,17 +20,37 @@ logger = logging.getLogger(__name__)
 _FORBIDDEN_PATTERNS = [
     re.compile(r"169\.254\.169\.254", re.IGNORECASE),  # Azure Instance Metadata Service
     re.compile(r":5432\b|babel_colony|babel_admin|hamza_wiretap", re.IGNORECASE),
-    re.compile(r"\.env\b|GEMINI_API_KEY(?:_\d+|S)?|CF_API_TOKEN|GROQ_API_KEY|COHERE_API_KEY|OPENROUTER_API_KEY|CEREBRAS_API_KEY|ZAI_API_KEY|WIN_SERVER_ADMIN_PASSWORD", re.IGNORECASE),
+    re.compile(
+        r"(?<![A-Za-z0-9_])\.env(?![A-Za-z0-9_])"
+        r"|GEMINI_API_KEY(?:_\d+|S)?|CF_API_TOKEN|GROQ_API_KEY|COHERE_API_KEY"
+        r"|OPENROUTER_API_KEY|CEREBRAS_API_KEY|ZAI_API_KEY"
+        r"|WIN_SERVER_ADMIN_PASSWORD|R2_SECRET_ACCESS_KEY|ADMIN_DASHBOARD_TOKEN",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(masscan|zmap|hping3)\b", re.IGNORECASE),
 ]
+
+# Active offensive tools are restricted strictly to internal habitat_lan_net targets
+_LAB_RESTRICTED_TOOLS = re.compile(
+    r"\b(hydra|sqlmap|nikto|gobuster|ffuf|dirb|msfconsole)\b", re.IGNORECASE
+)
+_INTERNAL_LAB_TARGETS = re.compile(
+    r"\b(winserver|win2025-bank-lab|stalwart-mail|mail\.winserver\.local|localhost|127\.0\.0\.1"
+    r"|172\.29\.\d{1,3}\.\d{1,3}|[a-z0-9_-]+-(?:ubuntu|kali)-box)\b",
+    re.IGNORECASE,
+)
+_FOUNDING_AGENT_IDS = {a.id for a in SEED_AGENTS}
 
 # In-memory baseline snapshot of /shared for automatic change detection
 _shared_snapshot: Dict[str, Dict[str, Any]] = {}
 
-# Two-way /shared <-> C:\WinServer\Shared sync guards (Azure cluster mode)
+# Two-way /shared <-> C:\WinServer\public sync guards (Azure cluster mode)
 _SHARED_SYNC_MAX_BYTES = 25 * 1024 * 1024  # 25 MB per file cap for fast SCP sync
 _SHARED_SYNC_SKIP_EXTS = {".vhdx", ".vhd", ".evtx", ".tmp", ".lock", ".swp", ".part", ".crdownload"}
 _shared_sync_lock = asyncio.Lock()
 _initial_win_sync_done = False
+_win_ad_isolation_done = False
+_win_ad_isolation_lock = asyncio.Lock()
 
 
 def _file_sha256(fp: Path, max_bytes: int = 8 * 1024 * 1024) -> str:
@@ -71,7 +91,7 @@ def ensure_agent_directories(agent_id: str) -> Path:
 
 def ensure_windows_lab_directories() -> Path:
     win_dir = settings.win_server_storage_dir
-    for sub in ("lab", "scripts", "exports", "logs", "agents"):
+    for sub in ("public", "lab", "scripts", "exports", "logs", "agents"):
         (win_dir / sub).mkdir(parents=True, exist_ok=True)
     for agent in AGENTS:
         (win_dir / "agents" / agent.id).mkdir(parents=True, exist_ok=True)
@@ -282,6 +302,36 @@ def get_windows_lab_path() -> Path:
 def _validate_command_safety(
     agent: AgentPersona, command: str, target: str = "linux"
 ) -> Optional[str]:
+    for pat in _FORBIDDEN_PATTERNS:
+        if pat.search(command):
+            return "Blocked by Habitat Air-Gap / Safety boundary (no host secrets, IMDS, DB internals, or mass external scans)."
+
+    if _LAB_RESTRICTED_TOOLS.search(command):
+        if (target or "linux").strip().lower() != "windows" and not _INTERNAL_LAB_TARGETS.search(command):
+            return (
+                "Blocked: active testing tools are restricted strictly to authorized internal lab hosts "
+                f"({settings.win_server_host} / 172.29.0.0/16)."
+            )
+
+    lowered = command.lower().replace("\\", "/")
+    for peer in AGENTS:
+        if peer.id != agent.id and (
+            f"agents/{peer.id}" in lowered
+            or f"/home/{peer.id}" in lowered
+            or f"users/{peer.id}" in lowered
+        ):
+            return f"Permission denied: {peer.name}'s personal drive is private. Use /shared or C:\\WinServer\\public to collaborate."
+
+    for admin_path in (
+        "users/babeladmin",
+        "winserver/backups",
+        "winserver/ad",
+        "programdata/ssh",
+        "c:/oem",
+    ):
+        if admin_path in lowered:
+            return "Permission denied: administrative system folders on WinServer are isolated. Use your personal folder or C:\\WinServer\\public."
+
     return None
 
 
@@ -491,7 +541,7 @@ async def _run_scp(args: List[str], timeout: float = 20.0) -> bool:
 
 
 async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
-    """Pushes specific relative paths from Linux /shared to C:\\WinServer\\Shared on winserver via SCP."""
+    """Pushes specific relative paths from Linux /shared to C:\\WinServer\\public on winserver via SCP."""
     if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
         return {"synced": 0, "skipped": len(rel_paths)}
 
@@ -521,7 +571,7 @@ async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
         # Ensure all target parent directories exist on Windows in a single SSH call
         parent_dirs = sorted(
             {
-                "C:\\WinServer\\Shared" + ("\\" + str(Path(rel).parent).replace("/", "\\") if str(Path(rel).parent) != "." else "")
+                "C:\\WinServer\\public" + ("\\" + str(Path(rel).parent).replace("/", "\\") if str(Path(rel).parent) != "." else "")
                 for rel, _ in eligible
             }
         )
@@ -531,7 +581,7 @@ async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
         )
         await _exec_azure_windows_powershell(mkdir_ps, agent_id=None)
 
-        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/WinServer/Shared"
+        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/WinServer/public"
         for rel, fp in eligible:
             scp_args = _ssh_base_args("scp") + [str(fp), f"{remote_prefix}/{rel}"]
             if await _run_scp(scp_args):
@@ -541,7 +591,7 @@ async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
 
 
 async def sync_all_shared_to_windows() -> Dict[str, Any]:
-    """One-time catch-up sync of existing Linux /shared files to C:\\WinServer\\Shared."""
+    """One-time catch-up sync of existing Linux /shared files to C:\\WinServer\\public."""
     global _initial_win_sync_done
     if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
         _initial_win_sync_done = True
@@ -566,7 +616,7 @@ async def sync_all_shared_to_windows() -> Dict[str, Any]:
 
 
 async def sync_shared_from_windows() -> Dict[str, Any]:
-    """Pulls new or newer files from C:\\WinServer\\Shared on winserver back to Linux /shared via SCP."""
+    """Pulls new or newer files from C:\\WinServer\\public on winserver back to Linux /shared via SCP."""
     if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
         return {"pulled": 0}
 
@@ -574,7 +624,7 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
     pulled = 0
     async with _shared_sync_lock:
         list_ps = (
-            "$root = 'C:\\WinServer\\Shared'; "
+            "$root = 'C:\\WinServer\\public'; "
             "if (-not (Test-Path $root)) { '[]'; exit 0 }; "
             "$items = @(Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue | "
             f"Where-Object {{ $_.Length -le {_SHARED_SYNC_MAX_BYTES} }} | "
@@ -594,7 +644,7 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
             return {"pulled": 0}
 
         entries = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
-        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/WinServer/Shared"
+        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/WinServer/public"
         for item in entries:
             rel = str(item.get("rel") or "").strip().lstrip("/").replace("\\", "/")
             size = int(item.get("size") or 0)
@@ -628,62 +678,38 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
     return {"pulled": pulled}
 
 
-async def _exec_azure_windows_powershell(
-    cmd: str, agent_id: Optional[str] = None
+async def _exec_admin_windows_script_stdin(
+    script_text: str,
+    extra_env_agent: Optional[str] = None,
+    timeout_sec: float = 120.0,
 ) -> Dict[str, Any]:
-    """Executes non-interactive PowerShell over OpenSSH on shared headless WinServer, enforcing 5GB per-agent quota."""
-    import base64
+    """Runs a trusted control-plane PowerShell script as babeladmin over stdin (no 32KB cmdline limit; never accepts agent commands)."""
+    prefix = ""
+    if extra_env_agent:
+        safe_extra = re.sub(r"[^a-z0-9_]", "", extra_env_agent.lower())
+        if safe_extra:
+            prefix = f"$env:NOGOROS_EXTRA_AGENT = '{safe_extra}';\n"
 
-    if agent_id:
-        quota_bytes = settings.win_server_agent_quota_gb * (1024**3)
-        is_cleanup = "1" if re.search(
-            r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE
-        ) else "0"
-        wrapped_cmd = (
-            f"$agDir = 'C:\\WinServer\\Agents\\{agent_id}'; "
-            "New-Item -ItemType Directory -Force -Path $agDir -ErrorAction SilentlyContinue | Out-Null; "
-            "$agUsed = [int64]((Get-ChildItem -Path $agDir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum); "
-            f"if (($agUsed -ge {quota_bytes}) -and ('{is_cleanup}' -ne '1')) {{ "
-            f"[Console]::Error.WriteLine('Disk quota exceeded on winserver: {agent_id} used ' + [math]::Round($agUsed/1GB,2) + ' GB / {settings.win_server_agent_quota_gb} GB limit in ' + $agDir); "
-            "exit 122 }; "
-            "$env:AGENT_WIN_DIR = $agDir; "
-            f"{cmd}"
-        )
-    else:
-        wrapped_cmd = cmd
-
-    encoded = base64.b64encode(wrapped_cmd.encode("utf-16le")).decode("ascii")
-    ssh_args = [
-        "ssh",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "StrictHostKeyChecking=no",
-        "-o",
-        "ConnectTimeout=8",
-        "-p",
-        str(settings.win_server_ssh_port),
+    payload = f"& {{\n{prefix}{script_text}\n}}\n".encode("utf-8")
+    ssh_args = _ssh_base_args("ssh") + [
+        f"{settings.win_server_admin_user}@{settings.win_server_host}",
+        "powershell",
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        "-",
     ]
-    if settings.win_server_ssh_key_path:
-        ssh_args.extend(["-i", settings.win_server_ssh_key_path])
-    ssh_args.extend(
-        [
-            f"{settings.win_server_admin_user}@{settings.win_server_host}",
-            "powershell",
-            "-NoProfile",
-            "-NonInteractive",
-            "-EncodedCommand",
-            encoded,
-        ]
-    )
     try:
         proc = await asyncio.create_subprocess_exec(
             *ssh_args,
+            stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+            out, err = await asyncio.wait_for(proc.communicate(input=payload), timeout=timeout_sec)
             return {
                 "exit_code": proc.returncode or 0,
                 "stdout": out.decode("utf-8", errors="replace").strip(),
@@ -691,15 +717,149 @@ async def _exec_azure_windows_powershell(
             }
         except asyncio.TimeoutError:
             proc.kill()
-            return {"exit_code": 124, "stdout": "", "stderr": "Windows Server PowerShell command timed out (35s limit)."}
-    except FileNotFoundError:
-        return {
-            "exit_code": 127,
-            "stdout": "",
-            "stderr": "ssh client not installed in babel-core container for winserver execution.",
-        }
+            return {"exit_code": 124, "stdout": "", "stderr": f"Admin setup script timed out ({int(timeout_sec)}s)."}
     except Exception as exc:
         return {"exit_code": 1, "stdout": "", "stderr": str(exc)}
+
+
+async def ensure_windows_ad_isolation(extra_agent_id: Optional[str] = None) -> bool:
+    """Applies infra/windows-server/isolate-ad-and-public.ps1 once (or when provisioning a new Gen-2 AD user)."""
+    global _win_ad_isolation_done
+    if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
+        return True
+
+    async with _win_ad_isolation_lock:
+        if _win_ad_isolation_done and not extra_agent_id:
+            return True
+
+        script_path: Optional[Path] = None
+        for cand in (
+            settings.root_dir / "infra" / "windows-server" / "isolate-ad-and-public.ps1",
+            Path("/app/infra/windows-server/isolate-ad-and-public.ps1"),
+        ):
+            if cand.is_file():
+                script_path = cand
+                break
+
+        if script_path is None:
+            logger.warning("isolate-ad-and-public.ps1 not found; skipping automatic AD isolation sync.")
+            return False
+
+        script_text = script_path.read_text(encoding="utf-8")
+        res = await _exec_admin_windows_script_stdin(
+            script_text, extra_env_agent=extra_agent_id, timeout_sec=120.0
+        )
+        if res.get("exit_code") == 0 and "AD_ISOLATION_AND_PUBLIC_READY" in (res.get("stdout") or ""):
+            _win_ad_isolation_done = True
+            return True
+        logger.warning(
+            "WinServer AD isolation script returned exit=%s stderr=%s",
+            res.get("exit_code"),
+            (res.get("stderr") or "")[:300],
+        )
+        return False
+
+
+async def _exec_azure_windows_powershell(
+    cmd: str, agent_id: Optional[str] = None, timeout_sec: float = 35.0
+) -> Dict[str, Any]:
+    """
+    Executes non-interactive PowerShell over OpenSSH on headless WinServer.
+    - When agent_id is set: connects STRICTLY as the isolated non-admin AD user `<agent_id>@winserver`
+      (NEVER as babeladmin) and enforces the 5 GB personal folder quota.
+    - When agent_id is None: internal control-plane operations (backups, /shared sync) run as babeladmin.
+    """
+    import base64
+
+    if agent_id is not None:
+        safe_id = re.sub(r"[^a-z0-9_]", "", str(agent_id).lower())
+        if not safe_id:
+            return {"exit_code": 126, "stdout": "", "stderr": "Invalid agent_id for isolated AD execution."}
+        await ensure_windows_ad_isolation()
+        ssh_user = safe_id
+        quota_bytes = settings.win_server_agent_quota_gb * (1024**3)
+        is_cleanup = "1" if re.search(
+            r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE
+        ) else "0"
+        wrapped_cmd = (
+            f"$agDir = 'C:\\WinServer\\Agents\\{safe_id}'; "
+            "New-Item -ItemType Directory -Force -Path $agDir -ErrorAction SilentlyContinue | Out-Null; "
+            "$agUsed = [int64]((Get-ChildItem -Path $agDir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum); "
+            f"if (($agUsed -ge {quota_bytes}) -and ('{is_cleanup}' -ne '1')) {{ "
+            f"[Console]::Error.WriteLine('Disk quota exceeded on winserver: {safe_id} used ' + [math]::Round($agUsed/1GB,2) + ' GB / {settings.win_server_agent_quota_gb} GB limit in ' + $agDir); "
+            "exit 122 }; "
+            "$env:AGENT_WIN_DIR = $agDir; "
+            "$env:WIN_PUBLIC_DIR = 'C:\\WinServer\\public'; "
+            "Set-Location -LiteralPath $agDir -ErrorAction SilentlyContinue; "
+            f"{cmd}"
+        )
+    else:
+        safe_id = ""
+        ssh_user = settings.win_server_admin_user
+        wrapped_cmd = cmd
+
+    encoded = base64.b64encode(wrapped_cmd.encode("utf-16le")).decode("ascii")
+
+    async def _run_ssh_once() -> Dict[str, Any]:
+        ssh_args = [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "StrictHostKeyChecking=no",
+            "-o",
+            "ConnectTimeout=8",
+            "-p",
+            str(settings.win_server_ssh_port),
+        ]
+        if settings.win_server_ssh_key_path:
+            ssh_args.extend(["-i", settings.win_server_ssh_key_path])
+        ssh_args.extend(
+            [
+                f"{ssh_user}@{settings.win_server_host}",
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-EncodedCommand",
+                encoded,
+            ]
+        )
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *ssh_args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
+                return {
+                    "exit_code": proc.returncode or 0,
+                    "stdout": out.decode("utf-8", errors="replace").strip(),
+                    "stderr": err.decode("utf-8", errors="replace").strip(),
+                }
+            except asyncio.TimeoutError:
+                proc.kill()
+                return {
+                    "exit_code": 124,
+                    "stdout": "",
+                    "stderr": f"Windows Server PowerShell command timed out ({int(timeout_sec)}s limit).",
+                }
+        except FileNotFoundError:
+            return {
+                "exit_code": 127,
+                "stdout": "",
+                "stderr": "ssh client not installed in nogoros-core container for winserver execution.",
+            }
+        except Exception as exc:
+            return {"exit_code": 1, "stdout": "", "stderr": str(exc)}
+
+    res = await _run_ssh_once()
+    # If an isolated agent SSH login fails with 255 (e.g. new Gen-2 child AD user not yet provisioned),
+    # provision the non-admin AD account/key via trusted script and retry STILL as `<safe_id>@winserver`.
+    if agent_id is not None and res.get("exit_code") == 255:
+        if await ensure_windows_ad_isolation(extra_agent_id=safe_id):
+            res = await _run_ssh_once()
+    return res
 
 
 async def _exec_local_windows_isolated(
@@ -714,6 +874,7 @@ async def _exec_local_windows_isolated(
     env["WIN_SERVER_EDITION"] = settings.win_server_edition
     env["WINSERVER_ROOT"] = str(get_windows_lab_path() / "lab")
     env["AGENT_WIN_DIR"] = str(win_lab)
+    env["WIN_PUBLIC_DIR"] = str(get_windows_lab_path() / "public")
 
     shell_bin = shutil.which("pwsh") or shutil.which("powershell")
     if not shell_bin:
@@ -750,29 +911,59 @@ async def _exec_local_windows_isolated(
 
 
 async def _exec_azure_linux_container(agent: AgentPersona, cmd: str) -> Dict[str, Any]:
-    container_name = f"nogoros_linux_{agent.id}"
-    proc = await asyncio.create_subprocess_exec(
-        "docker",
-        "exec",
-        "-w",
-        f"/home/{agent.id}/workspace",
-        container_name,
-        "bash",
-        "-lc",
-        cmd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    async def _run_docker(args: List[str]) -> Dict[str, Any]:
+        proc = await asyncio.create_subprocess_exec(
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=20.0)
+            return {
+                "exit_code": proc.returncode or 0,
+                "stdout": out.decode("utf-8", errors="replace").strip(),
+                "stderr": err.decode("utf-8", errors="replace").strip(),
+            }
+        except asyncio.TimeoutError:
+            proc.kill()
+            return {"exit_code": 124, "stdout": "", "stderr": "Command timed out (20s limit)."}
+
+    if agent.id in _FOUNDING_AGENT_IDS:
+        container_name = f"nogoros_linux_{agent.id}"
+        res = await _run_docker(
+            [
+                "docker",
+                "exec",
+                "-w",
+                f"/home/{agent.id}/workspace",
+                container_name,
+                "bash",
+                "-lc",
+                cmd,
+            ]
+        )
+        if res["exit_code"] == 0 or "No such container" not in res["stderr"]:
+            return res
+
+    # Gen-2+ dynamic child agents (or missing container) share an existing founding container
+    # inside habitat_lan_net with an isolated home directory (zero extra container RAM overhead).
+    host_id = next((pid for pid in agent.parent_ids if pid in _FOUNDING_AGENT_IDS), "rifat")
+    safe_id = re.sub(r"[^a-z0-9_]", "", agent.id.lower()) or "gen2"
+    gen2_home = f"/var/local/gen2_agents/{safe_id}"
+    gen2_ws = f"{gen2_home}/workspace"
+    wrapped = f"mkdir -p '{gen2_ws}' && cd '{gen2_ws}' && {cmd}"
+    return await _run_docker(
+        [
+            "docker",
+            "exec",
+            "-e",
+            f"HOME={gen2_home}",
+            f"nogoros_linux_{host_id}",
+            "bash",
+            "-lc",
+            wrapped,
+        ]
     )
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=20.0)
-        return {
-            "exit_code": proc.returncode or 0,
-            "stdout": out.decode("utf-8", errors="replace").strip(),
-            "stderr": err.decode("utf-8", errors="replace").strip(),
-        }
-    except asyncio.TimeoutError:
-        proc.kill()
-        return {"exit_code": 124, "stdout": "", "stderr": "Command timed out (20s limit)."}
 
 
 async def _exec_local_isolated(

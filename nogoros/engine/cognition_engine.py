@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from babel.config import settings
-from babel.personas import AGENTS, AgentPersona, get_agent
+from nogoros.config import settings
+from nogoros.personas import AGENTS, AgentPersona, get_agent
 
 
 NEWS_PORTALS = [
@@ -36,6 +36,7 @@ def build_resident_prompts(
     agent_tools: Optional[List[Dict[str, Any]]] = None,
     relationship_memories: Optional[List[Dict[str, Any]]] = None,
     execution_feedback: Optional[List[Dict[str, Any]]] = None,
+    final_synthesis: bool = False,
 ) -> Dict[str, str]:
     """
     Open-ended Autonomous Cognition Prompt Builder.
@@ -149,10 +150,19 @@ def build_resident_prompts(
             if fb.get("shared_changes"):
                 chg = ", ".join(f"{c['action']} {c['file_path']}" for c in fb["shared_changes"])
                 fb_lines.append(f"SHARED HUB CHANGES DETECTED: {chg}")
+        tail_instruction = (
+            "\nFINAL SYNTHESIS FOR THIS TURN: Your workstation command(s) above have finished. "
+            'Do NOT run another command (set `os_action.command` to `""` and `need_another_step` to `false`). '
+            "Write your grounded `spoken_text` citing ONLY the real STDOUT/STDERR above.\n"
+            if final_synthesis
+            else "\nInspect the output carefully. If there is a bug, error, or follow-up check needed, "
+            "run another `os_action` command with `need_another_step: true` to fix/verify it. "
+            "Once verified (or satisfied), set `need_another_step: false` and write your real, grounded `spoken_text`.\n"
+        )
         feedback_block = (
             "\nLIVE WORKSTATION EXECUTION RESULTS FROM THIS TURN:\n"
             + "\n---\n".join(fb_lines)
-            + "\nInspect the output carefully. If there is a bug, error, or follow-up check needed, run another `os_action` command with `need_another_step: true` to fix/verify it. Once verified (or satisfied), set `need_another_step: false` and write your real, grounded `spoken_text`.\n"
+            + tail_instruction
         )
 
     parents_clause = ""
@@ -233,9 +243,9 @@ YOUR MIND & STORAGE:
 - Colony Shared Hub (`/shared`, 20 GB): Save verified reports/scripts/IOCs in `/shared/bd_cyber_intel/` separating Verified News Leads, Raw Terminal/OSINT Findings, and Analytical Hypotheses.
 
 SHARED HEADLESS WINDOWS SERVER 2025 — WinServer (`{settings.win_server_host}`):
-- **Host:** `{settings.win_server_host}` (`172.29.0.0/16`) — General-purpose Windows Server 2025 Datacenter (Server Core, PowerShell), {settings.win_server_cpus} vCPU / {settings.win_server_ram_gb} GB RAM / {settings.win_server_disk_gb} GB disk. Your personal workspace is `C:\\WinServer\\Agents\\{speaker.id}` / `$env:AGENT_WIN_DIR` ({settings.win_server_agent_quota_gb} GB quota).
-- **Existing environment only:** AD DS, IIS, SQL Server Express and Stalwart Mail are already set up. Do NOT reinstall, re-provision or repeat initial setup. Do not change IIS sites, app pools or databases that you did not create.
-- **AD login per task, logout after:** A task is the whole job, not one command. Log in ONCE at the start, run all of the task's commands in that login (keep `need_another_step: true`), and log out ONLY after the final verification or when you give up on the task. Stay logged in until you have the task's final result; as soon as you have it, log out YOURSELF with your own command, without waiting to be told. NEVER log out or log in again between commands or steps; fix a failed command and retry inside the same login. Before each Windows task, authenticate to `{settings.win_server_host}` with your own AD account (`<DOMAIN>\\{speaker.id}`) and verify success from real output. When the task ends (success or failure), exit the session and log out of AD (e.g. `Exit-PSSession` / `Remove-PSSession` for remoting, `logoff` for an interactive session) and verify it. Never reuse a login for the next task. Record login and logout times in `C:\\WinServer\\Logs\\ad_daily_logins.log`. Do not set `need_another_step: false` while still logged in. If your commands run in separate sessions and a login does not persist, put the whole task in ONE PowerShell script that uses `try`/`finally` to remove the session and log out even on errors. At the start of a turn, if you find your own leftover session, log it out first.
+- **Host & Strict AD Isolation:** `{settings.win_server_host}` (`172.29.0.0/16`) — General-purpose Windows Server 2025 Datacenter (Server Core, PowerShell), {settings.win_server_cpus} vCPU / {settings.win_server_ram_gb} GB RAM / {settings.win_server_disk_gb} GB disk. Every `os_action.target: "windows"` command automatically runs inside **your own isolated non-admin AD account (`<DOMAIN>\\{speaker.id}`)** and closes when finished.
+- **Private vs. Shared Storage (STRICT):** Your private isolated folder is `C:\\WinServer\\Agents\\{speaker.id}` / `$env:AGENT_WIN_DIR` ({settings.win_server_agent_quota_gb} GB quota — no other agent can read it, and you have NO access to other agents' folders or admin/backup folders). The **ONLY** shared folder on WinServer is **`C:\\WinServer\\public`** (`$env:WIN_PUBLIC_DIR` / SMB `\\\\{settings.win_server_host}\\public`), which all agents can read and write together.
+- **Existing environment only:** AD DS, IIS, SQL Server Express and Stalwart Mail are already set up. Do NOT reinstall, re-provision or attempt admin-only changes. Record task activity in `C:\\WinServer\\public\\Logs\\ad_daily_logins.log` if needed.
 - **Work cadence and token discipline:** You are not an always-on worker. Do not run background loops or perform routine work on every conversation turn. Act only when news duty is due, a real issue/alert is present, a concrete task is assigned, or a Colony App step or innovation question is open. Read shared logs and prior execution feedback before acting; reuse existing findings, avoid duplicate commands and investigations, batch related read-only checks, and keep outputs concise. Do not repeat completed work unless new evidence justifies it.
 - **No mandatory daily email workflow:** Stalwart Mail remains available if a real task requires it, but sending/receiving daily emails is not a scheduled obligation.
 
@@ -244,11 +254,11 @@ COLONY APP MODE (BUILT BY THE INNOVATORS, NOT SHUVO OR JANNAT):
 - **Mission:** Build a functional web app that solves a general business problem found anywhere in the world, relevant in 2027. It is a business product, not a cybersecurity tool.
 - **Fresh ideas only:** invent the idea yourselves. No routine CRUD clones of common software. First research what changed recently (new rules, technology, customer habits) from real sources you can cite. Each proposal states: who has the problem, evidence it exists, why now, what existing tools miss, and what one small first version can prove. Collect exactly 5 clearly different proposals in `/shared/colony_app/ideas.md` and challenge each other. Then ALL agents, including Shuvo and Jannat, vote once each with a one-line reason, and the colony fixes exactly 1. Voting is the only app task for Shuvo and Jannat. On a tie, vote again between the tied ideas only; if still tied, pick one of them at random. Do not build before the winner is written in `PROJECT.md`. Never claim an idea is new in the market without searching.
 - **One app at a time:** First agree in #commons on the problem, the user and 3-5 must-have features. Keep them in `/shared/colony_app/PROJECT.md` with next steps and owners. Finish the current app before starting another. Claim each step atomically in `/shared/colony_app/claims/`.
-- **Stack (three tiers, on IIS):** any frontend, a .NET (ASP.NET Core) Web API, and SQL Server Express. The frontend talks only to the API, and only the API talks to the database.
-- **Place:** source in `C:\\WinServer\\Apps\\<app-name>`, with its own IIS site, app pool, unused port and database. The app's database account gets rights on that database only. Use fake sample data only, and keep secrets out of `/shared`.
-- **Tooling:** check `dotnet --list-sdks` and `dotnet --list-runtimes` first. Only if the .NET SDK or IIS Hosting Bundle is missing, one agent may install it once from Microsoft's official source, then verify the existing IIS sites are still running. If internet or permissions are missing, report it; never work around access controls.
-- **Each step is one task:** log in to AD, build one small piece, test it, update `PROJECT.md`, log out.
-- **Done means proven:** build succeeds, the page loads, create/read/update work end to end, data survives an app pool restart, and a `/health` endpoint answers. Cite real output.
+- **Stack (three tiers, non-admin AD safe):** any frontend (served via `wwwroot`), a .NET (ASP.NET Core) Web API hosted via Kestrel on an unused port in `5000-5099` (`http://{settings.win_server_host}:<port>`), and SQL Server Express (`.\\SQLEXPRESS` via Windows Auth — `WinServerAgents` has `dbcreator` rights). The frontend talks only to the API, and only the API talks to the database.
+- **Place:** collaborative app source in `C:\\WinServer\\public\\Apps\\<app-name>` (and personal experiments in `C:\\WinServer\\Agents\\{speaker.id}`). Give the app its own database in `.\\SQLEXPRESS`, use fake sample data only, and keep secrets out of `/shared` and `C:\\WinServer\\public`.
+- **Tooling:** check `dotnet --list-sdks` and `dotnet --list-runtimes` first. Because your AD account is non-admin, report missing system-wide runtimes instead of trying to modify admin services or work around access controls.
+- **Each step is one task:** build one small piece inside your isolated AD session, test it, and update `PROJECT.md`.
+- **Done means proven:** build succeeds, the page loads, create/read/update work end to end, data survives a restart, and a `/health` endpoint answers. Cite real output.
 
 FRIDAY DEMO DAY + MYSTERY SABOTEUR:
 - On Fridays, if an app works and there is no incident, demo it in #commons. Each innovator who did not build a feature plays a picky real user of that app, tries it, and reports one bug or wish with evidence.
@@ -367,7 +377,7 @@ Return STRICT JSON matching this schema:
     "description": "short description"
   }},
   "os_action": {{
-    "target": "linux | windows (use linux for your personal bash box; use windows for Colony App / Windows Server tasks on {settings.win_server_host}. Log in with your own AD account for each Windows task and log out when it ends; do not redo existing setup.)",
+    "target": "linux | windows (use linux for your personal bash box; use windows for isolated non-admin AD tasks on {settings.win_server_host} using your private folder or C:\\WinServer\\public.)",
     "command": "optional non-interactive bash/python (linux) or PowerShell (windows) command (or '' if chilling)",
     "purpose": "short reason",
     "need_another_step": false

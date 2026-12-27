@@ -7,9 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from babel.backup.manager import backup_manager
-from babel.db.pool import close_db
-from babel.db.repository import initialize_repository
+from nogoros.backup.manager import backup_manager
+from nogoros.db.pool import close_db
+from nogoros.db.repository import initialize_repository
 
 
 async def main() -> None:

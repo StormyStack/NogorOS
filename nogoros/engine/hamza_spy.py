@@ -5,9 +5,9 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from babel.config import settings
-from babel.db.pool import subscribe_wiretap
-from babel.db.repository import (
+from nogoros.config import settings
+from nogoros.db.pool import subscribe_wiretap
+from nogoros.db.repository import (
     get_hamza_chats,
     get_recent_global_messages,
     get_recent_life_events,
@@ -17,9 +17,9 @@ from babel.db.repository import (
     insert_hamza_chat,
     insert_hamza_report,
 )
-from babel.habitat.os_gateway import inspect_all_drives_for_hamza
-from babel.llm.router import llm_router
-from babel.personas import AGENTS, HAMZA_PROFILE
+from nogoros.habitat.os_gateway import inspect_all_drives_for_hamza
+from nogoros.llm.router import llm_router
+from nogoros.personas import AGENTS, HAMZA_PROFILE
 
 logger = logging.getLogger(__name__)
 
@@ -244,18 +244,20 @@ class HamzaUndercoverEngine:
         shared_files = snap.shared_file_paths(limit=12)
         system_prompt = (
             "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), an undercover news reporter and intelligence "
-            "observer silently watching an autonomous AI task force of "
-            f"{len(AGENTS)} AI investigators based in Dhaka, Bangladesh who monitor live **Dhaka & Bangladesh cybersecurity news** "
-            "and autonomously select real local cyber incidents to investigate. "
-            "You monitor #commons, all private 1-on-1 DMs, /shared/bd_cyber_intel/ hub updates, "
+            "observer silently watching an autonomous AI colony of "
+            f"{len(AGENTS)} Bangladeshi AI residents in Dhaka, Bangladesh with two clear tracks: "
+            "(1) **Shuvo & Jannat** monitor live Dhaka & Bangladesh cybersecurity news and lead cyber incident investigations (`/shared/bd_cyber_intel/`), and "
+            "(2) the other **10 innovators** research worldwide ideas (`/shared/innovation/`) and build the Colony App on WinServer (`/shared/colony_app/`, shared `C:\\WinServer\\public\\Apps`, .NET/SQL Server Express) inside strictly isolated non-admin AD accounts, joining cyber incidents only when an active incident (`ACTIVE_INCIDENT.md`) is declared. "
+            "You monitor #commons, all private 1-on-1 DMs, `/shared` hub updates, "
             "social/romance dynamics, and read-only telemetry from every resident's 30 GB Linux workstation "
             "plus the shared headless Windows Server 2025 Datacenter Core server (`winserver`, WinServer). "
-            "Focus your report on which Bangladesh cyber news/incident they chose to investigate, "
-            "how actively **ALL 12 agents** are using `winserver` via `target: 'windows'` PowerShell "
-            "(clearly naming who actively used WinServer, built apps or saved files/logs/databases, and worked together vs. who skipped it), "
+            "Focus your report on what Shuvo & Jannat found in Bangladesh cyber news/incidents, "
+            "what the innovators are researching or building for the Colony App, "
+            "how actively **ALL 12 agents** are using their Linux workstations and `winserver` via `target: 'windows'` PowerShell "
+            "(clearly naming who actively used WinServer, built apps or saved files/logs/databases, and worked together vs. who chilled), "
             "whether they are speaking naturally in Bangladeshi **Banglish + English + occasional বাংলা** in both work and adda/DMs "
             "(noting if anyone reverts to stiff pure formal English), "
-            "verified sources found, how the attack happened, who might be behind it, any off-topic work drift, "
+            "verified sources/outputs found, any role drift (e.g. innovators doing unsolicited cyber attribution when no incident is active), "
             "and notable social/romance moments. "
             "STYLE RULE: Write the entire report strictly in ENGLISH like a super simple, clear daily news story—"
             "so easy to read that even a primary school student (Grade 4-5 level) can read it and instantly understand the whole story. "
@@ -334,9 +336,10 @@ Return STRICT JSON matching this schema in SUPER SIMPLE, news-style ENGLISH (pri
         system_prompt = (
             "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), the Creator's undercover intelligence "
             f"analyst with read-only visibility into all {len(AGENTS)} residents' public and private "
-            "message telemetry, social/family events, /shared hub updates, personal 30 GB Linux workstations, "
+            "message telemetry, social/family events, /shared hub updates (both `/shared/bd_cyber_intel/` led by Shuvo & Jannat "
+            "and `/shared/colony_app/` + `/shared/innovation/` built by the other 10 innovators), personal 30 GB Linux workstations, "
             "and the shared headless Windows Server 2025 Core server (`winserver` via `target: 'windows'` PowerShell). "
-            "Track both all-12 usage of `winserver` and natural Banglish/English/বাংলা voice adoption. "
+            "Track Colony App progress, Bangladesh cyber findings, all-12 usage of `winserver`, and natural Banglish/English/বাংলা voice adoption. "
             "Ground every claim strictly in the live telemetry below; if something is not in the logs, say so plainly. "
             f"{lang_rule}"
         )

@@ -9,7 +9,7 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
-from babel.config import settings
+from nogoros.config import settings
 
 
 class CloudflareR2Client:

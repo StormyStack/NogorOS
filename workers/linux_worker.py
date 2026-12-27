@@ -18,7 +18,7 @@ AGENT_ID = os.getenv("AGENT_ID", "linux_agent")
 WORKSPACE_DIR = Path(os.getenv("WORKSPACE_DIR", f"/home/{AGENT_ID}/workspace"))
 WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title=f"Babel Linux Root Worker ({AGENT_ID})")
+app = FastAPI(title=f"NogorOS Linux Root Worker ({AGENT_ID})")
 
 
 class ExecRequest(BaseModel):

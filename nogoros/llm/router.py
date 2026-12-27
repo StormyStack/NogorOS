@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from babel.config import settings
-from babel.llm.providers import (
+from nogoros.config import settings
+from nogoros.llm.providers import (
     PROVIDER_ADAPTERS,
     ProviderHttpError,
     embed_text_768,

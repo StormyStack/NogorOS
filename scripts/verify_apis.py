@@ -6,9 +6,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from babel.config import settings
-from babel.llm.providers import PROVIDER_ADAPTERS, close_http_client, embed_text_768
-from babel.llm.router import extract_json_object
+from nogoros.config import settings
+from nogoros.llm.providers import PROVIDER_ADAPTERS, close_http_client, embed_text_768
+from nogoros.llm.router import extract_json_object
 
 
 async def main() -> None:

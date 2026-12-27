@@ -1,5 +1,5 @@
 const state = {
-  token: localStorage.getItem('babel_admin_token') || '',
+  token: localStorage.getItem('nogoros_admin_token') || '',
   agents: [],
   agentsById: {},
   channels: [],
@@ -981,7 +981,7 @@ document.addEventListener('keydown', (e) => {
 document.getElementById('tokenSubmitBtn').addEventListener('click', () => {
   const val = document.getElementById('tokenInput').value.trim();
   state.token = val;
-  localStorage.setItem('babel_admin_token', val);
+  localStorage.setItem('nogoros_admin_token', val);
   initApp();
 });
 

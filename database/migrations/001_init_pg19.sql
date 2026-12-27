@@ -1,5 +1,5 @@
 -- ============================================================================
--- PROJECT BABEL (v5.0) — POSTGRESQL 19.0 MASTER SCHEMA
+-- NOGOROS (v5.0) — POSTGRESQL 19.0 MASTER SCHEMA
 -- Open-Ended Autonomous AI Civilization • Dynamic Agents & Family Lifecycle
 -- Shared Storage Hub (/shared) • Deep AGI Cognition • Live News Awareness
 -- Engine: pgvector/pgvector:pg19 (pgvector + JSONB GIN + pg_trgm + LISTEN/NOTIFY)

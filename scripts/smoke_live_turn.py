@@ -6,11 +6,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from babel.db.pool import close_db
-from babel.db.repository import initialize_repository
-from babel.engine.hamza_spy import hamza_spy
-from babel.engine.scene_director import scene_director
-from babel.llm.providers import close_http_client
+from nogoros.db.pool import close_db
+from nogoros.db.repository import initialize_repository
+from nogoros.engine.hamza_spy import hamza_spy
+from nogoros.engine.scene_director import scene_director
+from nogoros.llm.providers import close_http_client
 
 
 async def main() -> None:

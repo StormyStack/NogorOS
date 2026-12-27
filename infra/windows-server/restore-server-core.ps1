@@ -1,5 +1,5 @@
 ﻿# ============================================================================
-# Project Babel — Universal One-Command Restore for Windows Server (GUI & Core)
+# NogorOS — Universal One-Command Restore for Windows Server (GUI & Core)
 # Works identically on Windows Server Desktop Experience (GUI) AND Server Core.
 # Restores C:\WinServer\, AD DS (OUs/Users), IIS configs, and SQL Express .bak dumps.
 # (Mailpit/Exchange removed — Stalwart Mail is restored separately from root/stalwart_backup/)
@@ -124,4 +124,16 @@ if (Test-Path $sqlSrc) {
 }
 
 Remove-Item -Path $StageDir -Recurse -Force -ErrorAction SilentlyContinue
+
+# Re-apply strict AD isolation and C:\WinServer\public permissions after restore
+foreach ($isoScript in @(
+    (Join-Path $PSScriptRoot "isolate-ad-and-public.ps1"),
+    "C:\OEM\isolate-ad-and-public.ps1"
+)) {
+    if (Test-Path $isoScript) {
+        & $isoScript
+        break
+    }
+}
+
 Write-Output "RESTORE COMPLETE from $BackupZip"

@@ -6,7 +6,7 @@ from typing import Any, Callable, List, Optional
 
 import asyncpg
 
-from babel.config import settings
+from nogoros.config import settings
 
 WiretapCallback = Callable[[dict], Any]
 

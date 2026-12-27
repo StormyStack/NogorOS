@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================================
-# PROJECT BABEL (v4.0 PYTHON) — AZURE VM PROVISIONING SCRIPT
-# Target: Ubuntu 24.04 LTS (Standard_D4s_v5) + 512 GB Data Disk + Public IP
+# NOGOROS (v5.0 PYTHON) — AZURE VM PROVISIONING SCRIPT
+# Target: Ubuntu 24.04 LTS (8 vCPU, 16 GB RAM) + 512 GB Data Disk + Public IP
 # ============================================================================
 set -euo pipefail
 
@@ -18,6 +18,17 @@ if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | sh
 fi
 systemctl enable --now docker
+
+echo "[1B/7] Ensuring 8 GB swapfile OOM safeguard for 16 GB RAM VM (idempotent)..."
+if [ -z "$(swapon --show --noheadings)" ] && [ ! -f /swapfile ]; then
+  fallocate -l 8G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=8192 status=none
+  chmod 600 /swapfile
+  mkswap /swapfile >/dev/null
+  swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+sysctl -w vm.swappiness=15 >/dev/null 2>&1 || true
+grep -q '^vm.swappiness=' /etc/sysctl.conf || echo 'vm.swappiness=15' >> /etc/sysctl.conf
 
 echo "[2/6] Preparing /mnt/babel-data (mount attached 512 GB Azure Managed SSD here)..."
 mkdir -p "${DATA_ROOT}/pg19" "${DATA_ROOT}/backups" "${DATA_ROOT}/backups/windows_server" "${HABITAT_ROOT}/shared" "${HABITAT_ROOT}/windows_server" "${SPARSE_IMAGES_DIR}"
@@ -60,12 +71,12 @@ if ! mountpoint -q "${WIN_MNT}"; then
 fi
 mkdir -p "${WIN_MNT}/lab" "${WIN_MNT}/scripts" "${WIN_MNT}/exports" "${WIN_MNT}/logs"
 
-echo "[6/7] Generating SSH keypair for babel-core -> winserver (public key only exposed to Windows OEM)..."
+echo "[6/7] Generating SSH keypair for nogoros-core -> winserver (public key only exposed to Windows OEM)..."
 SSH_PRIV_DIR="${DATA_ROOT}/ssh"
 SSH_PUB_DIR="${DATA_ROOT}/ssh_pub"
 mkdir -p "${SSH_PRIV_DIR}" "${SSH_PUB_DIR}"
 if [ ! -f "${SSH_PRIV_DIR}/win2025_key" ]; then
-  ssh-keygen -t ed25519 -f "${SSH_PRIV_DIR}/win2025_key" -N "" -C "babel-core-win2025" >/dev/null
+  ssh-keygen -t ed25519 -f "${SSH_PRIV_DIR}/win2025_key" -N "" -C "nogoros-core-winserver" >/dev/null
 fi
 chmod 700 "${SSH_PRIV_DIR}"
 chmod 600 "${SSH_PRIV_DIR}/win2025_key"

@@ -1,5 +1,5 @@
 ﻿# ============================================================================
-# Project Babel — Headless Windows Server 2025 Datacenter Core Bootstrap
+# NogorOS — Headless Windows Server 2025 Datacenter Core Bootstrap
 # Free 180-day Microsoft Evaluation License ($0 cost) · NO GUI / CLI Only
 # Enables OpenSSH Server, WinRM/PowerShell Remoting & C:\WinServer\ structure.
 # ============================================================================
@@ -11,8 +11,9 @@ $dirs = @(
     "C:\WinServer\AD",
     "C:\WinServer\IIS",
     "C:\WinServer\SQL",
-    "C:\WinServer\Apps",
-    "C:\WinServer\Shared",
+    "C:\WinServer\public",
+    "C:\WinServer\public\Apps",
+    "C:\WinServer\public\Logs",
     "C:\WinServer\Logs",
     "C:\WinServer\Scripts",
     "C:\WinServer\Backups",
@@ -95,6 +96,10 @@ if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
 }
 if (Get-Command choco -ErrorAction SilentlyContinue) {
     choco feature enable -n allowGlobalConfirmation | Out-Null
+}
+
+if (Test-Path "C:\OEM\isolate-ad-and-public.ps1") {
+    & "C:\OEM\isolate-ad-and-public.ps1"
 }
 
 Write-Output "READY: WinServer (Windows Server 2025 Datacenter Core — Headless Evaluation)"

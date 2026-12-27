@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uvicorn
 
-from babel.config import settings
+from nogoros.config import settings
 
 if __name__ == "__main__":
     print(
@@ -12,7 +12,7 @@ if __name__ == "__main__":
         "  • Observer: Hamza Ali Mazari ('Hamza')\n"
     )
     uvicorn.run(
-        "babel.api.app:app",
+        "nogoros.api.app:app",
         host=settings.host,
         port=settings.port,
         reload=False,

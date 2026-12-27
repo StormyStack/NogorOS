@@ -4,8 +4,8 @@ import asyncio
 import random
 from typing import Any, Callable, Dict, List, Optional
 
-from babel.config import settings
-from babel.db.repository import (
+from nogoros.config import settings
+from nogoros.db.repository import (
     consolidate_and_decay_memories,
     get_channel_messages,
     get_or_create_dm_channel,
@@ -30,15 +30,15 @@ from babel.db.repository import (
     upsert_agent_tool,
     upsert_knowledge_fact,
 )
-from babel.engine.cognition_engine import build_resident_prompts
-from babel.engine.hamza_spy import hamza_spy
-from babel.engine.pregen_queue import PreGenQueue
-from babel.habitat.os_gateway import (
+from nogoros.engine.cognition_engine import build_resident_prompts
+from nogoros.engine.hamza_spy import hamza_spy
+from nogoros.engine.pregen_queue import PreGenQueue
+from nogoros.habitat.os_gateway import (
     ensure_agent_directories,
     execute_agent_os_command,
 )
-from babel.llm.router import llm_router
-from babel.personas import (
+from nogoros.llm.router import llm_router
+from nogoros.personas import (
     AGENTS,
     AgentPersona,
     create_child_persona,
@@ -47,26 +47,39 @@ from babel.personas import (
 
 MAX_AGENTIC_STEPS_PER_TURN = 3
 
+
+def _is_romance_eligible(a: AgentPersona, b: AgentPersona) -> bool:
+    """Enforces 18+ adults-only and non-parent/child boundaries for romance, engagement, marriage, and birth."""
+    return (
+        a.id != b.id
+        and a.age >= 18
+        and b.age >= 18
+        and (not a.is_teen)
+        and (not b.is_teen)
+        and (a.id not in b.parent_ids)
+        and (b.id not in a.parent_ids)
+    )
+
+
 PUBLIC_SPARKS = [
-    "Check today's Dhaka & Bangladesh cybersecurity news (Prothom Alo, Daily Star, TBS, BGD e-GOV CIRT) and pick the most urgent local cyber incident to investigate — talk naturally in Banglish + English (+ occasional বাংলা).",
-    "Bangladesh Cyber Investigation: trace how the currently selected local cyber attack is happening — initial access vector, entry points, and log the timeline on `winserver` (`target: 'windows'` PowerShell).",
-    "Bangladesh Cyber Investigation: investigate who is behind the selected cyber incident — threat actor / APT / gang attribution, store evidence in `winserver` AND `/shared/bd_cyber_intel/`.",
-    "Bangladesh Cyber Investigation: document technical mechanics, IOCs, and verified sources in `/shared/bd_cyber_intel/` and mirror structured logs/DB artifacts on `winserver` (`target: 'windows'`).",
-    "Bangladesh Cyber Investigation: audit collected sources in `/shared/bd_cyber_intel/` and verify artifacts via PowerShell on `winserver` to separate verified facts from rumors.",
-    "WinServer (`winserver` — ALL 12 agents!): collaborate on general-purpose Windows Server 2025 engineering — apps, AD DS, IIS/.NET services, SQL Server Express, and automation scripts via PowerShell (`target: 'windows'`).",
-    "WinServer (`winserver` — ALL 12 agents!): configure, query, or audit IIS web apps, SQL Server Express databases, AD DS/GPO/AD CS, Stalwart mail-flow (`stalwart-mail`), or shared logs via headless PowerShell (`target: 'windows'`).",
-    "WinServer (`winserver` — Colony-wide exercise!): ALL 12 agents collaborate via PowerShell (`target: 'windows'`) strictly inside `habitat_lan_net` to build, test, capture real Event Log/Sysmon evidence, and store reports in `/shared/`.",
+    "Colony App & Innovation: research a real 2027 worldwide business problem, debate ideas in `/shared/colony_app/ideas.md`, or advance the active app in `C:\\WinServer\\public\\Apps` on `winserver` (.NET Web API on Kestrel + SQL Server Express) — talk naturally in Banglish + English (+ occasional বাংলা).",
+    "Colony App Engineering (`winserver` — Innovators!): pick the next unclaimed step in `/shared/colony_app/PROJECT.md`, run inside your isolated AD account on `winserver` (`target: 'windows'` PowerShell) using `C:\\WinServer\\public\\Apps`, build/test one concrete piece, and update `PROJECT.md`.",
+    "Worldwide Innovation Research: explore a new global technology, regulation shift, or business model from real sources, share the link and your twist in #commons or `/shared/innovation/`, and challenge each other's ideas.",
+    "Bangladesh Cyber News Duty (Shuvo & Jannat lead; innovators stay on innovation/Colony App unless `ACTIVE_INCIDENT.md` exists): check Prothom Alo, Daily Star, TBS, and BGD e-GOV CIRT, update `/shared/bd_cyber_intel/news_ledger.log`, and report verified local incidents.",
+    "Active Incident Readiness (`ACTIVE_INCIDENT.md`): check `/shared/bd_cyber_intel/ACTIVE_INCIDENT.md` — if an active Bangladesh cyber incident is open, coordinate evidence/IOCs across Linux and `winserver`; otherwise stay focused on innovation & the Colony App.",
+    "WinServer (`winserver` — ALL 12 agents!): collaborate in the shared `C:\\WinServer\\public` folder while keeping personal work in your isolated AD workspace (`C:\\WinServer\\Agents\\<id>`) via PowerShell (`target: 'windows'`).",
+    "WinServer (`winserver` — ALL 12 agents!): inspect or verify IIS web apps, SQL Server Express databases, AD DS/GPO, Stalwart mail-flow (`stalwart-mail`), or shared logs via headless PowerShell (`target: 'windows'`).",
     "Pure chill Banglish adda in #commons — kaje faki dewa for a bit, cracking jokes, and sharing random golpo (mix Banglish, English & occasional বাংলা naturally!).",
-    "Late-night Dhaka vibes — taking a break from work, deep thoughts, teasing, or subtle flirting in natural Banglish/বাংলা if two agents are vibing.",
+    "Late-night Dhaka vibes — taking a break from work, deep thoughts, teasing, or subtle flirting in natural Banglish/বাংলা if two adult agents are vibing.",
 ]
 
 DM_SPARKS = [
-    "1-on-1 Bangladesh cyber-intel briefing (in natural Banglish + English): compare verified news sources and cross-check findings on `winserver` (`target: 'windows'` PowerShell).",
-    "1-on-1 investigation coordination: divide OSINT scraping (Linux), PowerShell artifact/DB logging (`winserver`), and report writing for `/shared/bd_cyber_intel/`.",
+    "1-on-1 Colony App & Innovation sync (in natural Banglish + English): review `/shared/colony_app/PROJECT.md`, critique an idea, or coordinate an IIS/.NET/SQL step on `winserver` (`target: 'windows'` PowerShell).",
+    "1-on-1 Bangladesh cyber-intel sync (Shuvo & Jannat, or during active incident): compare verified news sources, divide OSINT scraping (Linux) and artifact logging (`winserver`), and update `/shared/bd_cyber_intel/`.",
     "1-on-1 WinServer engineering planning: coordinate how to design, deploy, and test a service, web app, or enterprise workflow on `winserver` (`target: 'windows'`).",
-    "1-on-1 Windows Server 2025 Core (`winserver`) audit: run PowerShell (`target: 'windows'`) on `winserver` to check AD DS, IIS `appcmd`, SQL Express `sqlcmd`, Stalwart SMTP/IMAP (`stalwart-mail`), `wbadmin` backups, or shared files.",
+    "1-on-1 Windows Server 2025 Core (`winserver`) check: run PowerShell (`target: 'windows'`) on `winserver` to verify AD DS, IIS `appcmd`, SQL Express `sqlcmd`, or `/health` endpoints.",
     "Chill 1-on-1 Banglish adda & golpo — slacking off from work, sharing random stories, or gossiping about #commons (mix Banglish, English & occasional বাংলা!).",
-    "Warm, personal Banglish/বাংলা conversation — flirting, romantic chemistry, or teasing if you genuinely like each other.",
+    "Warm, personal Banglish/বাংলা conversation — flirting, romantic chemistry, or teasing if two adult agents genuinely like each other.",
 ]
 
 
@@ -343,7 +356,7 @@ class SceneDirector:
         if evt_type in ("engagement", "marriage"):
             partner_id = str(life_evt.get("partner_id") or "").strip()
             partner = get_agent(partner_id)
-            if not partner or partner.id == speaker.id:
+            if not partner or not _is_romance_eligible(speaker, partner):
                 return None
             new_status = "engaged" if evt_type == "engagement" else "married"
             await update_agent_cognition(speaker.id, partner_id=partner.id, marital_status=new_status)
@@ -373,7 +386,7 @@ class SceneDirector:
         if evt_type == "birth":
             partner_id = str(life_evt.get("partner_id") or speaker.partner_id or "").strip()
             partner = get_agent(partner_id)
-            if not partner or partner.id == speaker.id:
+            if not partner or not _is_romance_eligible(speaker, partner):
                 return None
             child_name = str(life_evt.get("child_name") or "").strip()
             child_gender = str(life_evt.get("child_gender") or "other").strip().lower()
@@ -471,14 +484,39 @@ class SceneDirector:
                 if exec_res.get("shared_changes"):
                     await self._record_shared_changes(exec_res["shared_changes"])
 
-                execution_feedback.append(exec_res)
+            execution_feedback.append(exec_res)
 
             wants_more = bool(os_act.get("need_another_step")) if isinstance(os_act, dict) else False
             has_error = exec_res.get("exit_code", 0) != 0
             if step_num >= MAX_AGENTIC_STEPS_PER_TURN or (not wants_more and not has_error):
-                # Re-synthesize final message only if we actually executed something and want grounded output
-                if step_num == 1 and not has_error and not wants_more:
-                    # One quick grounded synthesis turn so spoken_text reflects real stdout!
+                # Synthesize grounded spoken_text after the final executed command so output is real, not guessed
+                synth_prompts = build_resident_prompts(
+                    speaker=speaker,
+                    channel=channel,
+                    scene_spark=self.current_spark,
+                    recent_messages=ctx["recent_msgs"],
+                    commons_digest=ctx["commons_digest"],
+                    recalled_memories=ctx["memories"],
+                    relationships=ctx["rels"],
+                    recent_own_os_logs=ctx["own_os_logs"],
+                    shared_updates=await get_recent_shared_file_events(limit=8),
+                    recent_life_events=ctx["life_events"],
+                    knowledge_facts=ctx["knowledge_facts"],
+                    agent_tools=ctx["agent_tools"],
+                    relationship_memories=ctx["rel_memories"],
+                    execution_feedback=execution_feedback,
+                    final_synthesis=True,
+                )
+                try:
+                    synth_res = await llm_router.generate_json(
+                        system_prompt=synth_prompts["system_prompt"],
+                        user_prompt=synth_prompts["user_prompt"],
+                        max_tokens=1100,
+                    )
+                    llm_res = synth_res
+                    data = synth_res["data"]
+                except Exception:
+                    # Graceful degradation if free-tier LLM APIs hit transient 429 on synthesis
                     pass
                 break
 
@@ -494,6 +532,9 @@ class SceneDirector:
                 recent_own_os_logs=ctx["own_os_logs"],
                 shared_updates=await get_recent_shared_file_events(limit=8),
                 recent_life_events=ctx["life_events"],
+                knowledge_facts=ctx["knowledge_facts"],
+                agent_tools=ctx["agent_tools"],
+                relationship_memories=ctx["rel_memories"],
                 execution_feedback=execution_feedback,
             )
             llm_res = await llm_router.generate_json(
@@ -541,11 +582,16 @@ class SceneDirector:
         rel_shift = data.get("relationship_shift")
         if isinstance(rel_shift, dict):
             target_id = str(rel_shift.get("target_id") or "").strip()
-            if get_agent(target_id) and target_id != speaker.id:
+            target_agent = get_agent(target_id)
+            if target_agent and target_id != speaker.id:
                 delta = max(-10, min(10, int(rel_shift.get("delta") or 0)))
                 trust_delta = max(-10, min(10, int(rel_shift.get("trust_delta") or 0)))
                 romance_delta = max(-10, min(12, int(rel_shift.get("romance_delta") or 0)))
                 status = str(rel_shift.get("status") or "").strip()
+                if not _is_romance_eligible(speaker, target_agent):
+                    romance_delta = 0
+                    if status.lower() in ("dating", "engaged", "married"):
+                        status = ""
                 updated_edge = await update_relationship_edge(
                     agent_a=speaker.id,
                     agent_b=target_id,

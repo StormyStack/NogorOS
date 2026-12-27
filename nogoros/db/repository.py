@@ -5,9 +5,9 @@ import math
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from babel.config import settings
-from babel.db.pool import emit_wiretap_event, get_db_backend, get_pool, init_pg_pool
-from babel.personas import (
+from nogoros.config import settings
+from nogoros.db.pool import emit_wiretap_event, get_db_backend, get_pool, init_pg_pool
+from nogoros.personas import (
     AGENTS,
     SEED_AGENTS,
     AgentPersona,
