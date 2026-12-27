@@ -323,6 +323,14 @@ if ($pubKey) {
                 if ($line -match "^\s*#?\s*(AuthorizedKeysFile|PubkeyAuthentication)\b") {
                     continue
                 }
+                # If AllowGroups is configured, ensure WinServerAgents is allowed alongside existing groups
+                if ($line -match "^\s*AllowGroups\s+(.+)$") {
+                    $grpVals = $Matches[1].Trim()
+                    $domGrp = "$($acctPrefix.ToLower())\winserveragents"
+                    if ($grpVals -notmatch "(?i)winserveragents") {
+                        $line = "AllowGroups $grpVals winserveragents $domGrp"
+                    }
+                }
                 [void]$globalPart.Add($line)
             }
         }
