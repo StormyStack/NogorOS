@@ -21,6 +21,7 @@
 $ErrorActionPreference = "Continue"
 
 $BaseAgents = @("rifat","durjoy","rafi","sourav","masfi","shuvo","riya","prodipti","diya","prity","borsha","jannat")
+$AdminAgents = @("diya","masfi")
 $AgentList = [System.Collections.Generic.List[string]]::new()
 foreach ($a in $BaseAgents) { [void]$AgentList.Add($a) }
 if ($env:NOGOROS_EXTRA_AGENT) {
@@ -150,9 +151,19 @@ if ($isAdDc) {
             }
         }
         Add-ADGroupMember -Identity "WinServerAgents" -Members $ag -ErrorAction SilentlyContinue
-        foreach ($pg in $PrivilegedGroups) {
-            Remove-ADGroupMember -Identity $pg -Members $ag -Confirm:$false -ErrorAction SilentlyContinue
-            Remove-LocalGroupMember -Group $pg -Member "$domainNetBios\$ag" -ErrorAction SilentlyContinue
+        if ($AdminAgents -contains $ag) {
+            Add-ADGroupMember -Identity "Administrators" -Members $ag -ErrorAction SilentlyContinue
+            Write-Output "  Granted WinServer Administrators access to: $domainNetBios\$ag"
+            foreach ($pg in $PrivilegedGroups) {
+                if ($pg -eq "Administrators") { continue }
+                Remove-ADGroupMember -Identity $pg -Members $ag -Confirm:$false -ErrorAction SilentlyContinue
+                Remove-LocalGroupMember -Group $pg -Member "$domainNetBios\$ag" -ErrorAction SilentlyContinue
+            }
+        } else {
+            foreach ($pg in $PrivilegedGroups) {
+                Remove-ADGroupMember -Identity $pg -Members $ag -Confirm:$false -ErrorAction SilentlyContinue
+                Remove-LocalGroupMember -Group $pg -Member "$domainNetBios\$ag" -ErrorAction SilentlyContinue
+            }
         }
     }
 } else {
@@ -168,7 +179,12 @@ if ($isAdDc) {
             New-LocalUser -Name $ag -Password $pw -PasswordNeverExpires -ErrorAction SilentlyContinue | Out-Null
         }
         Add-LocalGroupMember -Group "WinServerAgents" -Member $ag -ErrorAction SilentlyContinue
-        Remove-LocalGroupMember -Group "Administrators" -Member $ag -ErrorAction SilentlyContinue
+        if ($AdminAgents -contains $ag) {
+            Add-LocalGroupMember -Group "Administrators" -Member $ag -ErrorAction SilentlyContinue
+            Write-Output "  Granted local WinServer Administrators access to: $ag"
+        } else {
+            Remove-LocalGroupMember -Group "Administrators" -Member $ag -ErrorAction SilentlyContinue
+        }
     }
 }
 
