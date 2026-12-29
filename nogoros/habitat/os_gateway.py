@@ -735,14 +735,28 @@ async def _exec_admin_windows_script_stdin(
     extra_env_agent: Optional[str] = None,
     timeout_sec: float = 120.0,
 ) -> Dict[str, Any]:
-    """Runs a trusted control-plane PowerShell script as nogoros-admin over stdin (no 32KB cmdline limit; never accepts agent commands)."""
+    """
+    Runs a trusted control-plane PowerShell script as nogoros-admin over stdin
+    (no 32KB cmdline limit; preserves blank lines, here-strings, and param() blocks in PS 5.1).
+    """
+    import base64
+
     prefix = ""
     if extra_env_agent:
         safe_extra = re.sub(r"[^a-z0-9_]", "", extra_env_agent.lower())
         if safe_extra:
-            prefix = f"$env:NOGOROS_EXTRA_AGENT = '{safe_extra}';\n"
+            prefix = f"$env:NOGOROS_EXTRA_AGENT = '{safe_extra}'; "
 
-    payload = f"& {{\n{prefix}{script_text}\n}}\n".encode("utf-8")
+    runner = (
+        f"{prefix}"
+        "$ProgressPreference = 'SilentlyContinue'; "
+        "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; "
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+        "$sb = [ScriptBlock]::Create([Console]::In.ReadToEnd()); "
+        "& $sb"
+    )
+    encoded_runner = base64.b64encode(runner.encode("utf-16le")).decode("ascii")
+    payload = script_text.encode("utf-8")
     ssh_args = _ssh_base_args("ssh") + [
         f"{settings.win_server_admin_user}@{settings.win_server_host}",
         "powershell",
@@ -750,8 +764,10 @@ async def _exec_admin_windows_script_stdin(
         "-NonInteractive",
         "-ExecutionPolicy",
         "Bypass",
-        "-Command",
-        "-",
+        "-OutputFormat",
+        "Text",
+        "-EncodedCommand",
+        encoded_runner,
     ]
     try:
         proc = await asyncio.create_subprocess_exec(
