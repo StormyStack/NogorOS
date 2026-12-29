@@ -969,6 +969,74 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertNotEqual(res_fail["exit_code"], 0)
         self.assertNotIn("AFTER_ERR", res_fail["stdout"])
 
+    def test_stage2_equal_three_tier_priority_and_parity_alerts(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from nogoros.config import settings
+        from nogoros.engine.cognition_engine import detect_colony_stage
+
+        sourav = get_agent("sourav")
+        assert sourav is not None
+        common_kwargs = dict(
+            channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
+            scene_spark="Colony App Full-Stack 3-Tier Engineering",
+            recent_messages=[],
+            commons_digest=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[],
+            shared_updates=[],
+            recent_life_events=[],
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hab_root = Path(tmp) / "habitat"
+            colony_dir = hab_root / "shared" / "Apps" / "ColonyApp"
+            colony_dir.mkdir(parents=True, exist_ok=True)
+            (hab_root / "shared" / "Apps" / "PROJECT.md").write_text(
+                "# KyaApi\nSTATUS: WINNER_LOCKED\n" + ("Full 3-tier spec. " * 12),
+                encoding="utf-8",
+            )
+            # Backend + DB exist, but wwwroot/index.html is missing (the backend-only trap)
+            (colony_dir / "KyaApi.csproj").write_text("<Project Sdk=\"Microsoft.NET.Sdk.Web\" />", encoding="utf-8")
+            (colony_dir / "Program.cs").write_text("var app = WebApplication.Create(); app.Run();", encoding="utf-8")
+            (colony_dir / "KyaController.cs").write_text(
+                "using Microsoft.Data.SqlClient; public class KyaController {}",
+                encoding="utf-8",
+            )
+
+            with patch.object(settings, "habitat_storage_root", hab_root):
+                st_missing_fe = detect_colony_stage("sourav")
+                self.assertEqual(st_missing_fe["app_stage"], "engineering")
+                self.assertTrue(st_missing_fe["has_backend"])
+                self.assertTrue(st_missing_fe["has_db"])
+                self.assertFalse(st_missing_fe["has_frontend"])
+                self.assertTrue(any("Frontend" in m for m in st_missing_fe["missing_tiers"]))
+
+                prompts_gap = build_resident_prompts(speaker=sourav, turn_mode="work", **common_kwargs)
+                sys_gap = prompts_gap["system_prompt"]
+                self.assertIn("STRICT 1:1:1 EQUAL PRIORITY (Frontend == Backend == Database)", sys_gap)
+                self.assertIn("URGENT 3-TIER PARITY GAP", sys_gap)
+                self.assertIn("ColonyApp\\wwwroot\\index.html", sys_gap)
+
+                # Once wwwroot/index.html is added, all 3 tiers have parity and the missing-tier alert clears
+                wwwroot = colony_dir / "wwwroot"
+                wwwroot.mkdir(parents=True, exist_ok=True)
+                (wwwroot / "index.html").write_text(
+                    "<!doctype html><html><head><title>Kya</title></head><body>"
+                    + ("<main>Interactive UI</main>" * 8)
+                    + "</body></html>",
+                    encoding="utf-8",
+                )
+                st_balanced = detect_colony_stage("sourav")
+                self.assertTrue(st_balanced["has_frontend"])
+                self.assertEqual(st_balanced["missing_tiers"], [])
+
+                prompts_ok = build_resident_prompts(speaker=sourav, turn_mode="work", **common_kwargs)
+                self.assertNotIn("URGENT 3-TIER PARITY GAP", prompts_ok["system_prompt"])
+
 
 if __name__ == "__main__":
     unittest.main()

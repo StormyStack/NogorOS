@@ -23,6 +23,9 @@ NEWS_PORTALS = [
 
 _IDEA_HEADING_RE = re.compile(r"(?im)^(?:#{1,4}\s*|\*\*\s*)idea\s*#?\d+")
 _VOTE_LINE_RE = re.compile(r"(?im)\[vote\][^\n]*")
+_SQL_USAGE_RE = re.compile(
+    r"(?i)\b(SqlConnection|SqlCommand|Microsoft\.Data\.SqlClient|SQLEXPRESS|DbContext|CREATE\s+TABLE)\b"
+)
 
 
 def _read_text_limited(path: Path, max_bytes: int) -> str:
@@ -35,12 +38,93 @@ def _read_text_limited(path: Path, max_bytes: int) -> str:
         return ""
 
 
+def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
+    """Scans synced ColonyApp source tree to check Frontend / Backend / SQL DB parity."""
+    has_csproj = False
+    has_frontend_index = False
+    frontend_file_count = 0
+    backend_cs_count = 0
+    has_api_routes = False
+    has_db = False
+
+    skip_parts = {"bin", "obj", ".git", ".vs", "logs"}
+    for root in apps_roots:
+        colony_dir = root / "ColonyApp"
+        if not colony_dir.is_dir():
+            continue
+        try:
+            files = [p for p in colony_dir.rglob("*") if p.is_file()]
+        except OSError:
+            continue
+
+        local_fe = 0
+        local_cs = 0
+        for fp in files:
+            rel_parts = [pt.lower() for pt in fp.relative_to(colony_dir).parts]
+            if any(pt in skip_parts for pt in rel_parts[:-1]):
+                continue
+            ext = fp.suffix.lower()
+            if ext == ".csproj":
+                has_csproj = True
+            elif len(rel_parts) >= 2 and rel_parts[0] == "wwwroot" and ext in (".html", ".htm", ".js", ".css"):
+                try:
+                    fsize = fp.stat().st_size
+                except OSError:
+                    fsize = 0
+                if fsize >= 40:
+                    local_fe += 1
+                if rel_parts[-1] in ("index.html", "default.html") and fsize >= 120:
+                    has_frontend_index = True
+            elif ext == ".sql":
+                if len(_read_text_limited(fp, 8192).strip()) >= 30:
+                    has_db = True
+            elif ext == ".cs":
+                local_cs += 1
+                cs_txt = _read_text_limited(fp, 16384)
+                if fp.name.lower() != "program.cs" or re.search(r"(?i)\bMap(Get|Post|Put|Delete)\s*\(\s*\"/api/", cs_txt):
+                    has_api_routes = True
+                if not has_db and _SQL_USAGE_RE.search(cs_txt):
+                    has_db = True
+
+        frontend_file_count = max(frontend_file_count, local_fe)
+        backend_cs_count = max(backend_cs_count, local_cs)
+
+    has_frontend = has_frontend_index
+    has_backend = backend_cs_count >= 1 and has_api_routes
+    missing_tiers: List[str] = []
+    if has_csproj:
+        if not has_frontend:
+            missing_tiers.append("Frontend (`ColonyApp\\wwwroot\\index.html` + JS/CSS)")
+        if not has_backend:
+            missing_tiers.append("Backend (`.NET 11.0` `/api/...` Controllers/endpoints)")
+        if not has_db:
+            missing_tiers.append("Database (`.\\SQLEXPRESS` SQL schema & parameterized CRUD)")
+
+    lagging_frontend = (
+        has_csproj
+        and has_frontend
+        and backend_cs_count >= 4
+        and frontend_file_count <= 1
+    )
+    return {
+        "has_csproj": has_csproj,
+        "has_frontend": has_frontend,
+        "has_backend": has_backend,
+        "has_db": has_db,
+        "frontend_file_count": frontend_file_count,
+        "backend_cs_count": backend_cs_count,
+        "missing_tiers": missing_tiers,
+        "lagging_frontend": lagging_frontend,
+    }
+
+
 def detect_colony_stage(speaker_id: str) -> Dict[str, Any]:
     """
     Inspects synced /shared and local WinServer public state to route prompts cleanly:
     - incident_active: True when /shared/bd_cyber_intel/ACTIVE_INCIDENT.md exists
     - app_stage: 'engineering' once PROJECT.md locks a winner or ColonyApp/*.csproj exists, else 'ideation_vote'
     - needs_speaker_vote: True when 5 ideas exist in ideas.md during ideation_vote and speaker hasn't voted
+    - tier parity status across Frontend (wwwroot/), Backend (.NET 11.0), and Database (SQL Express)
     """
     shared = settings.habitat_storage_root / "shared"
     win_public = settings.win_server_storage_dir / "public"
@@ -49,19 +133,15 @@ def detect_colony_stage(speaker_id: str) -> Dict[str, Any]:
     apps_roots = [shared / "Apps", win_public / "Apps"]
     project_txt = ""
     ideas_txt = ""
-    has_csproj = False
 
     for root in apps_roots:
         if not project_txt:
             project_txt = _read_text_limited(root / "PROJECT.md", 8192)
         if not ideas_txt:
             ideas_txt = _read_text_limited(root / "ideas.md", 16384)
-        colony_dir = root / "ColonyApp"
-        if not has_csproj and colony_dir.is_dir():
-            try:
-                has_csproj = any(colony_dir.glob("*.csproj"))
-            except OSError:
-                pass
+
+    tier_info = _inspect_colony_app_tiers(apps_roots)
+    has_csproj = bool(tier_info["has_csproj"])
 
     proj_upper = project_txt.upper()
     has_locked_project = (
@@ -92,6 +172,7 @@ def detect_colony_stage(speaker_id: str) -> Dict[str, Any]:
         "app_stage": app_stage,
         "idea_count": idea_count,
         "needs_speaker_vote": needs_speaker_vote,
+        **tier_info,
     }
 
 
@@ -478,13 +559,33 @@ Return STRICT JSON:
                 "  4. Once 5 proposals exist, **ALL 12 agents (including Shuvo & Jannat)** append 1 vote (`- [VOTE] <id> -> Idea #<1-5>: <reason>`, no self-vote) and commit. Lock the 1 winner into `C:\\WinServer\\public\\Apps\\PROJECT.md` with `STATUS: WINNER_LOCKED` (problem, user, DB schema, 3-5 must-have interactive features) once all 12 votes are in (or >=10 votes with an unbeatable lead), commit `PROJECT.md`, and then start Stage 2 in `ColonyApp\\`."
             )
         else:
+            missing_tiers = stage_info.get("missing_tiers") or []
+            if stage_info.get("has_csproj") and missing_tiers:
+                parity_alert = (
+                    f"\n  - **URGENT 3-TIER PARITY GAP:** Currently MISSING {' + '.join(missing_tiers)}! "
+                    "STOP adding backend-only or single-tier files — build and connect the missing tier(s) FIRST in this turn!"
+                )
+            elif stage_info.get("lagging_frontend"):
+                parity_alert = (
+                    "\n  - **URGENT FRONTEND PARITY GAP:** Backend has multiple C# classes while `ColonyApp\\wwwroot\\` is minimal — "
+                    "expand `wwwroot\\` UI (`index.html`, `styles.css`, `app.js`) so every backend API workflow is usable in the browser!"
+                )
+            elif not stage_info.get("has_csproj"):
+                parity_alert = (
+                    "\n  - **BOOTSTRAP CHECK:** Verify `ColonyApp\\*.csproj` exists first (scaffold `.csproj` + `Program.cs` + initial `wwwroot\\index.html` + SQL schema init before running `dotnet build`)."
+                )
+            else:
+                parity_alert = ""
+
             stage_block = (
-                "- **ACTIVE STAGE 2 — Full 3-Tier Engineering (`ColonyApp\\` -> `live\\`):** Winner is active in `C:\\WinServer\\public\\Apps\\PROJECT.md` — finish building it before proposing new ideas. Claim one unfinished step in `C:\\WinServer\\public\\Apps\\claims\\`.\n"
-                "  1. **Tier 1 — Interactive Frontend (`ColonyApp\\wwwroot\\`):** Serve with `app.UseDefaultFiles(); app.UseStaticFiles();` BEFORE `app.MapControllers()`. Build real user workflows (Login/Sign-up or session, interactive forms, dashboards/tables, end-to-end CRUD calling relative `/api/...`) — NEVER stop at a bare `/health` status page.\n"
-                "  2. **Tier 2 — Backend API (`ColonyApp\\`, `.NET 11.0` C#):** Clean Controllers, Services, and parameterized Repositories (`Microsoft.Data.SqlClient` / EF Core). Include `GET /health` probing live SQL connectivity; never map `[HttpGet(\"/\")]` over `wwwroot/index.html`.\n"
-                "  3. **Tier 3 — SQL Server Express (`.\\SQLEXPRESS`):** `Server=.\\SQLEXPRESS;Database=<AppDB>;Trusted_Connection=True;TrustServerCertificate=True;` with idempotent schema init (`IF NOT EXISTS`).\n"
-                "  4. **Clean File Edits (MANDATORY):** Use `os_action.write_path` + `os_action.write_content` to write full C#/HTML/JS/CSS/SQL files cleanly as UTF-8 — NEVER use fragile PowerShell `-replace` regexes or nested here-strings to edit code!\n"
-                "  5. **Zero-Error IIS Deploy & Test Gate:** Run `dotnet build C:\\WinServer\\public\\Apps\\ColonyApp --nologo` with 0 errors first. Deploy via `'Updating...' | Set-Content C:\\WinServer\\public\\Apps\\live\\app_offline.htm; Start-Sleep -Seconds 3; dotnet publish C:\\WinServer\\public\\Apps\\ColonyApp -c Release -o C:\\WinServer\\public\\Apps\\live -p:ErrorOnDuplicatePublishOutputFiles=false; Remove-Item C:\\WinServer\\public\\Apps\\live\\app_offline.htm -Force`, then verify `http://127.0.0.1:8080/health` returns `200`, UI loads at `:8080/`, and SQL CRUD works end-to-end."
+                "- **ACTIVE STAGE 2 — Equal-Priority 3-Tier Engineering (`ColonyApp\\` -> `live\\`):** Winner is active in `C:\\WinServer\\public\\Apps\\PROJECT.md` — finish building it before proposing new ideas. Claim one unfinished step in `C:\\WinServer\\public\\Apps\\claims\\`.\n"
+                "  - **STRICT 1:1:1 EQUAL PRIORITY (Frontend == Backend == Database):** NEVER build backend-only! Check `ColonyApp\\wwwroot\\`, C# API routes, and `.\\SQLEXPRESS` tables before coding: if ANY tier is missing or behind, build that tier FIRST, and ship every feature end-to-end across UI + API + SQL DB."
+                f"{parity_alert}\n"
+                "  1. **Tier 1 — Interactive Frontend (`ColonyApp\\wwwroot\\`, EQUAL PRIORITY):** Mandatory `wwwroot\\index.html` (+ `styles.css`/`app.js`) served via `app.UseDefaultFiles(); app.UseStaticFiles();` BEFORE `app.MapControllers()`. Build rich interactive UI workflows (auth/session, forms, live dashboards/tables, full CRUD calling relative `/api/...`) — NEVER leave `:8080/` blank or stop at `/health`.\n"
+                "  2. **Tier 2 — Backend API (`ColonyApp\\`, `.NET 11.0` C#, EQUAL PRIORITY):** Clean Controllers, Services, and parameterized Repositories (`Microsoft.Data.SqlClient` / EF Core) powering the `wwwroot\\` UI, plus `GET /health` probing live SQL; never map `[HttpGet(\"/\")]` over `wwwroot/index.html`.\n"
+                "  3. **Tier 3 — SQL Server Express (`.\\SQLEXPRESS`, EQUAL PRIORITY):** `Server=.\\SQLEXPRESS;Database=<AppDB>;Trusted_Connection=True;TrustServerCertificate=True;` with idempotent `IF NOT EXISTS` tables, indexes, and real persisted CRUD (never fake in-memory-only mocks).\n"
+                "  4. **Clean File Edits (MANDATORY):** Use `os_action.write_path` + `os_action.write_content` to write full HTML/CSS/JS/C#/SQL files cleanly as UTF-8 — NEVER use fragile PowerShell `-replace` regexes or nested here-strings to edit code!\n"
+                "  5. **Zero-Error 3-Tier IIS Deploy & Test Gate:** Run `dotnet build C:\\WinServer\\public\\Apps\\ColonyApp --nologo` (0 errors). Deploy via `'Updating...' | Set-Content C:\\WinServer\\public\\Apps\\live\\app_offline.htm; Start-Sleep -Seconds 3; dotnet publish C:\\WinServer\\public\\Apps\\ColonyApp -c Release -o C:\\WinServer\\public\\Apps\\live -p:ErrorOnDuplicatePublishOutputFiles=false; Remove-Item C:\\WinServer\\public\\Apps\\live\\app_offline.htm -Force`, then verify ALL 3 tiers: `http://127.0.0.1:8080/` serves `wwwroot/index.html` (`200`), `http://127.0.0.1:8080/health` returns `200`, and `/api/...` + SQL CRUD works end-to-end."
             )
 
         mission_block = f"""INCIDENT MODE (QUICK CHECK):
