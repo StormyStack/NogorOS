@@ -813,7 +813,7 @@ async def ensure_windows_ad_isolation(extra_agent_id: Optional[str] = None) -> b
 
 
 async def _exec_azure_windows_powershell(
-    cmd: str, agent_id: Optional[str] = None, timeout_sec: float = 35.0
+    cmd: str, agent_id: Optional[str] = None, timeout_sec: float = 75.0
 ) -> Dict[str, Any]:
     """
     Executes non-interactive PowerShell over OpenSSH on headless WinServer.

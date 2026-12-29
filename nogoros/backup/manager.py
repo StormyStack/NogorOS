@@ -548,6 +548,41 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         float(kf.get("confidence", 0.8)), kf.get("source_agent_id"),
                         _parse_iso_dt(kf.get("created_at")), _parse_iso_dt(kf.get("updated_at")),
                     )
+                for at in db_payload.get("agent_tools", []):
+                    await conn.execute(
+                        """
+                        INSERT INTO agent_tools
+                        (tool_path, name, author_id, description, usage_example, schema_info,
+                         success_count, fail_count, verified, last_tested_at, updated_at)
+                        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz,$11::timestamptz)
+                        ON CONFLICT (tool_path) DO UPDATE SET
+                          name = EXCLUDED.name, description = EXCLUDED.description,
+                          usage_example = EXCLUDED.usage_example, success_count = EXCLUDED.success_count,
+                          fail_count = EXCLUDED.fail_count, verified = EXCLUDED.verified,
+                          updated_at = EXCLUDED.updated_at
+                        """,
+                        at["tool_path"], at.get("name", "tool"), at.get("author_id", "colony"),
+                        at.get("description", ""), at.get("usage_example", ""), at.get("schema_info", ""),
+                        int(at.get("success_count", 1)), int(at.get("fail_count", 0)),
+                        bool(at.get("verified", True)),
+                        _parse_iso_dt(at.get("last_tested_at")), _parse_iso_dt(at.get("updated_at")),
+                    )
+                for rm in db_payload.get("relationship_memories", []):
+                    pair_key = rm.get("pair_key") or "_".join(sorted([str(rm.get("actor_id", "")), str(rm.get("target_id", ""))]))
+                    await conn.execute(
+                        """
+                        INSERT INTO relationship_memories
+                        (id, pair_key, actor_id, target_id, event_summary, emotion,
+                         affinity_delta, trust_delta, romance_delta, created_at)
+                        OVERRIDING SYSTEM VALUE
+                        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz)
+                        ON CONFLICT (id) DO NOTHING
+                        """,
+                        int(rm["id"]), pair_key, rm["actor_id"], rm["target_id"],
+                        rm.get("event_summary", ""), rm.get("emotion", "neutral"),
+                        int(rm.get("affinity_delta", 0)), int(rm.get("trust_delta", 0)),
+                        int(rm.get("romance_delta", 0)), _parse_iso_dt(rm.get("created_at")),
+                    )
                 for rep in db_payload.get("hamza_reports", []):
                     await conn.execute(
                         """
@@ -579,7 +614,7 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                 for tbl in (
                     "messages", "os_command_logs", "agent_memories",
                     "life_events", "shared_file_events", "knowledge_facts",
-                    "hamza_reports", "hamza_chats",
+                    "relationship_memories", "hamza_reports", "hamza_chats",
                 ):
                     await conn.execute(
                         f"SELECT setval(pg_get_serial_sequence('{tbl}', 'id'), "

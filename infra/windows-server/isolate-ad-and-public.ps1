@@ -477,25 +477,102 @@ if (Get-Command Get-SmbShare -ErrorAction SilentlyContinue) {
 }
 
 # ----------------------------------------------------------------------------
-# 5. Least-Privilege SQL Express (dbcreator only, NO sysadmin) & App Firewall
+# 5. Least-Privilege SQL Express (WinServerAgents + IIS AppPools -> dbcreator & db_owner on user DBs, NO sysadmin)
 # ----------------------------------------------------------------------------
-Write-Output "[5/6] Configuring SQL Express least-privilege (dbcreator) & Colony App ports 5000-5099..."
-if (Get-Command sqlcmd -ErrorAction SilentlyContinue) {
-    $sqlLogin = "$acctPrefix\WinServerAgents"
-    $sqlScript = @"
-IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'$sqlLogin')
+Write-Output "[5/6] Configuring SQL Express permissions (WinServerAgents + IIS AppPools) & Colony App ports 5000-5099..."
+try {
+    $sqlLogins = [System.Collections.Generic.List[string]]::new()
+    [void]$sqlLogins.Add("$acctPrefix\WinServerAgents")
+
+    $appPoolNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($defaultPool in @("ColonyApp", "ColonyAppPool", "DefaultAppPool")) {
+        [void]$appPoolNames.Add($defaultPool)
+    }
+    $appcmdExe = Join-Path $env:SystemRoot "System32\inetsrv\appcmd.exe"
+    if (Test-Path $appcmdExe) {
+        $detectedPools = & $appcmdExe list apppool /text:name 2>$null
+        foreach ($p in $detectedPools) {
+            $pn = ($p -as [string]).Trim()
+            if ($pn) { [void]$appPoolNames.Add($pn) }
+        }
+    }
+    foreach ($pn in $appPoolNames) {
+        [void]$sqlLogins.Add("IIS AppPool\$pn")
+    }
+
+    $conn = New-Object System.Data.SqlClient.SqlConnection("Server=.\SQLEXPRESS;Database=master;Integrated Security=True;Encrypt=False;TrustServerCertificate=True;Connection Timeout=10;")
+    $conn.Open()
+
+    # Harden xp_cmdshell off
+    try {
+        $cmdCfg = $conn.CreateCommand()
+        $cmdCfg.CommandText = "EXEC sp_configure 'show advanced options', 1; RECONFIGURE; EXEC sp_configure 'xp_cmdshell', 0; RECONFIGURE;"
+        [void]$cmdCfg.ExecuteNonQuery()
+    } catch {}
+
+    # Provision Windows logins with dbcreator (and strip sysadmin) so any agent or IIS AppPool can create/connect to Colony App DBs
+    $activeSqlLogins = [System.Collections.Generic.List[string]]::new()
+    foreach ($lg in $sqlLogins) {
+        try {
+            $escLg = $lg.Replace("'", "''")
+            $brLg = $lg.Replace("]", "]]")
+            $cmdLg = $conn.CreateCommand()
+            $cmdLg.CommandText = @"
+IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'$escLg')
 BEGIN
-    CREATE LOGIN [$sqlLogin] FROM WINDOWS;
+    CREATE LOGIN [$brLg] FROM WINDOWS;
 END
-ALTER SERVER ROLE [dbcreator] ADD MEMBER [$sqlLogin];
-IF IS_SRVROLEMEMBER('sysadmin', '$sqlLogin') = 1
+ALTER SERVER ROLE [dbcreator] ADD MEMBER [$brLg];
+IF IS_SRVROLEMEMBER('sysadmin', '$escLg') = 1
 BEGIN
-    ALTER SERVER ROLE [sysadmin] DROP MEMBER [$sqlLogin];
+    ALTER SERVER ROLE [sysadmin] DROP MEMBER [$brLg];
 END
-EXEC sp_configure 'show advanced options', 1; RECONFIGURE;
-EXEC sp_configure 'xp_cmdshell', 0; RECONFIGURE;
 "@
-    sqlcmd -S ".\SQLEXPRESS" -E -Q $sqlScript 2>$null | Out-Null
+            [void]$cmdLg.ExecuteNonQuery()
+            [void]$activeSqlLogins.Add($lg)
+        } catch {}
+    }
+
+    # Grant db_owner inside [model] (template for all future DBs) AND all existing online user DBs
+    # so a DB created by one agent is immediately usable by all 11 peers and by IIS (:8080)
+    $targetDbs = [System.Collections.Generic.List[string]]::new()
+    [void]$targetDbs.Add("model")
+    $cmdDbs = $conn.CreateCommand()
+    $cmdDbs.CommandText = "SELECT name FROM sys.databases WHERE database_id > 4 AND state_desc = 'ONLINE';"
+    $rdr = $cmdDbs.ExecuteReader()
+    while ($rdr.Read()) {
+        $dn = ([string]$rdr.GetValue(0)).Trim()
+        if ($dn) { [void]$targetDbs.Add($dn) }
+    }
+    $rdr.Close()
+
+    foreach ($dbName in $targetDbs) {
+        $brDb = $dbName.Replace("]", "]]")
+        foreach ($lg in $activeSqlLogins) {
+            try {
+                $escLg = $lg.Replace("'", "''")
+                $brLg = $lg.Replace("]", "]]")
+                $cmdUsr = $conn.CreateCommand()
+                $cmdUsr.CommandText = @"
+USE [$brDb];
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE sid = SUSER_SID(N'$escLg'))
+BEGIN
+    CREATE USER [$brLg] FOR LOGIN [$brLg];
+END
+DECLARE @uname sysname = (SELECT TOP 1 name FROM sys.database_principals WHERE sid = SUSER_SID(N'$escLg'));
+IF @uname IS NOT NULL AND @uname <> N'dbo'
+BEGIN
+    DECLARE @sql nvarchar(max) = N'ALTER ROLE [db_owner] ADD MEMBER [' + REPLACE(@uname, N']', N']]') + N'];';
+    EXEC(@sql);
+END
+"@
+                [void]$cmdUsr.ExecuteNonQuery()
+            } catch {}
+        }
+    }
+    $conn.Close()
+} catch {
+    Write-Output "SQL Express permission sync note: $($_.Exception.Message)"
 }
 
 if (-not (Get-NetFirewallRule -Name "NogorOS-ColonyApps-In-TCP" -ErrorAction SilentlyContinue)) {
