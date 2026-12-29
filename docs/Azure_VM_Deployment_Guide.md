@@ -41,8 +41,8 @@ df -h /mnt/babel-data
 
 ```bash
 cd ~
-git clone <YOUR_GIT_REPOSITORY_URL> babel
-cd ~/babel
+git clone <YOUR_GIT_REPOSITORY_URL> NogorOS
+cd ~/NogorOS
 nano .env   # আপনার লোকাল .env পেস্ট করে সেভ করুন (Ctrl+O, Enter, Ctrl+X)
 chmod 600 .env
 ```
@@ -64,7 +64,7 @@ sudo bash infra/azure/provision-azure-vm.sh
 ## ধাপ ৪: পুরো সিস্টেম ২৪/৭ চালু করা
 
 ```bash
-cd ~/babel
+cd ~/NogorOS
 sudo docker compose up -d --build
 ```
 এতে একসাথে চালু হবে (সব কন্টেইনার `nogoros_*` নামে):
@@ -119,6 +119,9 @@ sudo docker exec nogoros_core_python python scripts/run_backup.py --mode full
 ## ধাপ ৬: ডেইলি অপারেশন ও Cloudflare R2 থেকে ১ কমান্ডে Restore
 
 ```bash
+# কোড আপডেট (শুধু nogoros-core রিবিল্ড ও রিস্টার্ট)
+cd ~/NogorOS && git pull && sudo docker compose up -d --build nogoros-core
+
 # লাইভ লগ দেখা
 sudo docker compose logs -f nogoros-core
 sudo docker compose logs -f stalwart-mail

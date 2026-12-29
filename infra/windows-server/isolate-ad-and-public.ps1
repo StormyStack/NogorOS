@@ -452,10 +452,11 @@ foreach ($ag in $AgentList) {
     }
 }
 
-# THE single shared folder: C:\WinServer\public (Modify for all WinServerAgents)
+# THE single shared folder: C:\WinServer\public (Modify for all WinServerAgents + IIS_IUSRS)
 Set-StrictDirectoryAcl -Path "C:\WinServer\public" -AccessRules @(
     @{ Identity = "NT AUTHORITY\SYSTEM"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone },
     @{ Identity = "BUILTIN\Administrators"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone },
+    @{ Identity = "BUILTIN\IIS_IUSRS"; Rights = "Modify"; Inherit = $InheritAll; Propagate = $PropNone },
     @{ Identity = "$acctPrefix\WinServerAgents"; Rights = "Modify"; Inherit = $InheritAll; Propagate = $PropNone }
 )
 

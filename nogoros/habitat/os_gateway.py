@@ -46,7 +46,22 @@ _shared_snapshot: Dict[str, Dict[str, Any]] = {}
 
 # Two-way /shared <-> C:\WinServer\public sync guards (Azure cluster mode)
 _SHARED_SYNC_MAX_BYTES = 25 * 1024 * 1024  # 25 MB per file cap for fast SCP sync
-_SHARED_SYNC_SKIP_EXTS = {".vhdx", ".vhd", ".evtx", ".tmp", ".lock", ".swp", ".part", ".crdownload"}
+_SHARED_SYNC_SKIP_DIRS = {".git", "bin", "obj", "node_modules", "logs", "__pycache__", ".vs"}
+_SHARED_SYNC_SKIP_EXTS = {
+    ".vhdx",
+    ".vhd",
+    ".evtx",
+    ".tmp",
+    ".lock",
+    ".swp",
+    ".part",
+    ".crdownload",
+    ".dll",
+    ".exe",
+    ".pdb",
+    ".nupkg",
+    ".cache",
+}
 _shared_sync_lock = asyncio.Lock()
 _initial_win_sync_done = False
 _win_ad_isolation_done = False
@@ -144,8 +159,11 @@ def snapshot_shared_directory() -> Dict[str, Dict[str, Any]]:
     """Captures current metadata (size, mtime, sha256) of all files in /shared."""
     shared = get_shared_drive_path()
     snap: Dict[str, Dict[str, Any]] = {}
-    for dirpath, _, filenames in os.walk(shared):
+    for dirpath, dirnames, filenames in os.walk(shared):
+        dirnames[:] = [d for d in dirnames if d.lower() not in _SHARED_SYNC_SKIP_DIRS]
         for fname in filenames:
+            if Path(fname).suffix.lower() in _SHARED_SYNC_SKIP_EXTS:
+                continue
             fp = Path(dirpath) / fname
             try:
                 st = fp.stat()
@@ -264,7 +282,8 @@ def list_directory_files(directory: Path, max_files: int = 25) -> List[Dict[str,
     if not directory.exists():
         return []
     entries: List[Dict[str, Any]] = []
-    for dirpath, _, filenames in os.walk(directory):
+    for dirpath, dirnames, filenames in os.walk(directory):
+        dirnames[:] = [d for d in dirnames if d.lower() not in _SHARED_SYNC_SKIP_DIRS]
         for fname in filenames:
             fp = Path(dirpath) / fname
             try:
@@ -509,7 +528,12 @@ def _ssh_base_args(binary: str = "ssh") -> List[str]:
 
 
 def _is_syncable_shared_file(rel_posix: str, size_bytes: int) -> bool:
-    if not rel_posix or ".." in Path(rel_posix).parts:
+    if not rel_posix:
+        return False
+    parts = Path(rel_posix).parts
+    if ".." in parts:
+        return False
+    if any(p.lower() in _SHARED_SYNC_SKIP_DIRS for p in parts[:-1]):
         return False
     if size_bytes > _SHARED_SYNC_MAX_BYTES:
         return False
@@ -591,19 +615,47 @@ async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
 
 
 async def sync_all_shared_to_windows() -> Dict[str, Any]:
-    """One-time catch-up sync of existing Linux /shared files to C:\\WinServer\\public."""
+    """
+    One-time catch-up sync of missing Linux /shared files to C:\\WinServer\\public.
+    Never overwrites existing Windows files and skips Apps/ (whose canonical Git repo lives on WinServer)
+    so deleted folders or newer commits on WinServer are never resurrected or clobbered on restart.
+    """
     global _initial_win_sync_done
     if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
         _initial_win_sync_done = True
         return {"synced": 0}
 
+    existing_win_rels: set[str] = set()
+    check_ps = (
+        "$root = 'C:\\WinServer\\public'; "
+        "if (-not (Test-Path $root)) { '[]'; exit 0 }; "
+        "$rels = @(Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue | "
+        "ForEach-Object { $_.FullName.Substring($root.Length).TrimStart('\\').Replace('\\','/').ToLowerInvariant() }); "
+        "$rels | ConvertTo-Json -Compress"
+    )
+    res = await _exec_azure_windows_powershell(check_ps, agent_id=None)
+    if res.get("exit_code") == 0 and res.get("stdout"):
+        try:
+            parsed = json.loads(res["stdout"])
+            if isinstance(parsed, list):
+                existing_win_rels = {str(x).lower() for x in parsed if x}
+            elif isinstance(parsed, str) and parsed:
+                existing_win_rels = {parsed.lower()}
+        except Exception:
+            pass
+
     shared_dir = get_shared_drive_path()
     rel_paths: List[str] = []
-    for dirpath, _, filenames in os.walk(shared_dir):
+    for dirpath, dirnames, filenames in os.walk(shared_dir):
+        dirnames[:] = [d for d in dirnames if d.lower() not in _SHARED_SYNC_SKIP_DIRS]
         for fname in filenames:
             fp = Path(dirpath) / fname
             try:
                 rel = fp.relative_to(shared_dir).as_posix()
+                if rel.lower().startswith("apps/"):
+                    continue
+                if rel.lower() in existing_win_rels:
+                    continue
                 if _is_syncable_shared_file(rel, fp.stat().st_size):
                     rel_paths.append(rel)
             except OSError:
@@ -791,6 +843,7 @@ async def _exec_azure_windows_powershell(
             "exit 122 }; "
             "$env:AGENT_WIN_DIR = $agDir; "
             "$env:WIN_PUBLIC_DIR = 'C:\\WinServer\\public'; "
+            "if ((Test-Path 'C:\\Program Files\\Git\\cmd') -and ($env:Path -notlike '*Program Files\\Git\\cmd*')) { $env:Path += ';C:\\Program Files\\Git\\cmd' }; "
             "Set-Location -LiteralPath $agDir -ErrorAction SilentlyContinue; "
             f"{cmd}"
         )
