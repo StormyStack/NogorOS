@@ -46,6 +46,7 @@ _shared_snapshot: Dict[str, Dict[str, Any]] = {}
 
 # Two-way /shared <-> C:\WinServer\public sync guards (Azure cluster mode)
 _SHARED_SYNC_MAX_BYTES = 25 * 1024 * 1024  # 25 MB per file cap for fast SCP sync
+_MAX_WRITE_CONTENT_BYTES = 512 * 1024  # 512 KB cap for structured os_action.write_content
 _SHARED_SYNC_SKIP_DIRS = {".git", "bin", "obj", "node_modules", "logs", "__pycache__", ".vs"}
 _SHARED_SYNC_SKIP_EXTS = {
     ".vhdx",
@@ -354,6 +355,53 @@ def _validate_command_safety(
     return None
 
 
+def _validate_write_path_safety(
+    agent: AgentPersona, write_path: str, write_content: str, target: str = "linux"
+) -> Optional[str]:
+    wpath = (write_path or "").strip()
+    if not wpath:
+        return "Permission denied: write_path cannot be empty."
+    if len((write_content or "").encode("utf-8")) > _MAX_WRITE_CONTENT_BYTES:
+        return f"Blocked: write_content exceeds {_MAX_WRITE_CONTENT_BYTES // 1024} KB limit."
+
+    norm = wpath.replace("\\", "/")
+    if ".." in Path(norm).parts:
+        return "Permission denied: path traversal ('..') is not allowed in write_path."
+
+    cmd_violation = _validate_command_safety(agent, wpath, target=target)
+    if cmd_violation:
+        return cmd_violation
+
+    low = norm.lower()
+    norm_target = (target or "linux").strip().lower()
+    if norm_target == "windows":
+        is_abs_win = bool(re.match(r"^[a-z]:/", low)) or low.startswith("//") or low.startswith("/")
+        if is_abs_win:
+            allowed_prefixes = (
+                "c:/winserver/public/",
+                f"c:/winserver/agents/{agent.id.lower()}/",
+            )
+            if not low.startswith(allowed_prefixes):
+                return (
+                    "Permission denied: Windows write_path must be inside C:\\WinServer\\public\\ "
+                    f"or your private C:\\WinServer\\Agents\\{agent.id}\\ folder."
+                )
+        if low.startswith("c:/winserver/public/apps/live/") and Path(low).suffix in (".cs", ".csproj"):
+            return (
+                "Blocked: Never write .cs or .csproj source files into Apps\\live\\ — "
+                "keep all source code in C:\\WinServer\\public\\Apps\\ColonyApp\\ and deploy via dotnet publish."
+            )
+        return None
+
+    if low.startswith("/"):
+        allowed_linux = ("/shared/", f"/home/{agent.id.lower()}/")
+        if not low.startswith(allowed_linux):
+            return (
+                f"Permission denied: Linux write_path must be relative or inside /shared/ or /home/{agent.id}/."
+            )
+    return None
+
+
 def _build_airgapped_env(agent: AgentPersona, agent_dir: Path, shared_dir: Path) -> Dict[str, str]:
     """Strips ALL .env API keys & DB URLs so residents never see host secrets or Hamza."""
     safe_keys = ["PATH", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP"]
@@ -379,6 +427,8 @@ async def execute_agent_os_command(
     command: str,
     purpose: str = "",
     target: str = "linux",
+    write_path: str = "",
+    write_content: Optional[str] = None,
 ) -> Dict[str, Any]:
     agent = get_agent(agent_id)
     if agent is None:
@@ -391,7 +441,11 @@ async def execute_agent_os_command(
     cmd = (command or "").strip()
     if cmd.startswith("$ "):
         cmd = cmd[2:].lstrip()
-    if not cmd:
+    wpath = (write_path or "").strip()
+    has_write = bool(wpath and write_content is not None)
+    logged_cmd = (f"[write {wpath}] {cmd}".strip() if has_write else cmd)
+
+    if not cmd and not has_write:
         return {
             "executed": False,
             "target": norm_target,
@@ -422,7 +476,7 @@ async def execute_agent_os_command(
     if used_bytes >= quota_bytes:
         # Still allow cleanup/deletion commands (Remove-Item / rm) when over quota!
         is_cleanup = bool(
-            re.search(r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE)
+            cmd and re.search(r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE)
         )
         if not is_cleanup:
             return {
@@ -430,7 +484,7 @@ async def execute_agent_os_command(
                 "target": norm_target,
                 "target_host": target_host,
                 "os_type": os_type,
-                "command": cmd,
+                "command": logged_cmd,
                 "purpose": purpose,
                 "exit_code": 122,
                 "stdout": "",
@@ -439,14 +493,20 @@ async def execute_agent_os_command(
                 "shared_changes": [],
             }
 
-    violation = _validate_command_safety(agent, cmd, target=norm_target)
+    violation = (
+        _validate_write_path_safety(agent, wpath, write_content or "", target=norm_target)
+        if has_write
+        else None
+    )
+    if not violation and cmd:
+        violation = _validate_command_safety(agent, cmd, target=norm_target)
     if violation:
         return {
             "executed": True,
             "target": norm_target,
             "target_host": target_host,
             "os_type": os_type,
-            "command": cmd,
+            "command": logged_cmd,
             "purpose": purpose,
             "exit_code": 126,
             "stdout": "",
@@ -465,14 +525,37 @@ async def execute_agent_os_command(
         elif settings.habitat_mode == "azure_cluster":
             if not _initial_win_sync_done:
                 await sync_all_shared_to_windows()
-            res = await _exec_azure_windows_powershell(cmd, agent_id=agent.id)
+            res = await _exec_azure_windows_powershell(
+                cmd,
+                agent_id=agent.id,
+                write_path=wpath if has_write else "",
+                write_content=write_content if has_write else None,
+            )
             await sync_shared_from_windows()
         else:
-            res = await _exec_local_windows_isolated(agent, cmd, shared_dir)
+            res = await _exec_local_windows_isolated(
+                agent,
+                cmd,
+                shared_dir,
+                write_path=wpath if has_write else "",
+                write_content=write_content if has_write else None,
+            )
     elif settings.habitat_mode == "azure_cluster":
-        res = await _exec_azure_linux_container(agent, cmd)
+        res = await _exec_azure_linux_container(
+            agent,
+            cmd,
+            write_path=wpath if has_write else "",
+            write_content=write_content if has_write else None,
+        )
     else:
-        res = await _exec_local_isolated(agent, cmd, agent_dir, shared_dir)
+        res = await _exec_local_isolated(
+            agent,
+            cmd,
+            agent_dir,
+            shared_dir,
+            write_path=wpath if has_write else "",
+            write_content=write_content if has_write else None,
+        )
 
     updated_bytes = get_directory_size_bytes(
         win_agent_dir if norm_target == "windows" else agent_dir,
@@ -499,7 +582,7 @@ async def execute_agent_os_command(
         "target": norm_target,
         "target_host": target_host,
         "os_type": os_type,
-        "command": cmd,
+        "command": logged_cmd,
         "purpose": purpose,
         "exit_code": res["exit_code"],
         "stdout": res["stdout"][:2400],
@@ -678,8 +761,12 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
         list_ps = (
             "$root = 'C:\\WinServer\\public'; "
             "if (-not (Test-Path $root)) { '[]'; exit 0 }; "
+            "$skipDirs = @('.git','bin','obj','node_modules','logs','.vs','__pycache__'); "
+            "$skipExts = @('.vhdx','.vhd','.evtx','.tmp','.lock','.swp','.part','.crdownload','.dll','.exe','.pdb','.nupkg','.cache'); "
             "$items = @(Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue | "
-            f"Where-Object {{ $_.Length -le {_SHARED_SYNC_MAX_BYTES} }} | "
+            f"Where-Object {{ $_.Length -le {_SHARED_SYNC_MAX_BYTES} -and ($skipExts -notcontains $_.Extension.ToLower()) -and "
+            "($_.FullName -notmatch '(?i)\\\\Apps\\\\live\\\\') -and "
+            "(-not (($_.DirectoryName.Substring($root.Length).TrimStart('\\').Split('\\') | Where-Object { $skipDirs -contains $_.ToLower() }))) } | "
             "ForEach-Object { "
             "$rel = $_.FullName.Substring($root.Length).TrimStart('\\').Replace('\\','/'); "
             "$epoch = [int64](([DateTimeOffset]$_.LastWriteTimeUtc).ToUnixTimeSeconds()); "
@@ -829,16 +916,23 @@ async def ensure_windows_ad_isolation(extra_agent_id: Optional[str] = None) -> b
 
 
 async def _exec_azure_windows_powershell(
-    cmd: str, agent_id: Optional[str] = None, timeout_sec: float = 75.0
+    cmd: str,
+    agent_id: Optional[str] = None,
+    timeout_sec: float = 75.0,
+    write_path: str = "",
+    write_content: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Executes non-interactive PowerShell over OpenSSH on headless WinServer.
-    - When agent_id is set: connects STRICTLY as the isolated non-admin AD user `<agent_id>@winserver`
-      (NEVER as nogoros-admin) and enforces the 5 GB personal folder quota.
+    - When agent_id is set: connects STRICTLY as the isolated AD user `<agent_id>@winserver`
+      (NEVER as nogoros-admin), enforces the 5 GB personal folder quota, enables fail-fast
+      `$ErrorActionPreference = 'Stop'`, and optionally streams `write_content` over stdin
+      to `write_path` in the exact same SSH round-trip before running `cmd`.
     - When agent_id is None: internal control-plane operations (backups, /shared sync) run as nogoros-admin.
     """
     import base64
 
+    stdin_bytes: Optional[bytes] = None
     if agent_id is not None:
         safe_id = re.sub(r"[^a-z0-9_]", "", str(agent_id).lower())
         if not safe_id:
@@ -846,9 +940,27 @@ async def _exec_azure_windows_powershell(
         await ensure_windows_ad_isolation()
         ssh_user = safe_id
         quota_bytes = settings.win_server_agent_quota_gb * (1024**3)
-        is_cleanup = "1" if re.search(
-            r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE
+        is_cleanup = "1" if (
+            cmd and re.search(r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE)
         ) else "0"
+
+        write_snippet = ""
+        if write_path and write_content is not None:
+            norm_wp = write_path.strip().replace("/", "\\")
+            if not re.match(r"^[A-Za-z]:\\", norm_wp):
+                norm_wp = f"C:\\WinServer\\Agents\\{safe_id}\\{norm_wp.lstrip(chr(92))}"
+            b64_wpath = base64.b64encode(norm_wp.encode("utf-8")).decode("ascii")
+            stdin_bytes = write_content.encode("utf-8")
+            write_snippet = (
+                "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; "
+                f"$__wp = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64_wpath}')); "
+                "$__wd = Split-Path -Parent $__wp; "
+                "if ($__wd) { New-Item -ItemType Directory -Force -Path $__wd | Out-Null }; "
+                "$__wc = [Console]::In.ReadToEnd(); "
+                "[System.IO.File]::WriteAllText($__wp, $__wc, (New-Object System.Text.UTF8Encoding($false))); "
+                "Write-Output ('[WRITE_OK] ' + $__wp + ' (' + $__wc.Length + ' chars)'); "
+            )
+
         wrapped_cmd = (
             "$ProgressPreference = 'SilentlyContinue'; "
             f"$agDir = 'C:\\WinServer\\Agents\\{safe_id}'; "
@@ -861,6 +973,8 @@ async def _exec_azure_windows_powershell(
             "$env:WIN_PUBLIC_DIR = 'C:\\WinServer\\public'; "
             "if ((Test-Path 'C:\\Program Files\\Git\\cmd') -and ($env:Path -notlike '*Program Files\\Git\\cmd*')) { $env:Path += ';C:\\Program Files\\Git\\cmd' }; "
             "Set-Location -LiteralPath $agDir -ErrorAction SilentlyContinue; "
+            "$ErrorActionPreference = 'Stop'; "
+            f"{write_snippet}"
             f"{cmd}"
         )
     else:
@@ -897,13 +1011,20 @@ async def _exec_azure_windows_powershell(
             ]
         )
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *ssh_args,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
+            exec_kwargs: Dict[str, Any] = {
+                "stdout": asyncio.subprocess.PIPE,
+                "stderr": asyncio.subprocess.PIPE,
+            }
+            if stdin_bytes is not None:
+                exec_kwargs["stdin"] = asyncio.subprocess.PIPE
+            proc = await asyncio.create_subprocess_exec(*ssh_args, **exec_kwargs)
             try:
-                out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
+                if stdin_bytes is not None:
+                    out, err = await asyncio.wait_for(
+                        proc.communicate(input=stdin_bytes), timeout=timeout_sec
+                    )
+                else:
+                    out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
                 return {
                     "exit_code": proc.returncode or 0,
                     "stdout": out.decode("utf-8", errors="replace").strip(),
@@ -935,11 +1056,39 @@ async def _exec_azure_windows_powershell(
 
 
 async def _exec_local_windows_isolated(
-    agent: AgentPersona, cmd: str, shared_dir: Path
+    agent: AgentPersona,
+    cmd: str,
+    shared_dir: Path,
+    write_path: str = "",
+    write_content: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Runs non-interactive PowerShell inside the agent's 5GB local windows_server/agents/<id> sandbox directory."""
     win_lab = get_windows_agent_drive_path(agent.id)
     win_lab.mkdir(parents=True, exist_ok=True)
+    win_root = get_windows_lab_path().resolve()
+    write_msg = ""
+
+    if write_path and write_content is not None:
+        norm = write_path.strip().replace("\\", "/")
+        low = norm.lower()
+        if low.startswith("c:/winserver/public/"):
+            rel = norm[len("c:/winserver/public/"):]
+            dest = (win_root / "public" / rel).resolve()
+        elif low.startswith(f"c:/winserver/agents/{agent.id.lower()}/"):
+            rel = norm[len(f"c:/winserver/agents/{agent.id.lower()}/"):]
+            dest = (win_lab / rel).resolve()
+        else:
+            dest = (win_lab / norm.lstrip("/")).resolve()
+        try:
+            dest.relative_to(win_root)
+        except ValueError:
+            return {"exit_code": 126, "stdout": "", "stderr": "Permission denied: write_path escapes Windows sandbox."}
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(write_content, encoding="utf-8")
+        write_msg = f"[WRITE_OK] {write_path} ({len(write_content)} chars)"
+        if not cmd:
+            return {"exit_code": 0, "stdout": write_msg, "stderr": ""}
+
     env = _build_airgapped_env(agent, win_lab, shared_dir)
     env["TARGET_OS"] = "windows"
     env["WIN_SERVER_HOST"] = settings.win_server_host
@@ -952,17 +1101,18 @@ async def _exec_local_windows_isolated(
     if not shell_bin:
         return {
             "exit_code": 127,
-            "stdout": "",
+            "stdout": write_msg,
             "stderr": "PowerShell (pwsh/powershell) not found in local sandbox environment.",
         }
 
+    ps_script = f"$ErrorActionPreference = 'Stop'; {cmd}"
     try:
         proc = await asyncio.create_subprocess_exec(
             shell_bin,
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            cmd,
+            ps_script,
             cwd=str(win_lab),
             env=env,
             stdout=asyncio.subprocess.PIPE,
@@ -970,27 +1120,40 @@ async def _exec_local_windows_isolated(
         )
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout=20.0)
+            stdout_txt = out.decode("utf-8", errors="replace").strip()
+            if write_msg:
+                stdout_txt = f"{write_msg}\n{stdout_txt}".strip()
             return {
                 "exit_code": proc.returncode or 0,
-                "stdout": out.decode("utf-8", errors="replace").strip(),
+                "stdout": stdout_txt,
                 "stderr": err.decode("utf-8", errors="replace").strip(),
             }
         except asyncio.TimeoutError:
             proc.kill()
-            return {"exit_code": 124, "stdout": "", "stderr": "PowerShell command timed out (20s)."}
+            return {"exit_code": 124, "stdout": write_msg, "stderr": "PowerShell command timed out (20s)."}
     except Exception as exc:
-        return {"exit_code": 1, "stdout": "", "stderr": str(exc)}
+        return {"exit_code": 1, "stdout": write_msg, "stderr": str(exc)}
 
 
-async def _exec_azure_linux_container(agent: AgentPersona, cmd: str) -> Dict[str, Any]:
-    async def _run_docker(args: List[str]) -> Dict[str, Any]:
-        proc = await asyncio.create_subprocess_exec(
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
+async def _exec_azure_linux_container(
+    agent: AgentPersona,
+    cmd: str,
+    write_path: str = "",
+    write_content: Optional[str] = None,
+) -> Dict[str, Any]:
+    async def _run_docker(args: List[str], stdin_bytes: Optional[bytes] = None) -> Dict[str, Any]:
+        exec_kwargs: Dict[str, Any] = {
+            "stdout": asyncio.subprocess.PIPE,
+            "stderr": asyncio.subprocess.PIPE,
+        }
+        if stdin_bytes is not None:
+            exec_kwargs["stdin"] = asyncio.subprocess.PIPE
+        proc = await asyncio.create_subprocess_exec(*args, **exec_kwargs)
         try:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=20.0)
+            if stdin_bytes is not None:
+                out, err = await asyncio.wait_for(proc.communicate(input=stdin_bytes), timeout=20.0)
+            else:
+                out, err = await asyncio.wait_for(proc.communicate(), timeout=20.0)
             return {
                 "exit_code": proc.returncode or 0,
                 "stdout": out.decode("utf-8", errors="replace").strip(),
@@ -999,6 +1162,42 @@ async def _exec_azure_linux_container(agent: AgentPersona, cmd: str) -> Dict[str
         except asyncio.TimeoutError:
             proc.kill()
             return {"exit_code": 124, "stdout": "", "stderr": "Command timed out (20s limit)."}
+
+    write_msg = ""
+    if write_path and write_content is not None:
+        import base64
+
+        b64_path = base64.b64encode(write_path.strip().encode("utf-8")).decode("ascii")
+        py_write = (
+            "import base64, sys; from pathlib import Path; "
+            f"p = Path(base64.b64decode('{b64_path}').decode('utf-8')); "
+            "p.parent.mkdir(parents=True, exist_ok=True); "
+            "data = sys.stdin.buffer.read(); "
+            "p.write_bytes(data); "
+            "print(f'[WRITE_OK] {p} ({len(data)} bytes)')"
+        )
+        if agent.id in _FOUNDING_AGENT_IDS:
+            wres = await _run_docker(
+                [
+                    "docker", "exec", "-i", "-w", f"/home/{agent.id}/workspace",
+                    f"nogoros_linux_{agent.id}", "python3", "-c", py_write,
+                ],
+                stdin_bytes=write_content.encode("utf-8"),
+            )
+        else:
+            host_id = next((pid for pid in agent.parent_ids if pid in _FOUNDING_AGENT_IDS), "rifat")
+            safe_id = re.sub(r"[^a-z0-9_]", "", agent.id.lower()) or "gen2"
+            gen2_ws = f"/var/local/gen2_agents/{safe_id}/workspace"
+            wres = await _run_docker(
+                [
+                    "docker", "exec", "-i", f"nogoros_linux_{host_id}",
+                    "bash", "-lc", f"mkdir -p '{gen2_ws}' && cd '{gen2_ws}' && python3 -c \"{py_write}\"",
+                ],
+                stdin_bytes=write_content.encode("utf-8"),
+            )
+        if wres["exit_code"] != 0 or not cmd:
+            return wres
+        write_msg = wres["stdout"]
 
     if agent.id in _FOUNDING_AGENT_IDS:
         container_name = f"nogoros_linux_{agent.id}"
@@ -1015,6 +1214,8 @@ async def _exec_azure_linux_container(agent: AgentPersona, cmd: str) -> Dict[str
             ]
         )
         if res["exit_code"] == 0 or "No such container" not in res["stderr"]:
+            if write_msg:
+                res["stdout"] = f"{write_msg}\n{res['stdout']}".strip()
             return res
 
     # Gen-2+ dynamic child agents (or missing container) share an existing founding container
@@ -1024,7 +1225,7 @@ async def _exec_azure_linux_container(agent: AgentPersona, cmd: str) -> Dict[str
     gen2_home = f"/var/local/gen2_agents/{safe_id}"
     gen2_ws = f"{gen2_home}/workspace"
     wrapped = f"mkdir -p '{gen2_ws}' && cd '{gen2_ws}' && {cmd}"
-    return await _run_docker(
+    res = await _run_docker(
         [
             "docker",
             "exec",
@@ -1036,13 +1237,47 @@ async def _exec_azure_linux_container(agent: AgentPersona, cmd: str) -> Dict[str
             wrapped,
         ]
     )
+    if write_msg:
+        res["stdout"] = f"{write_msg}\n{res['stdout']}".strip()
+    return res
 
 
 async def _exec_local_isolated(
-    agent: AgentPersona, cmd: str, agent_dir: Path, shared_dir: Path
+    agent: AgentPersona,
+    cmd: str,
+    agent_dir: Path,
+    shared_dir: Path,
+    write_path: str = "",
+    write_content: Optional[str] = None,
 ) -> Dict[str, Any]:
     env = _build_airgapped_env(agent, agent_dir, shared_dir)
     cwd = agent_dir / "workspace"
+    write_msg = ""
+
+    if write_path and write_content is not None:
+        norm = write_path.strip().replace("\\", "/")
+        low = norm.lower()
+        if low.startswith("/shared/"):
+            dest = (shared_dir / norm[len("/shared/"):]).resolve()
+            allowed_base = shared_dir.resolve()
+        elif low.startswith(f"/home/{agent.id.lower()}/workspace/"):
+            dest = (cwd / norm[len(f"/home/{agent.id.lower()}/workspace/"):]).resolve()
+            allowed_base = agent_dir.resolve()
+        elif low.startswith(f"/home/{agent.id.lower()}/"):
+            dest = (agent_dir / norm[len(f"/home/{agent.id.lower()}/"):]).resolve()
+            allowed_base = agent_dir.resolve()
+        else:
+            dest = (cwd / norm.lstrip("/")).resolve()
+            allowed_base = agent_dir.resolve()
+        try:
+            dest.relative_to(allowed_base)
+        except ValueError:
+            return {"exit_code": 126, "stdout": "", "stderr": "Permission denied: write_path escapes Linux sandbox."}
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(write_content, encoding="utf-8")
+        write_msg = f"[WRITE_OK] {write_path} ({len(write_content)} chars)"
+        if not cmd:
+            return {"exit_code": 0, "stdout": write_msg, "stderr": ""}
 
     try:
         if os.name != "nt" and shutil.which("bash"):
@@ -1065,16 +1300,19 @@ async def _exec_local_isolated(
             )
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout=16.0)
+            stdout_txt = out.decode("utf-8", errors="replace").strip()
+            if write_msg:
+                stdout_txt = f"{write_msg}\n{stdout_txt}".strip()
             return {
                 "exit_code": proc.returncode or 0,
-                "stdout": out.decode("utf-8", errors="replace").strip(),
+                "stdout": stdout_txt,
                 "stderr": err.decode("utf-8", errors="replace").strip(),
             }
         except asyncio.TimeoutError:
             proc.kill()
-            return {"exit_code": 124, "stdout": "", "stderr": "Command timed out (16s)."}
+            return {"exit_code": 124, "stdout": write_msg, "stderr": "Command timed out (16s)."}
     except Exception as exc:
-        return {"exit_code": 1, "stdout": "", "stderr": str(exc)}
+        return {"exit_code": 1, "stdout": write_msg, "stderr": str(exc)}
 
 
 def inspect_all_drives_for_hamza() -> Dict[str, Any]:

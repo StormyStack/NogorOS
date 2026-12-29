@@ -460,6 +460,18 @@ Set-StrictDirectoryAcl -Path "C:\WinServer\public" -AccessRules @(
     @{ Identity = "$acctPrefix\WinServerAgents"; Rights = "Modify"; Inherit = $InheritAll; Propagate = $PropNone }
 )
 
+# Install Git pre-commit build gate in C:\WinServer\public\Apps\.git so broken C# never commits
+$appsGitDir = "C:\WinServer\public\Apps\.git"
+if (Test-Path $appsGitDir) {
+    $hooksDir = Join-Path $appsGitDir "hooks"
+    New-Item -ItemType Directory -Path $hooksDir -Force -ErrorAction SilentlyContinue | Out-Null
+    $preCommitPath = Join-Path $hooksDir "pre-commit"
+    $preCommitBody = "#!/bin/sh`nif ls C:/WinServer/public/Apps/ColonyApp/*.csproj >/dev/null 2>&1; then`n  dotnet build C:/WinServer/public/Apps/ColonyApp --nologo -v q || exit 1`nfi`nexit 0`n"
+    $asciiNoBomHook = New-Object System.Text.ASCIIEncoding
+    [System.IO.File]::WriteAllText($preCommitPath, $preCommitBody, $asciiNoBomHook)
+    icacls $appsGitDir /reset /T /Q | Out-Null
+}
+
 # SMB Network Share \\winserver\public
 if (Get-Command Get-SmbShare -ErrorAction SilentlyContinue) {
     $existingShare = Get-SmbShare -Name "public" -ErrorAction SilentlyContinue

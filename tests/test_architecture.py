@@ -826,9 +826,148 @@ class TestNogorOSArchitecture(unittest.TestCase):
             "New-SmbShare",
             "sshd.exe",
             "Domain Admins",
+            "pre-commit",
             "AD_ISOLATION_AND_PUBLIC_READY",
         ):
             self.assertIn(marker, iso_txt)
+
+    def test_dynamic_mode_routed_prompts_and_token_reduction(self) -> None:
+        diya = get_agent("diya")
+        shuvo = get_agent("shuvo")
+        assert diya is not None and shuvo is not None
+        ch = {"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]}
+
+        common_kwargs = dict(
+            channel=ch,
+            scene_spark="Routine turn",
+            recent_messages=[{"sender_name": "Rifat", "content": "Checking status"}],
+            commons_digest=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[],
+            shared_updates=[],
+            recent_life_events=[],
+        )
+
+        work_diya = build_resident_prompts(speaker=diya, turn_mode="work", **common_kwargs)
+        adda_diya = build_resident_prompts(speaker=diya, turn_mode="adda", **common_kwargs)
+        synth_diya = build_resident_prompts(
+            speaker=diya,
+            turn_mode="work",
+            final_synthesis=True,
+            execution_feedback=[
+                {
+                    "target": "windows",
+                    "target_host": "winserver",
+                    "command": "git status -s",
+                    "exit_code": 0,
+                    "stdout": "clean",
+                    "stderr": "",
+                }
+            ],
+            **common_kwargs,
+        )
+        cyber_shuvo = build_resident_prompts(speaker=shuvo, turn_mode="work", **common_kwargs)
+
+        work_len = len(work_diya["system_prompt"]) + len(work_diya["user_prompt"])
+        adda_len = len(adda_diya["system_prompt"]) + len(adda_diya["user_prompt"])
+        synth_len = len(synth_diya["system_prompt"]) + len(synth_diya["user_prompt"])
+
+        adda_combined = (adda_diya["system_prompt"] + "\n" + adda_diya["user_prompt"]).lower()
+        self.assertNotIn('"os_action"', adda_diya["user_prompt"].lower())
+        self.assertNotIn("dotnet publish", adda_combined)
+        self.assertNotIn("news.google.com/rss", adda_combined)
+        self.assertLess(adda_len, work_len * 0.65)
+
+        synth_combined = (synth_diya["system_prompt"] + "\n" + synth_diya["user_prompt"]).lower()
+        self.assertIn("final synthesis for this turn", synth_combined)
+        self.assertNotIn("dotnet publish", synth_combined)
+        self.assertLess(synth_len, work_len * 0.50)
+
+        cyber_combined = (cyber_shuvo["system_prompt"] + "\n" + cyber_shuvo["user_prompt"]).lower()
+        self.assertIn("news_ledger.log", cyber_combined)
+        self.assertNotIn("app_offline.htm", cyber_combined)
+
+        work_combined = (work_diya["system_prompt"] + "\n" + work_diya["user_prompt"]).lower()
+        self.assertIn("c:\\winserver\\public\\apps", work_combined)
+        self.assertIn("write_path", work_combined)
+        self.assertNotIn("news.google.com/rss", work_combined)
+
+    def test_structured_file_write_and_fail_fast_powershell(self) -> None:
+        from nogoros.habitat.os_gateway import (
+            _validate_write_path_safety,
+            get_agent_drive_path,
+            get_windows_agent_drive_path,
+        )
+
+        diya = get_agent("diya")
+        rafi = get_agent("rafi")
+        assert diya is not None and rafi is not None
+
+        # Safety boundary checks on structured write_path
+        self.assertIsNotNone(
+            _validate_write_path_safety(
+                diya, r"C:\WinServer\public\Apps\live\Program.cs", "class X {}", target="windows"
+            )
+        )
+        self.assertIsNotNone(
+            _validate_write_path_safety(
+                rafi, r"C:\WinServer\Agents\jannat\secret.txt", "nope", target="windows"
+            )
+        )
+        self.assertIsNone(
+            _validate_write_path_safety(
+                diya, r"C:\WinServer\public\Apps\ColonyApp\Program.cs", "class Ok {}", target="windows"
+            )
+        )
+
+        # Structured Linux file write + follow-up command
+        lin_file = get_agent_drive_path("rafi") / "workspace" / "structured_ok.txt"
+        try:
+            res_lin = asyncio.run(
+                execute_agent_os_command(
+                    "rafi",
+                    'python -c "print(open(\'structured_ok.txt\').read().strip())"',
+                    purpose="verify structured linux write",
+                    target="linux",
+                    write_path="structured_ok.txt",
+                    write_content="clean_utf8_code",
+                )
+            )
+            self.assertEqual(res_lin["exit_code"], 0)
+            self.assertIn("clean_utf8_code", res_lin["stdout"])
+        finally:
+            lin_file.unlink(missing_ok=True)
+
+        # Structured Windows file write + follow-up PowerShell command
+        win_file = get_windows_agent_drive_path("diya") / "structured_win.cs"
+        try:
+            res_win = asyncio.run(
+                execute_agent_os_command(
+                    "diya",
+                    "Get-Content 'structured_win.cs'",
+                    purpose="verify structured windows write",
+                    target="windows",
+                    write_path="structured_win.cs",
+                    write_content="public class Ok {}",
+                )
+            )
+            self.assertEqual(res_win["exit_code"], 0)
+            self.assertIn("public class Ok {}", res_win["stdout"])
+        finally:
+            win_file.unlink(missing_ok=True)
+
+        # Fail-fast $ErrorActionPreference = 'Stop' aborts mid-chain on cmdlet error
+        res_fail = asyncio.run(
+            execute_agent_os_command(
+                "diya",
+                "Get-Content 'no_such_file_xyz_98765.txt'; Write-Output 'AFTER_ERR'",
+                purpose="verify fail-fast stop on error",
+                target="windows",
+            )
+        )
+        self.assertNotEqual(res_fail["exit_code"], 0)
+        self.assertNotIn("AFTER_ERR", res_fail["stdout"])
 
 
 if __name__ == "__main__":

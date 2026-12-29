@@ -45,8 +45,20 @@ from nogoros.personas import (
     get_agent,
 )
 
-MAX_AGENTIC_STEPS_PER_TURN = 3
+MAX_AGENTIC_STEPS_PER_TURN = 5
 WORK_SPARK_PROBABILITY = 0.80
+
+
+def _turn_max_tokens(
+    speaker: AgentPersona, turn_mode: str, *, final_synthesis: bool = False
+) -> int:
+    if final_synthesis:
+        return 900
+    if turn_mode == "adda":
+        return 1000
+    if speaker.id == "diya":
+        return 3600
+    return 3200
 
 
 def _is_romance_eligible(a: AgentPersona, b: AgentPersona) -> bool:
@@ -336,7 +348,7 @@ class SceneDirector:
         llm_res = await llm_router.generate_json(
             system_prompt=prompts["system_prompt"],
             user_prompt=prompts["user_prompt"],
-            max_tokens=3600 if speaker.id == "diya" else (2800 if speaker.id == "rifat" else 1800),
+            max_tokens=_turn_max_tokens(speaker, self.current_turn_mode),
         )
         return {
             "channel": channel,
@@ -476,7 +488,10 @@ class SceneDirector:
         for step_num in range(1, MAX_AGENTIC_STEPS_PER_TURN + 1):
             os_act = data.get("os_action")
             cmd_str = str(os_act.get("command") or "").strip() if isinstance(os_act, dict) else ""
-            if not cmd_str:
+            write_path_str = str(os_act.get("write_path") or "").strip() if isinstance(os_act, dict) else ""
+            raw_wc = os_act.get("write_content") if isinstance(os_act, dict) else None
+            write_content_val = str(raw_wc) if (write_path_str and raw_wc is not None) else None
+            if not cmd_str and not write_path_str:
                 break
 
             target_str = str(os_act.get("target") or "linux").strip().lower()
@@ -484,7 +499,15 @@ class SceneDirector:
                 target_str = "linux"
             purpose_str = str(os_act.get("purpose") or "").strip()
             exec_res = await execute_agent_os_command(
-                speaker.id, cmd_str, purpose_str, target=target_str
+                speaker.id,
+                cmd_str,
+                purpose_str,
+                target=target_str,
+                write_path=write_path_str,
+                write_content=write_content_val,
+            )
+            logged_cmd = exec_res.get("command") or (
+                f"[write {write_path_str}] {cmd_str}".strip() if write_path_str else cmd_str
             )
             if exec_res.get("executed"):
                 last_os_log_row = await insert_os_command_log(
@@ -492,7 +515,7 @@ class SceneDirector:
                     agent_name=speaker.name,
                     os_type=exec_res.get("os_type", speaker.os),
                     purpose=purpose_str,
-                    command=cmd_str,
+                    command=logged_cmd,
                     exit_code=exec_res["exit_code"],
                     stdout_snippet=exec_res["stdout"],
                     stderr_snippet=exec_res["stderr"],
@@ -532,7 +555,9 @@ class SceneDirector:
                     synth_res = await llm_router.generate_json(
                         system_prompt=synth_prompts["system_prompt"],
                         user_prompt=synth_prompts["user_prompt"],
-                        max_tokens=1100,
+                        max_tokens=_turn_max_tokens(
+                            speaker, self.current_turn_mode, final_synthesis=True
+                        ),
                     )
                     llm_res = synth_res
                     data = synth_res["data"]
@@ -562,7 +587,7 @@ class SceneDirector:
             llm_res = await llm_router.generate_json(
                 system_prompt=followup_prompts["system_prompt"],
                 user_prompt=followup_prompts["user_prompt"],
-                max_tokens=3600 if speaker.id == "diya" else (2800 if speaker.id == "rifat" else 1800),
+                max_tokens=_turn_max_tokens(speaker, self.current_turn_mode),
             )
             data = llm_res["data"]
 
