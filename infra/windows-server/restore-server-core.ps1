@@ -107,20 +107,48 @@ if ((Test-Path $iisSrc) -and (Test-Path $iisDst)) {
     }
 }
 
-# 5. Restore SQL Express .bak databases (auto-installs SQL Express + sqlcmd via choco if missing)
+# 5. Restore SQL Express .bak databases (via built-in .NET SqlClient + InstanceDefaultBackupPath so MSSQL$SQLEXPRESS never hits ACL error 5)
 $sqlSrc = Resolve-BackupFolder @("04_SQL_Express", "sql")
 if (Test-Path $sqlSrc) {
-    if ((-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
-        choco install sql-server-express sqlserver-cmdlineutils -y | Out-Null
-    }
-    if (Get-Command sqlcmd -ErrorAction SilentlyContinue) {
-        Write-Output "[6/6] Restoring SQL Server Express .bak databases..."
-        Start-Service 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue
-        Get-ChildItem -Path $sqlSrc -Filter "*.bak" -ErrorAction SilentlyContinue | ForEach-Object {
-            $dbName = $_.BaseName
-            $bakFile = $_.FullName
-            sqlcmd -S ".\SQLEXPRESS" -E -Q "RESTORE DATABASE [$dbName] FROM DISK = N'$bakFile' WITH REPLACE;" 2>$null
-            Write-Output "  Restored SQL DB: $dbName"
+    $bakFiles = @(Get-ChildItem -Path $sqlSrc -Filter "*.bak" -ErrorAction SilentlyContinue)
+    if ($bakFiles.Count -gt 0) {
+        if ((-not (Get-Service 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue)) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
+            choco install sql-server-express -y | Out-Null
+        }
+        if (Get-Service 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue) {
+            Write-Output "[6/6] Restoring SQL Server Express .bak databases..."
+            Start-Service 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue
+            try {
+                $conn = New-Object System.Data.SqlClient.SqlConnection("Server=.\SQLEXPRESS;Database=master;Integrated Security=True;Encrypt=False;TrustServerCertificate=True;Connection Timeout=15;")
+                $conn.Open()
+                $cmdPath = $conn.CreateCommand()
+                $cmdPath.CommandText = "SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS NVARCHAR(4000));"
+                $sqlDefaultBakDir = ([string]$cmdPath.ExecuteScalar()).Trim()
+                if (-not $sqlDefaultBakDir -or -not (Test-Path $sqlDefaultBakDir)) {
+                    $sqlDefaultBakDir = "C:\Windows\Temp"
+                }
+                foreach ($bf in $bakFiles) {
+                    $dbName = $bf.BaseName
+                    $stageBak = Join-Path $sqlDefaultBakDir "${dbName}_restore_stage.bak"
+                    Copy-Item -Path $bf.FullName -Destination $stageBak -Force
+                    try {
+                        $safeDb = $dbName.Replace("]", "]]")
+                        $safePath = $stageBak.Replace("'", "''")
+                        $cmdRes = $conn.CreateCommand()
+                        $cmdRes.CommandTimeout = 180
+                        $cmdRes.CommandText = "IF DB_ID(N'$($dbName.Replace("'", "''"))') IS NOT NULL ALTER DATABASE [$safeDb] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; RESTORE DATABASE [$safeDb] FROM DISK = N'$safePath' WITH REPLACE; ALTER DATABASE [$safeDb] SET MULTI_USER;"
+                        [void]$cmdRes.ExecuteNonQuery()
+                        Write-Output "  Restored SQL DB: $dbName"
+                    } catch {
+                        Write-Output "  SQL restore warning for ${dbName}: $($_.Exception.Message)"
+                    } finally {
+                        Remove-Item -Path $stageBak -Force -ErrorAction SilentlyContinue
+                    }
+                }
+                $conn.Close()
+            } catch {
+                Write-Output "  SQL connection warning during restore: $($_.Exception.Message)"
+            }
         }
     }
 }

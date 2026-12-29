@@ -62,16 +62,54 @@ if (Test-Path $appcmd) {
     }
 }
 
-# 3. SQL Server Express Consistent .bak Dumps (via sqlcmd)
-if (Get-Command sqlcmd -ErrorAction SilentlyContinue) {
-    $sqlDir = Join-Path $BackupRoot "04_SQL_Express"
-    $dbs = sqlcmd -S ".\SQLEXPRESS" -E -h -1 -Q "SET NOCOUNT ON; SELECT name FROM sys.databases WHERE database_id > 4 AND state_desc = 'ONLINE';" 2>$null
-    foreach ($db in $dbs) {
-        $name = ($db -as [string]).Trim()
-        if (-not $name) { continue }
-        $bakPath = Join-Path $sqlDir "$name.bak"
-        sqlcmd -S ".\SQLEXPRESS" -E -Q "BACKUP DATABASE [$name] TO DISK = N'$bakPath' WITH COPY_ONLY, INIT, CHECKSUM;" 2>&1 | Out-File (Join-Path $sqlDir "${name}_backup.log") -Encoding utf8
+# 3. SQL Server Express Consistent .bak Dumps (via built-in .NET SqlClient + SQL InstanceDefaultBackupPath to avoid OS Error 5 ACL blocks)
+$sqlDir = Join-Path $BackupRoot "04_SQL_Express"
+try {
+    $connStr = "Server=.\SQLEXPRESS;Database=master;Integrated Security=True;Encrypt=False;TrustServerCertificate=True;Connection Timeout=10;"
+    $conn = New-Object System.Data.SqlClient.SqlConnection($connStr)
+    $conn.Open()
+
+    $cmdPath = $conn.CreateCommand()
+    $cmdPath.CommandText = "SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS NVARCHAR(4000));"
+    $sqlDefaultBakDir = ([string]$cmdPath.ExecuteScalar()).Trim()
+    if (-not $sqlDefaultBakDir -or -not (Test-Path $sqlDefaultBakDir)) {
+        $sqlDefaultBakDir = "C:\Windows\Temp"
     }
+
+    $cmdDbs = $conn.CreateCommand()
+    $cmdDbs.CommandText = "SELECT name FROM sys.databases WHERE database_id > 4 AND state_desc = 'ONLINE';"
+    $reader = $cmdDbs.ExecuteReader()
+    $dbNames = New-Object System.Collections.Generic.List[string]
+    while ($reader.Read()) {
+        $n = ([string]$reader.GetValue(0)).Trim()
+        if ($n) { [void]$dbNames.Add($n) }
+    }
+    $reader.Close()
+
+    foreach ($name in $dbNames) {
+        $tmpBak = Join-Path $sqlDefaultBakDir "${name}_nogoros_stage.bak"
+        $finalBak = Join-Path $sqlDir "$name.bak"
+        if (Test-Path $tmpBak) { Remove-Item -Path $tmpBak -Force -ErrorAction SilentlyContinue }
+        try {
+            $safeDb = $name.Replace("]", "]]")
+            $safePath = $tmpBak.Replace("'", "''")
+            $cmdBak = $conn.CreateCommand()
+            $cmdBak.CommandTimeout = 180
+            $cmdBak.CommandText = "BACKUP DATABASE [$safeDb] TO DISK = N'$safePath' WITH COPY_ONLY, INIT, CHECKSUM;"
+            [void]$cmdBak.ExecuteNonQuery()
+            if (Test-Path $tmpBak) {
+                Move-Item -Path $tmpBak -Destination $finalBak -Force
+                "OK: Backed up [$name] -> $finalBak ($((Get-Item $finalBak).Length) bytes)" | Out-File (Join-Path $sqlDir "${name}_backup.log") -Encoding utf8
+            }
+        } catch {
+            "ERROR backing up [$name]: $($_.Exception.Message)" | Out-File (Join-Path $sqlDir "${name}_backup.log") -Encoding utf8
+        } finally {
+            if (Test-Path $tmpBak) { Remove-Item -Path $tmpBak -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    $conn.Close()
+} catch {
+    "SQL Express connection/export note: $($_.Exception.Message)" | Out-File (Join-Path $sqlDir "sql_export_note.txt") -Encoding utf8
 }
 
 # 4. Windows Service Config Inventory (Mailpit/Exchange removed; Stalwart Mail backed up at root/stalwart_backup/)
