@@ -20,7 +20,8 @@ from nogoros.db.repository import _mem, _row_to_persona, _serialize_row
 from nogoros.habitat.os_gateway import ensure_habitat_directories, seed_shared_snapshot
 from nogoros.personas import AGENTS, sync_runtime_agents
 
-_SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "venv", ".git", "downloads", "temp"}
+_SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "venv", ".git", "downloads", "temp", "bin", "obj", ".vs"}
+_SKIP_SCRIPT_EXTS = {".dll", ".exe", ".pdb", ".nupkg", ".cache"}
 _SKIP_WIN_EXTS = {
     ".img", ".qcow2", ".raw", ".vhd", ".vhdx", ".vmdk", ".iso", ".fd", ".vars",
     ".boot", ".rom", ".mac", ".base", ".ver",
@@ -109,8 +110,10 @@ def _collect_workspace_files() -> List[Tuple[str, Path]]:
         if not base_dir.exists():
             continue
         for dirpath, dirnames, filenames in os.walk(base_dir):
-            dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+            dirnames[:] = [d for d in dirnames if d.lower() not in _SKIP_DIRS]
             for fname in filenames:
+                if Path(fname).suffix.lower() in _SKIP_SCRIPT_EXTS:
+                    continue
                 fp = Path(dirpath) / fname
                 try:
                     if not fp.is_file() or fp.stat().st_size > _MAX_SINGLE_FILE_BYTES:
@@ -230,6 +233,7 @@ def _find_windows_backup_script() -> Tuple[Optional[Path], List[str]]:
     candidates = [
         settings.root_dir / "infra" / "windows-server" / "backup-server-core.ps1",
         settings.root_dir.parent / "infra" / "windows-server" / "backup-server-core.ps1",
+        Path("/app/infra/windows-server/backup-server-core.ps1"),
     ]
     for path in candidates:
         if path.is_file():
@@ -295,7 +299,7 @@ async def _run_windows_prebackup_hook() -> Dict[str, Any]:
     if settings.habitat_mode != "azure_cluster":
         return {"hook_ran": False, "reason": "local_sandbox_mode"}
 
-    from nogoros.habitat.os_gateway import _exec_azure_windows_powershell
+    from nogoros.habitat.os_gateway import _exec_admin_windows_script_stdin
 
     script_path, checked_paths = _find_windows_backup_script()
     if script_path is None:
@@ -307,7 +311,7 @@ async def _run_windows_prebackup_hook() -> Dict[str, Any]:
 
     ps_cmd = script_path.read_text(encoding="utf-8")
     try:
-        res = await _exec_azure_windows_powershell(ps_cmd)
+        res = await _exec_admin_windows_script_stdin(ps_cmd, timeout_sec=240.0)
     except Exception as exc:
         return {
             "hook_ran": True,

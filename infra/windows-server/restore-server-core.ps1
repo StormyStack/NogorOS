@@ -37,12 +37,14 @@ function Resolve-BackupFolder([string[]]$Candidates) {
     return (Join-Path $RootDir $Candidates[0])
 }
 
-# 1. Restore C:\WinServer workspace files
+# 1. Restore C:\WinServer workspace files (including hidden Apps\.git repository & .gitignore)
 $wsSrc = Resolve-BackupFolder @("06_WinServer_Workspace", "06_BankLab_Workspace", "workspace")
 if (Test-Path $wsSrc) {
-    Write-Output "[2/6] Restoring C:\WinServer workspace files..."
+    Write-Output "[2/6] Restoring C:\WinServer workspace files (with Apps\.git history)..."
     New-Item -ItemType Directory -Path "C:\WinServer" -Force | Out-Null
-    Copy-Item -Path "$wsSrc\*" -Destination "C:\WinServer" -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -Path $wsSrc -Force | ForEach-Object {
+        Copy-Item -Path $_.FullName -Destination "C:\WinServer" -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # 2. Mailpit/Exchange removed (Stalwart Mail is restored separately on Linux host from stalwart_backup/)
@@ -134,6 +136,29 @@ foreach ($isoScript in @(
         & $isoScript
         break
     }
+}
+
+# Ensure Git safe.directory, shared .git ACL inheritance, and live IIS publish from ColonyApp source
+if ((-not (Test-Path "C:\Program Files\Git\cmd\git.exe")) -and (-not (Get-Command git -ErrorAction SilentlyContinue)) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
+    choco install git -y | Out-Null
+}
+if (Test-Path "C:\Program Files\Git\cmd") {
+    $env:Path += ";C:\Program Files\Git\cmd"
+}
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    git config --global --add safe.directory C:/WinServer/public/Apps 2>$null
+}
+if (Test-Path "C:\WinServer\public\Apps\.git") {
+    icacls "C:\WinServer\public\Apps\.git" /reset /T /Q | Out-Null
+}
+$colonyCsproj = Get-ChildItem -Path "C:\WinServer\public\Apps\ColonyApp" -Filter "*.csproj" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($colonyCsproj -and (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+    Write-Output "Rebuilding IIS live output from restored ColonyApp source..."
+    New-Item -ItemType Directory -Path "C:\WinServer\public\Apps\live" -Force -ErrorAction SilentlyContinue | Out-Null
+    'Restoring...' | Set-Content "C:\WinServer\public\Apps\live\app_offline.htm" -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    dotnet publish $colonyCsproj.FullName -c Release -o "C:\WinServer\public\Apps\live" -p:ErrorOnDuplicatePublishOutputFiles=false | Out-Null
+    Remove-Item "C:\WinServer\public\Apps\live\app_offline.htm" -Force -ErrorAction SilentlyContinue
 }
 
 Write-Output "RESTORE COMPLETE from $BackupZip"

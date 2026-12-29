@@ -88,20 +88,37 @@ foreach ($kv in $logMap.GetEnumerator()) {
     wevtutil epl $kv.Key $outFile /ow:true 2>$null
 }
 
-# 6. C:\WinServer Workspace Files (clean only — exclude Backups and junk/installers)
+# 6. C:\WinServer Workspace Files (includes hidden Apps\.git history + .gitignore; skips build caches & installers)
 if (Test-Path "C:\WinServer") {
-    $skipExts = @(".exe", ".msi", ".zip", ".iso", ".cab", ".tmp", ".img", ".vhdx", ".qcow2")
-    Get-ChildItem -Path "C:\WinServer" -Exclude "Backups" | ForEach-Object {
+    $skipExts = @(".msi", ".zip", ".iso", ".cab", ".tmp", ".img", ".vhdx", ".qcow2", ".nupkg", ".pdb")
+    $skipBuildDirs = @("bin", "obj", "node_modules", ".vs", "__pycache__")
+    Get-ChildItem -Path "C:\WinServer" -Force -Exclude "Backups" | ForEach-Object {
         $srcRoot = $_.FullName
         $dstRoot = Join-Path (Join-Path $BackupRoot "06_WinServer_Workspace") $_.Name
         if ($_.PSIsContainer) {
-            Get-ChildItem -Path $srcRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
-                $skipExts -notcontains $_.Extension.ToLower()
+            Get-ChildItem -Path $srcRoot -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object {
+                if ($skipExts -contains $_.Extension.ToLower()) { return $false }
+                $relParts = $_.FullName.Substring($srcRoot.Length).TrimStart("\").Split("\")
+                foreach ($seg in $relParts[0..([Math]::Max(0, $relParts.Length - 2))]) {
+                    if ($skipBuildDirs -contains $seg.ToLower()) { return $false }
+                }
+                # Skip Apps\live compiled binaries (.dll/.exe) since ColonyApp source + .git rebuilds live cleanly,
+                # while keeping web.config and wwwroot assets intact
+                if ($_.FullName -match "(?i)^C:\\WinServer\\public\\Apps\\live\\" -and ($_.Extension.ToLower() -in @(".dll", ".exe"))) {
+                    return $false
+                }
+                return $true
             } | ForEach-Object {
                 $rel = $_.FullName.Substring($srcRoot.Length).TrimStart("\")
                 $target = Join-Path $dstRoot $rel
-                New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force -ErrorAction SilentlyContinue | Out-Null
+                $targetParent = Split-Path $target -Parent
+                New-Item -ItemType Directory -Path $targetParent -Force -ErrorAction SilentlyContinue | Out-Null
                 Copy-Item -Path $_.FullName -Destination $target -Force -ErrorAction SilentlyContinue
+                # Clear ReadOnly/Hidden on staged copy so archiving & restore never skip .git objects
+                try {
+                    $copied = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+                    if ($copied) { $copied.Attributes = [System.IO.FileAttributes]::Normal }
+                } catch {}
             }
         } elseif ($skipExts -notcontains $_.Extension.ToLower()) {
             New-Item -ItemType Directory -Path (Join-Path $BackupRoot "06_WinServer_Workspace") -Force -ErrorAction SilentlyContinue | Out-Null
@@ -115,6 +132,7 @@ $manifest = @{
     exported_at = $Timestamp
     edition = "Windows Server 2025 Datacenter (Server Core — Headless Evaluation)"
     staging_path = $BackupRoot
+    includes_apps_git = (Test-Path "C:\WinServer\public\Apps\.git")
 }
 $manifest | ConvertTo-Json -Depth 3 | Out-File (Join-Path $BackupRoot "export_manifest.json") -Encoding utf8
 if (Test-Path "C:\OEM\restore-server-core.ps1") {
@@ -125,5 +143,14 @@ if (Test-Path "C:\OEM\isolate-ad-and-public.ps1") {
 }
 $ZipOut = "C:\WinServer\Backups\win2025_staging.zip"
 if (Test-Path $ZipOut) { Remove-Item -Path $ZipOut -Force -ErrorAction SilentlyContinue }
-Compress-Archive -Path $BackupRoot -DestinationPath $ZipOut -Force -ErrorAction SilentlyContinue
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $BackupRoot,
+    $ZipOut,
+    [System.IO.Compression.CompressionLevel]::Optimal,
+    $true
+)
+if (Test-Path $ZipOut) {
+    Remove-Item -Path $BackupRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
 Write-Output "WIN2025_BACKUP_STAGED:$ZipOut"
