@@ -396,6 +396,7 @@ Return STRICT JSON:
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
                     preferred_providers=list(PREFERRED_PROVIDERS),
+                    temperature=0.15,
                 )
                 payload = res.get("data") if isinstance(res, dict) and isinstance(res.get("data"), dict) else {}
 
@@ -443,6 +444,7 @@ Return STRICT JSON:
                     system_prompt=system_prompt,
                     user_prompt=context_prompt,
                     preferred_providers=list(PREFERRED_PROVIDERS),
+                    temperature=0.15,
                 )
                 data = res.get("data") if isinstance(res, dict) and isinstance(res.get("data"), dict) else {}
                 candidate = str(data.get("reply") or "").strip()

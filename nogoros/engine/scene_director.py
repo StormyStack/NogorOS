@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import re
 from typing import Any, Callable, Dict, List, Optional
 
 from nogoros.config import settings
@@ -47,6 +48,120 @@ from nogoros.personas import (
 
 MAX_AGENTIC_STEPS_PER_TURN = 5
 WORK_SPARK_PROBABILITY = 0.80
+
+_URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>\"'`)\]]+", re.IGNORECASE)
+_INTERNAL_URL_HOST_RE = re.compile(
+    r"^https?://(?:127\.0\.0\.1|localhost|winserver(?:\.local)?|stalwart-mail|mail\.winserver\.local|172\.29\.\d{1,3}\.\d{1,3})(?::\d+)?(?:/|$)",
+    re.IGNORECASE,
+)
+_UNEXECUTED_BLUFF_RE = re.compile(
+    r"(?i)(?:"
+    r"\bgit\s+commit(?:ted)?\b|\bcommit\s+(?:kore(?:chi|si)|done|complete)\b"
+    r"|\bdotnet\s+publish(?:ed)?\b|\bnpm\s+(?:--prefix\s+\S+\s+)?run\s+build\b"
+    r"|\bdeployed\s+to\s+(?:live|iis|:8080)\b|\bpublished\s+to\s+live\b"
+    r"|\bhttp\s*200\b|\bstatus\s*200\b|\bCVE-\d{4}-\d{4,7}\b"
+    r"|\[WRITE_OK\]"
+    r")"
+)
+_OPTIMISTIC_SUCCESS_MEMORY_RE = re.compile(
+    r"(?i)\b(deployed|published|launched|succeeded|200\s*ok|live\s+on\s+:?8080|committed)\b"
+)
+
+
+def _turn_temperature(turn_mode: str, *, final_synthesis: bool = False) -> float:
+    """Low sampling temperature on synthesis & work turns to minimize hallucination; warm on adda."""
+    if final_synthesis:
+        return 0.15
+    if turn_mode == "adda":
+        return 0.65
+    return 0.25
+
+
+def _collect_verified_context_corpus(
+    ctx: Dict[str, Any], execution_feedback: List[Dict[str, Any]]
+) -> str:
+    """Builds a lowercase reference corpus of all real URLs/identifiers witnessed in this turn."""
+    chunks: List[str] = []
+    for fb in execution_feedback:
+        chunks.append(str(fb.get("stdout") or ""))
+        chunks.append(str(fb.get("stderr") or ""))
+        chunks.append(str(fb.get("command") or ""))
+    for m in ctx.get("recent_msgs") or []:
+        chunks.append(str(m.get("content") or ""))
+    for m in ctx.get("commons_digest") or []:
+        chunks.append(str(m.get("content") or ""))
+    for ev in ctx.get("shared_updates") or []:
+        chunks.append(str(ev.get("summary") or ""))
+        chunks.append(str(ev.get("file_path") or ""))
+    for mem in ctx.get("memories") or []:
+        chunks.append(str(mem.get("summary_text") or ""))
+    for log in ctx.get("own_os_logs") or []:
+        chunks.append(str(log.get("stdout_snippet") or ""))
+        chunks.append(str(log.get("command") or ""))
+    return "\n".join(chunks).lower()
+
+
+def _sanitize_unverified_external_urls(
+    text: str, verified_corpus_low: str
+) -> str:
+    """Strips fabricated external http/https URLs that never appeared in STDOUT/STDERR or turn context."""
+    if not text or "http" not in text.lower():
+        return text
+
+    def _replace(match: re.Match[str]) -> str:
+        raw_url = match.group(0)
+        trailing = ""
+        while raw_url and raw_url[-1] in ".,;:!?)":
+            trailing = raw_url[-1] + trailing
+            raw_url = raw_url[:-1]
+        if not raw_url:
+            return match.group(0)
+        if _INTERNAL_URL_HOST_RE.match(raw_url):
+            return raw_url + trailing
+        if raw_url.lower() in verified_corpus_low:
+            return raw_url + trailing
+        return "[unverified-url-omitted]" + trailing
+
+    return _URL_IN_TEXT_RE.sub(_replace, text)
+
+
+def _has_unexecuted_work_bluff(spoken_text: str, verified_corpus_low: str) -> bool:
+    """Detects when an agent executed 0 commands on a WORK turn yet claims command/build/URL results."""
+    if not spoken_text:
+        return False
+    if _UNEXECUTED_BLUFF_RE.search(spoken_text):
+        return True
+    for raw_url in _URL_IN_TEXT_RE.findall(spoken_text):
+        clean_url = raw_url.rstrip(".,;:!?)")
+        if clean_url and not _INTERNAL_URL_HOST_RE.match(clean_url):
+            if clean_url.lower() not in verified_corpus_low:
+                return True
+    return False
+
+
+def _deterministic_execution_fallback(
+    execution_feedback: List[Dict[str, Any]],
+) -> str:
+    """100% factual fallback summary used if the post-execution synthesis LLM call hits transient 429/timeout."""
+    last = execution_feedback[-1]
+    exit_code = int(last.get("exit_code", 0))
+    target = str(last.get("target_host") or last.get("target") or "workstation")
+    cmd_preview = str(last.get("command") or "").strip().splitlines()[0][:90]
+    out_line = (
+        str(last.get("stdout") or "").strip().splitlines()[0][:160]
+        if str(last.get("stdout") or "").strip()
+        else ""
+    )
+    err_line = (
+        str(last.get("stderr") or "").strip().splitlines()[-1][:160]
+        if str(last.get("stderr") or "").strip()
+        else ""
+    )
+    if exit_code == 0:
+        detail = f" Output: `{out_line}`." if out_line else ""
+        return f"`{target}`-e `{cmd_preview}` run korechi (exit=0).{detail}"
+    detail = f" Error: `{err_line or out_line}`." if (err_line or out_line) else ""
+    return f"`{target}`-e `{cmd_preview}` fail koreche (exit={exit_code}).{detail} Next turn-e error ta fix korbo."
 
 
 def _turn_max_tokens(
@@ -413,6 +528,7 @@ class SceneDirector:
             system_prompt=prompts["system_prompt"],
             user_prompt=prompts["user_prompt"],
             max_tokens=_turn_max_tokens(speaker, turn_mode),
+            temperature=_turn_temperature(turn_mode),
         )
         return {
             "channel": channel,
@@ -647,6 +763,7 @@ class SceneDirector:
                 system_prompt=followup_prompts["system_prompt"],
                 user_prompt=followup_prompts["user_prompt"],
                 max_tokens=_turn_max_tokens(speaker, turn_mode),
+                temperature=_turn_temperature(turn_mode),
             )
             data = llm_res["data"]
             _accumulate_turn_metadata(accumulated_meta, data)
@@ -678,13 +795,59 @@ class SceneDirector:
                     max_tokens=_turn_max_tokens(
                         speaker, turn_mode, final_synthesis=True
                     ),
+                    temperature=_turn_temperature(turn_mode, final_synthesis=True),
                 )
                 llm_res = synth_res
                 data = _merge_accumulated_metadata(synth_res["data"], accumulated_meta)
             except Exception:
-                data = _merge_accumulated_metadata(data, accumulated_meta)
+                # Never leak pre-execution speculative spoken_text if synthesis fails after commands ran
+                fallback_data = dict(data)
+                fallback_data["spoken_text"] = _deterministic_execution_fallback(execution_feedback)
+                data = _merge_accumulated_metadata(fallback_data, accumulated_meta)
+        elif turn_mode == "work":
+            # Zero OS commands ran on a WORK turn: prevent unexecuted command/build/URL bluffing
+            pre_corpus = _collect_verified_context_corpus(ctx, [])
+            draft_spoken = str(data.get("spoken_text") or "").strip()
+            if _has_unexecuted_work_bluff(draft_spoken, pre_corpus):
+                honest_prompts = build_resident_prompts(
+                    speaker=speaker,
+                    channel=channel,
+                    scene_spark=scene_spark,
+                    recent_messages=ctx["recent_msgs"],
+                    commons_digest=ctx["commons_digest"],
+                    recalled_memories=ctx["memories"],
+                    relationships=ctx["rels"],
+                    recent_own_os_logs=ctx["own_os_logs"],
+                    shared_updates=ctx["shared_updates"],
+                    recent_life_events=ctx["life_events"],
+                    knowledge_facts=ctx["knowledge_facts"],
+                    agent_tools=ctx["agent_tools"],
+                    relationship_memories=ctx["rel_memories"],
+                    no_execution_grounding=True,
+                    turn_mode=turn_mode,
+                )
+                try:
+                    honest_res = await llm_router.generate_json(
+                        system_prompt=honest_prompts["system_prompt"],
+                        user_prompt=honest_prompts["user_prompt"],
+                        max_tokens=600,
+                        temperature=0.15,
+                    )
+                    llm_res = honest_res
+                    data["spoken_text"] = str(honest_res["data"].get("spoken_text") or "").strip()
+                    data["reasoning"] = str(honest_res["data"].get("reasoning") or data.get("reasoning") or "").strip()
+                except Exception:
+                    plan_fallback = str(data.get("plan") or "").strip()
+                    data["spoken_text"] = (
+                        f"Ei turn-e ekhono terminal command run korini — next step plan: {plan_fallback[:160]}"
+                        if plan_fallback
+                        else "Ei turn-e ekhono workstation command run korini; next turn-e directly execute korbo."
+                    )
 
+        verified_corpus_low = _collect_verified_context_corpus(ctx, execution_feedback)
         spoken_text = str(data.get("spoken_text") or "").strip()
+        if turn_mode == "work" and spoken_text:
+            spoken_text = _sanitize_unverified_external_urls(spoken_text, verified_corpus_low)
         if not spoken_text:
             spoken_text = "Just thinking through a few ideas on my workstation."
 
@@ -757,35 +920,63 @@ class SceneDirector:
                         romance_delta=romance_delta,
                     )
 
-        # 4b. Record Colony Knowledge Fact & Verified Tool Registration
+        any_os_ran = len(execution_feedback) > 0
+        any_os_succeeded = any(int(fb.get("exit_code", 1)) == 0 for fb in execution_feedback)
+        final_os_succeeded = (
+            int(execution_feedback[-1].get("exit_code", 1)) == 0 if execution_feedback else False
+        )
+
+        # 4b. Record Colony Knowledge Fact & Verified Tool Registration (gated against zero-execution bluffs)
         k_fact = data.get("knowledge_fact")
-        if isinstance(k_fact, dict) and str(k_fact.get("subject") or "").strip():
-            await upsert_knowledge_fact(
-                subject=str(k_fact.get("subject") or ""),
-                predicate=str(k_fact.get("predicate") or "noted"),
-                obj=str(k_fact.get("object") or ""),
-                category=str(k_fact.get("category") or "general"),
-                source_agent_id=speaker.id,
+        if (
+            any_os_ran
+            and isinstance(k_fact, dict)
+            and str(k_fact.get("subject") or "").strip()
+        ):
+            obj_val = _sanitize_unverified_external_urls(
+                str(k_fact.get("object") or ""), verified_corpus_low
             )
+            if "[unverified-url-omitted]" not in obj_val:
+                await upsert_knowledge_fact(
+                    subject=str(k_fact.get("subject") or ""),
+                    predicate=str(k_fact.get("predicate") or "noted"),
+                    obj=obj_val,
+                    category=str(k_fact.get("category") or "general"),
+                    source_agent_id=speaker.id,
+                )
 
         t_reg = data.get("tool_registration")
-        if isinstance(t_reg, dict) and str(t_reg.get("tool_path") or "").strip():
+        if (
+            any_os_ran
+            and isinstance(t_reg, dict)
+            and str(t_reg.get("tool_path") or "").strip()
+        ):
             await upsert_agent_tool(
                 tool_path=str(t_reg.get("tool_path") or ""),
                 name=str(t_reg.get("name") or "tool"),
                 author_id=speaker.id,
                 description=str(t_reg.get("description") or ""),
                 usage_example=str(t_reg.get("usage_example") or ""),
-                success=(last_os_log_row["exit_code"] == 0) if last_os_log_row else True,
+                success=(last_os_log_row["exit_code"] == 0) if last_os_log_row else False,
             )
 
-        # 5. Process Optional Life / Family Milestone Events (engagement, marriage, birth, releases)
+        # 5. Process Optional Life / Family Milestone Events (block fake project_launch if commands didn't succeed)
         life_evt = data.get("life_event")
         if isinstance(life_evt, dict) and str(life_evt.get("type") or "").strip():
-            await self._handle_life_event(speaker, channel, life_evt)
+            evt_kind = str(life_evt.get("type") or "").strip().lower()
+            if evt_kind not in ("project_launch", "shared_release") or final_os_succeeded:
+                await self._handle_life_event(speaker, channel, life_evt)
 
-        # 6. Async pgvector Long-Term Memory Embedding
+        # 6. Async pgvector Long-Term Memory Embedding (block memory poisoning from unexecuted or failed bluffs)
         mem_fact = str(data.get("memorable_fact") or "").strip()
+        if mem_fact and turn_mode == "work":
+            mem_fact = _sanitize_unverified_external_urls(mem_fact, verified_corpus_low)
+            if "[unverified-url-omitted]" in mem_fact:
+                mem_fact = ""
+            elif not any_os_ran and _has_unexecuted_work_bluff(mem_fact, verified_corpus_low):
+                mem_fact = ""
+            elif any_os_ran and not any_os_succeeded and _OPTIMISTIC_SUCCESS_MEMORY_RE.search(mem_fact):
+                mem_fact = ""
         if mem_fact:
             asyncio.create_task(
                 self._store_memory_async(

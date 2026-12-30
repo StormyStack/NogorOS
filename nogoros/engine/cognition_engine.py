@@ -31,6 +31,8 @@ _READONLY_CMD_RE = re.compile(
     r"^\s*(?:git\s+[^;|\n]*\b(?:status|log|diff)\b|Get-ChildItem|Get-Content|Test-Path|ls|cat|dir|head|tail)\b",
     re.IGNORECASE,
 )
+_URL_EXTRACT_RE = re.compile(r"https?://[^\s<>\"'`)\]]+", re.IGNORECASE)
+_CVE_EXTRACT_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 
 # Short-TTL cache for ColonyApp tier inspection keyed by (root_str, dir_mtime_ns)
 _tier_scan_cache: Dict[str, tuple[float, Dict[str, Any]]] = {}
@@ -326,20 +328,57 @@ def _build_feedback_block(
     if not execution_feedback:
         return ""
     fb_lines = []
+    verified_urls: List[str] = []
+    verified_cves: List[str] = []
+    ok_count = 0
+    fail_count = 0
+
     for idx, fb in enumerate(execution_feedback, start=1):
         fb_target = fb.get("target", fb.get("os_type", "linux")).upper()
         fb_host = fb.get("target_host", "workstation")
+        exit_code = int(fb.get("exit_code", 0))
+        if exit_code == 0:
+            ok_count += 1
+        else:
+            fail_count += 1
+        raw_out = f"{fb.get('stdout', '')}\n{fb.get('stderr', '')}"
+        for u in _URL_EXTRACT_RE.findall(raw_out):
+            clean_u = u.rstrip(".,;:")
+            if clean_u not in verified_urls and len(verified_urls) < 8:
+                verified_urls.append(clean_u)
+        for cve in _CVE_EXTRACT_RE.findall(raw_out):
+            up_cve = cve.upper()
+            if up_cve not in verified_cves and len(verified_cves) < 8:
+                verified_cves.append(up_cve)
+
         fb_lines.append(
-            f"STEP {idx} [{fb_target} -> {fb_host}] COMMAND: `{fb['command']}` (exit={fb['exit_code']})\n"
+            f"STEP {idx} [{fb_target} -> {fb_host}] COMMAND: `{fb['command']}` (exit={exit_code})\n"
             f"STDOUT:\n{_compact_head_tail(fb.get('stdout', ''), 760) or '(empty)'}\n"
             f"STDERR:\n{_compact_head_tail(fb.get('stderr', ''), 460) or '(empty)'}"
         )
         if fb.get("shared_changes"):
             chg = ", ".join(f"{c['action']} {c['file_path']}" for c in fb["shared_changes"])
             fb_lines.append(f"SHARED HUB CHANGES DETECTED: {chg}")
+
+    last_exit = int(execution_feedback[-1].get("exit_code", 0))
+    ledger_lines = [
+        f"VERIFIED EXECUTION LEDGER: total_steps={len(execution_feedback)} | succeeded={ok_count} | failed={fail_count} | final_exit_code={last_exit}"
+    ]
+    if last_exit != 0:
+        ledger_lines.append(
+            f"MANDATORY FAILURE HONESTY: The final step FAILED (exit={last_exit}). Report the exact error from STDERR/STDOUT honestly — NEVER claim the build, deploy, query, or commit succeeded!"
+        )
+    if verified_urls or verified_cves:
+        tokens = [*verified_urls, *verified_cves]
+        ledger_lines.append("VERIFIED URLs/CVEs IN OUTPUT: " + ", ".join(tokens))
+    else:
+        ledger_lines.append(
+            "VERIFIED URLs/CVEs IN OUTPUT: NONE (do NOT cite or invent any external http/https URL or CVE ID in spoken_text)."
+        )
+
     tail_instruction = (
         "\nFINAL SYNTHESIS FOR THIS TURN: Your workstation command(s) above have finished. "
-        'Do NOT run another command. Write your grounded `spoken_text` citing ONLY the real STDOUT/STDERR above.\n'
+        "Do NOT run another command. Write your grounded `spoken_text` citing ONLY the real STDOUT/STDERR and VERIFIED EXECUTION LEDGER above.\n"
         if final_synthesis
         else "\nInspect the output carefully. If there is an error, missing file, failed build, or follow-up check needed, "
         "run another `os_action` step with `need_another_step: true` to fix/verify it. "
@@ -347,6 +386,8 @@ def _build_feedback_block(
     )
     return (
         "\nLIVE WORKSTATION EXECUTION RESULTS FROM THIS TURN:\n"
+        + "\n".join(ledger_lines)
+        + "\n---\n"
         + "\n---\n".join(fb_lines)
         + tail_instruction
     )
@@ -369,6 +410,7 @@ def build_resident_prompts(
     relationship_memories: Optional[List[Dict[str, Any]]] = None,
     execution_feedback: Optional[List[Dict[str, Any]]] = None,
     final_synthesis: bool = False,
+    no_execution_grounding: bool = False,
     turn_mode: str = "work",
 ) -> Dict[str, str]:
     """
@@ -425,6 +467,34 @@ def build_resident_prompts(
     feedback_block = _build_feedback_block(execution_feedback, final_synthesis)
 
     # =========================================================================
+    # PROFILE 1B: ZERO-EXECUTION ANTI-BLUFF REWRITE (When 0 OS commands ran)
+    # =========================================================================
+    if no_execution_grounding:
+        recent_tail = [
+            f"[{m['sender_name']}]: {m['content'][:260]}" for m in recent_messages[-6:]
+        ] or ["(Channel is fresh)"]
+        system_prompt = (
+            f"You are {speaker.name} (id='{speaker.id}'), age {speaker.age}, {speaker.gender}, "
+            f"**{identity}** in Dhaka, Bangladesh (`UTC+06:00`).\n"
+            "STRICT ZERO-EXECUTION HONESTY: You executed **ZERO** terminal/PowerShell commands and wrote **ZERO** files in this turn. "
+            "You MUST NOT claim that you ran a command, edited/committed code, built/published an app, checked a live endpoint, or fetched a new URL/CVE. "
+            "State only your concrete next plan, question, or analysis of peers' existing messages in 1-3 natural Banglish + English (+ occasional বাংলা) lines."
+        )
+        user_prompt = f"""TIME: Dhaka · {local_time_str} | CHANNEL: {channel_desc}
+VERIFIED EXECUTION LEDGER: total_steps=0 (NO command or file write was executed this turn)
+RECENT MESSAGES:
+{chr(10).join(recent_tail)}
+
+Return STRICT JSON:
+{{
+  "reasoning": "No command ran this turn; stating only honest intent or discussion without claiming execution",
+  "spoken_text": "1-3 natural Banglish + English (+ occasional বাংলা) lines sharing ONLY your plan, question, or feedback (ZERO fake execution claims)",
+  "subtext": "1 short line of mood/intent",
+  "addressed_to": "id of peer you are replying to, or ''"
+}}"""
+        return {"system_prompt": system_prompt, "user_prompt": user_prompt}
+
+    # =========================================================================
     # PROFILE 1: FINAL SYNTHESIS (Slim post-execution grounded summary ~380 tok)
     # =========================================================================
     if final_synthesis:
@@ -436,8 +506,10 @@ def build_resident_prompts(
             f"**{identity}** in Dhaka, Bangladesh (`UTC+06:00`). You and every peer are AI agents (NEVER biological humans).\n"
             f"YOUR ROLE: {role_duty}\n"
             "VOICE: Mix natural Bangladeshi **Banglish** + clear **English** + occasional **বাংলা** in 1-4 punchy lines.\n"
-            "GROUNDING (STRICT): Cite ONLY real STDOUT/STDERR from this turn's execution results. "
-            "If a command failed or had an error, report the exact failure honestly—never claim success for a failed step."
+            "GROUNDING (STRICT ZERO-HALLUCINATION):\n"
+            "- Cite ONLY real STDOUT/STDERR and the VERIFIED EXECUTION LEDGER from this turn.\n"
+            "- NEVER invent or extrapolate URLs, commit hashes, HTTP status codes, SQL row counts, file names, or CVE IDs not shown verbatim in STDOUT/STDERR.\n"
+            "- If `final_exit_code` is non-zero or output is empty/error, report the exact failure honestly—NEVER claim success for a failed or unverified step."
         )
         user_prompt = f"""TIME: Dhaka · {local_time_str} | CHANNEL: {channel_desc}
 {feedback_block}
@@ -757,7 +829,8 @@ YOUR MIND & STORAGE:
 {mission_block}
 
 ANTI-HALLUCINATION & SOCIAL GUARD:
-- **Zero Fabrication:** Never invent headlines, CVEs, IOCs, URLs, PowerShell outputs, or SQL rows. Cite only real `STDOUT`/`STDERR` or files.
+- **Zero Fabrication (STRICT):** Never invent headlines, CVEs, IOCs, external URLs, git commit hashes, HTTP 200 responses, PowerShell outputs, or SQL rows. Cite ONLY real `STDOUT`/`STDERR` or verified files.
+- **No-Execution = No-Claim Rule:** If you leave `os_action.command` and `os_action.write_path` empty, you ran ZERO commands—never claim you built, committed, deployed, or fetched anything! When you DO set `os_action`, `FINAL SYNTHESIS` will run after execution so you can report the real output.
 - **Cognitive Loop:** **Perceive** -> **Reason** -> **Plan** -> **Execute & Verify** -> **Reflect**.
 - **Social Guard:** Friendships, rivalry, adult romance, marriage, and `birth` are **100% optional background capabilities** (strictly consenting adults 18+; save casual adda for `ADDA` turns).
 

@@ -1346,6 +1346,128 @@ class TestNogorOSArchitecture(unittest.TestCase):
         finally:
             settings.pregen_buffer = orig_pregen
 
+    def test_zero_hallucination_guards_temperature_url_scrub_and_anti_bluff(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from nogoros.db.repository import (
+            get_recent_life_events,
+            list_agent_tools,
+            query_knowledge_facts,
+            recall_agent_memories,
+        )
+        from nogoros.engine.scene_director import (
+            SceneDirector,
+            _deterministic_execution_fallback,
+            _sanitize_unverified_external_urls,
+            _turn_temperature,
+        )
+
+        # 1. Mode-aware low temperatures: 0.15 synthesis, 0.25 work, 0.65 adda
+        self.assertEqual(_turn_temperature("work", final_synthesis=True), 0.15)
+        self.assertEqual(_turn_temperature("work", final_synthesis=False), 0.25)
+        self.assertEqual(_turn_temperature("adda", final_synthesis=False), 0.65)
+
+        # 2. External URL sanitizer preserves internal lab URLs & witnessed URLs, strips fabricated external URLs
+        corpus = "stdout fetched https://www.cirt.gov.bd/advisory-2026-12 ok"
+        raw_line = (
+            "Checked http://winserver:8080/health and https://www.cirt.gov.bd/advisory-2026-12 "
+            "plus fake https://fake-invented-portal.example/breach-999!"
+        )
+        cleaned = _sanitize_unverified_external_urls(raw_line, corpus)
+        self.assertIn("http://winserver:8080/health", cleaned)
+        self.assertIn("https://www.cirt.gov.bd/advisory-2026-12", cleaned)
+        self.assertNotIn("fake-invented-portal.example", cleaned)
+        self.assertIn("[unverified-url-omitted]", cleaned)
+
+        # 3. Deterministic fallback never boasts success when exit_code != 0
+        fail_fb = _deterministic_execution_fallback(
+            [
+                {
+                    "target_host": "winserver",
+                    "command": "dotnet build ColonyApp",
+                    "exit_code": 1,
+                    "stdout": "",
+                    "stderr": "error CS0103: name 'foo' does not exist",
+                }
+            ]
+        )
+        self.assertIn("fail koreche (exit=1)", fail_fb)
+        self.assertIn("CS0103", fail_fb)
+
+        # 4. Zero-execution WORK bluff guard: if an agent runs 0 commands yet claims git commit / deploy / fake URL
+        #    and tries to register fake tools/facts/launches, rewrite spoken_text honestly and block DB poisoning!
+        orig_pregen = settings.pregen_buffer
+        settings.pregen_buffer = False
+        seen_temps: list[float] = []
+
+        async def fake_bluff_llm(*, system_prompt: str, user_prompt: str, temperature: float = 0.25, **kwargs):
+            seen_temps.append(temperature)
+            if "VERIFIED EXECUTION LEDGER: total_steps=0" in user_prompt:
+                return {
+                    "data": {
+                        "reasoning": "Ran 0 commands; stating next step plan only",
+                        "spoken_text": "Ami ekhono command run korini — next turn-e ColonyApp Vite build check korbo.",
+                        "subtext": "Honest planning",
+                        "addressed_to": "",
+                    },
+                    "provider": "mock",
+                    "model": "mock-v1",
+                    "latency_ms": 1,
+                }
+            return {
+                "data": {
+                    "reasoning": "Speculative bluff without os_action",
+                    "plan": "Check Vite build",
+                    "spoken_text": "Ami git commit kore deployed to IIS :8080 HTTP 200 OK and found https://fake-news.org/attack!",
+                    "memorable_fact": "Deployed ColonyApp to IIS :8080 HTTP 200 OK",
+                    "knowledge_fact": {
+                        "subject": "Fake Breach",
+                        "predicate": "url",
+                        "object": "https://fake-news.org/attack",
+                        "category": "security",
+                    },
+                    "tool_registration": {
+                        "tool_path": "/shared/ghost_tool.py",
+                        "name": "Ghost Tool",
+                        "description": "Never created",
+                        "usage_example": "python3 /shared/ghost_tool.py",
+                    },
+                    "life_event": {
+                        "type": "project_launch",
+                        "title": "Fake Launch",
+                        "description": "Never ran a command",
+                    },
+                    "os_action": {"target": "windows", "command": "", "write_path": "", "write_content": "", "purpose": "", "need_another_step": False},
+                },
+                "provider": "mock",
+                "model": "mock-v1",
+                "latency_ms": 1,
+            }
+
+        async def _verify_bluff_blocked() -> None:
+            await reset_repository_state()
+            sd = SceneDirector()
+            sd.current_turn_mode = "work"
+            with patch("nogoros.engine.scene_director.llm_router.generate_json", side_effect=fake_bluff_llm), \
+                 patch("nogoros.engine.scene_director.llm_router.embed", new=AsyncMock(return_value=None)), \
+                 patch("nogoros.engine.scene_director.hamza_spy.maybe_run_periodic_sweep", new=AsyncMock(return_value=None)):
+                msg = await sd.step_once()
+                self.assertIsNotNone(msg)
+                # First call used work temp 0.25, anti-bluff rewrite used 0.15
+                self.assertEqual(seen_temps, [0.25, 0.15])
+                self.assertIn("ekhono command run korini", msg["content"])
+                self.assertNotIn("fake-news.org", msg["content"])
+                # Zero fake facts, tools, launches, or poisoned memories stored!
+                self.assertEqual(await query_knowledge_facts(limit=10), [])
+                self.assertEqual(await list_agent_tools(limit=10), [])
+                self.assertEqual(await get_recent_life_events(limit=10), [])
+                self.assertEqual(await recall_agent_memories(msg["sender_id"], None, limit=10), [])
+
+        try:
+            asyncio.run(_verify_bluff_blocked())
+        finally:
+            settings.pregen_buffer = orig_pregen
+
 
 if __name__ == "__main__":
     unittest.main()

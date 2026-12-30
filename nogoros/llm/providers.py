@@ -61,13 +61,18 @@ async def close_http_client() -> None:
 
 
 async def call_gemini(
-    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+    system_prompt: str,
+    user_prompt: str,
+    model: str,
+    max_tokens: int = 1800,
+    temperature: float = 0.25,
 ) -> str:
     cfg = settings.providers["gemini"]
     keys = cfg.active_keys
     if not keys:
         raise ProviderHttpError("GEMINI_API_KEY missing", 401)
 
+    temp = max(0.0, min(1.0, float(temperature)))
     is_gemma = model.lower().startswith("gemma")
     if is_gemma:
         payload: Dict[str, Any] = {
@@ -81,14 +86,14 @@ async def call_gemini(
                     ],
                 }
             ],
-            "generationConfig": {"temperature": 0.78, "maxOutputTokens": max_tokens},
+            "generationConfig": {"temperature": temp, "maxOutputTokens": max_tokens},
         }
     else:
         payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
-                "temperature": 0.78,
+                "temperature": temp,
                 "maxOutputTokens": max_tokens,
                 "responseMimeType": "application/json",
             },
@@ -135,7 +140,11 @@ async def call_gemini(
 
 
 async def call_cloudflare(
-    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+    system_prompt: str,
+    user_prompt: str,
+    model: str,
+    max_tokens: int = 1800,
+    temperature: float = 0.25,
 ) -> str:
     cfg = settings.providers["cloudflare"]
     if not cfg.is_configured:
@@ -154,7 +163,7 @@ async def call_cloudflare(
                 },
                 {"role": "user", "content": user_prompt},
             ],
-            "temperature": 0.75,
+            "temperature": max(0.0, min(1.0, float(temperature))),
             "max_tokens": max_tokens,
         },
     )
@@ -175,7 +184,11 @@ async def call_cloudflare(
 
 
 async def call_zai(
-    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+    system_prompt: str,
+    user_prompt: str,
+    model: str,
+    max_tokens: int = 1800,
+    temperature: float = 0.25,
 ) -> str:
     cfg = settings.providers["zai"]
     if not cfg.api_key:
@@ -194,7 +207,7 @@ async def call_zai(
                 },
                 {"role": "user", "content": user_prompt},
             ],
-            "temperature": 0.75,
+            "temperature": max(0.05, min(1.0, float(temperature))),
             "max_tokens": max_tokens,
         },
     )
@@ -211,7 +224,11 @@ async def call_zai(
 
 
 async def call_groq(
-    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+    system_prompt: str,
+    user_prompt: str,
+    model: str,
+    max_tokens: int = 1800,
+    temperature: float = 0.25,
 ) -> str:
     cfg = settings.providers["groq"]
     if not cfg.api_key:
@@ -226,7 +243,7 @@ async def call_groq(
             },
             {"role": "user", "content": user_prompt},
         ],
-        "temperature": 0.75,
+        "temperature": max(0.0, min(1.0, float(temperature))),
         "max_tokens": max(max_tokens, 2000),
     }
     if any(tag in model.lower() for tag in ("gpt-oss", "qwq", "qwen3")):
@@ -255,7 +272,11 @@ async def call_groq(
 
 
 async def call_cohere(
-    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+    system_prompt: str,
+    user_prompt: str,
+    model: str,
+    max_tokens: int = 1800,
+    temperature: float = 0.25,
 ) -> str:
     cfg = settings.providers["cohere"]
     if not cfg.api_key:
@@ -270,7 +291,7 @@ async def call_cohere(
             },
             {"role": "user", "content": user_prompt},
         ],
-        "temperature": 0.75,
+        "temperature": max(0.0, min(1.0, float(temperature))),
         "max_tokens": 1800,
     }
     if "command-a" in model.lower():
@@ -301,7 +322,11 @@ async def call_cohere(
 
 
 async def call_openrouter(
-    system_prompt: str, user_prompt: str, model: str, max_tokens: int = 1800
+    system_prompt: str,
+    user_prompt: str,
+    model: str,
+    max_tokens: int = 1800,
+    temperature: float = 0.25,
 ) -> str:
     cfg = settings.providers["openrouter"]
     if not cfg.api_key:
@@ -324,7 +349,7 @@ async def call_openrouter(
                 },
                 {"role": "user", "content": user_prompt},
             ],
-            "temperature": 0.75,
+            "temperature": max(0.0, min(1.0, float(temperature))),
             "max_tokens": max_tokens,
         },
     )
@@ -395,7 +420,7 @@ async def embed_text_768(text: str) -> Optional[List[float]]:
 
 
 
-AdapterFn = Callable[[str, str, str, int], Coroutine[Any, Any, str]]
+AdapterFn = Callable[..., Coroutine[Any, Any, str]]
 
 PROVIDER_ADAPTERS: Dict[str, AdapterFn] = {
     "gemini": call_gemini,

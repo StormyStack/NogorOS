@@ -60,6 +60,7 @@ def main() -> int:
     body = json.dumps(
         {
             "model": "hermes-agent",
+            "temperature": 0.15,
             "stream": False,
             "messages": [
                 {

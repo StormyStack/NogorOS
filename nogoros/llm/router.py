@@ -154,6 +154,7 @@ class MultiLlmRouter:
         user_prompt: str,
         preferred_providers: Optional[List[str]] = None,
         max_tokens: int = 1800,
+        temperature: float = 0.25,
     ) -> Dict[str, Any]:
         order = self._ordered_providers(preferred_providers)
         if not order:
@@ -176,7 +177,7 @@ class MultiLlmRouter:
                 t0 = time.monotonic()
                 try:
                     raw = await PROVIDER_ADAPTERS[provider_name](
-                        system_prompt, user_prompt, model, max_tokens
+                        system_prompt, user_prompt, model, max_tokens, temperature
                     )
                     parsed = extract_json_object(raw)
                     st.calls_today += 1

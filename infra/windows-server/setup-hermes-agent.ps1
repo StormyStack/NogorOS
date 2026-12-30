@@ -368,6 +368,7 @@ terminal:
 
 agent:
   max_turns: 12
+  temperature: 0.15
   verbose: false
 "@
 [System.IO.File]::WriteAllText($configYamlPath, $configYaml, $Utf8NoBom)
@@ -727,6 +728,7 @@ foreach ($tp in @(
 
 $payload = @{
     model = "hermes-agent"
+    temperature = 0.15
     stream = $false
     messages = @(
         @{
