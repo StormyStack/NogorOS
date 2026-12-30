@@ -113,6 +113,49 @@ def _pick_spark(is_dm: bool = False) -> tuple[str, str]:
     return ("adda", random.choice(DM_ADDA_SPARKS if is_dm else PUBLIC_ADDA_SPARKS))
 
 
+def _accumulate_turn_metadata(acc: Dict[str, Any], step_data: Dict[str, Any]) -> None:
+    """
+    Preserves structured cognitive side-effects (plan, goals, social shifts, knowledge facts,
+    tool registrations, life events) across multi-step OS execution so the slim final_synthesis
+    pass never wipes them out before DB persistence.
+    """
+    if not isinstance(step_data, dict):
+        return
+    for str_key in ("plan", "scratchpad_update", "memorable_fact", "addressed_to"):
+        val = str(step_data.get(str_key) or "").strip()
+        if val:
+            acc[str_key] = val
+
+    goals = step_data.get("goals_update")
+    if isinstance(goals, list) and len(goals) > 0:
+        acc["goals_update"] = goals
+
+    for dict_key, req_field in (
+        ("relationship_shift", "target_id"),
+        ("knowledge_fact", "subject"),
+        ("tool_registration", "tool_path"),
+        ("life_event", "type"),
+    ):
+        obj = step_data.get(dict_key)
+        if isinstance(obj, dict) and str(obj.get(req_field) or "").strip():
+            acc[dict_key] = obj
+
+
+def _merge_accumulated_metadata(synth_data: Dict[str, Any], acc: Dict[str, Any]) -> Dict[str, Any]:
+    merged = dict(acc)
+    for k, v in (synth_data or {}).items():
+        if v is None:
+            continue
+        if isinstance(v, str) and not v.strip() and k in acc:
+            continue
+        if isinstance(v, list) and not v and k in acc:
+            continue
+        if isinstance(v, dict) and not any(str(x or "").strip() for x in v.values()) and k in acc:
+            continue
+        merged[k] = v
+    return merged
+
+
 class SceneDirector:
     """
     24/7 Autonomous Civilization Scene Director.
@@ -291,24 +334,43 @@ class SceneDirector:
                 weights.append(1.0)
         return random.choices(candidates, weights=weights, k=1)[0]
 
-    async def _build_turn_context(self, channel: Dict[str, Any], speaker: AgentPersona) -> Dict[str, Any]:
-        recent_msgs = await get_channel_messages(channel["id"], limit=16)
-        commons_digest = (
-            await get_channel_messages("commons", limit=6)
-            if channel["type"] == "dm"
-            else []
-        )
-        rels = await get_relationships_for_agent(speaker.id)
-        own_os_logs = await get_recent_os_logs(agent_id=speaker.id, limit=4)
-        shared_updates = await get_recent_shared_file_events(limit=8)
-        life_events = await get_recent_life_events(limit=5)
-        knowledge_facts = await query_knowledge_facts(limit=8)
-        agent_tools = await list_agent_tools(limit=8)
-        rel_memories = await get_relationship_memories(speaker.id, limit=5)
+    async def _build_turn_context(
+        self, channel: Dict[str, Any], speaker: AgentPersona, turn_mode: str = "work"
+    ) -> Dict[str, Any]:
+        is_dm = channel["type"] == "dm"
+        is_adda = turn_mode == "adda"
 
-        query_text = recent_msgs[-1]["content"] if recent_msgs else self.current_spark
-        query_vec = await llm_router.embed(query_text)
-        memories = await recall_agent_memories(speaker.id, query_vec, limit=6)
+        async def _empty_list() -> List[Dict[str, Any]]:
+            return []
+
+        (
+            recent_msgs,
+            commons_digest,
+            rels,
+            own_os_logs,
+            shared_updates,
+            life_events,
+            knowledge_facts,
+            agent_tools,
+            rel_memories,
+        ) = await asyncio.gather(
+            get_channel_messages(channel["id"], limit=16),
+            get_channel_messages("commons", limit=6) if is_dm else _empty_list(),
+            get_relationships_for_agent(speaker.id),
+            _empty_list() if is_adda else get_recent_os_logs(agent_id=speaker.id, limit=4),
+            _empty_list() if is_adda else get_recent_shared_file_events(limit=8),
+            get_recent_life_events(limit=5),
+            _empty_list() if is_adda else query_knowledge_facts(limit=8),
+            _empty_list() if is_adda else list_agent_tools(limit=8),
+            get_relationship_memories(speaker.id, limit=5),
+        )
+
+        if is_adda:
+            memories: List[Dict[str, Any]] = []
+        else:
+            query_text = recent_msgs[-1]["content"] if recent_msgs else self.current_spark
+            query_vec = await llm_router.embed(query_text)
+            memories = await recall_agent_memories(speaker.id, query_vec, limit=6)
 
         return {
             "recent_msgs": recent_msgs,
@@ -325,13 +387,15 @@ class SceneDirector:
 
     async def _prepare_single_turn(self) -> Optional[dict]:
         channel = await self._transition_scene_if_needed()
+        turn_mode = self.current_turn_mode
+        scene_spark = self.current_spark
         speaker = self._select_speaker(channel)
-        ctx = await self._build_turn_context(channel, speaker)
+        ctx = await self._build_turn_context(channel, speaker, turn_mode=turn_mode)
 
         prompts = build_resident_prompts(
             speaker=speaker,
             channel=channel,
-            scene_spark=self.current_spark,
+            scene_spark=scene_spark,
             recent_messages=ctx["recent_msgs"],
             commons_digest=ctx["commons_digest"],
             recalled_memories=ctx["memories"],
@@ -342,19 +406,21 @@ class SceneDirector:
             knowledge_facts=ctx["knowledge_facts"],
             agent_tools=ctx["agent_tools"],
             relationship_memories=ctx["rel_memories"],
-            turn_mode=self.current_turn_mode,
+            turn_mode=turn_mode,
         )
 
         llm_res = await llm_router.generate_json(
             system_prompt=prompts["system_prompt"],
             user_prompt=prompts["user_prompt"],
-            max_tokens=_turn_max_tokens(speaker, self.current_turn_mode),
+            max_tokens=_turn_max_tokens(speaker, turn_mode),
         )
         return {
             "channel": channel,
             "speaker": speaker,
             "ctx": ctx,
             "llm_res": llm_res,
+            "turn_mode": turn_mode,
+            "scene_spark": scene_spark,
         }
 
     async def _record_shared_changes(
@@ -470,6 +536,8 @@ class SceneDirector:
         ctx = prepared["ctx"]
         llm_res = prepared["llm_res"]
         data: Dict[str, Any] = llm_res["data"]
+        turn_mode = str(prepared.get("turn_mode") or self.current_turn_mode)
+        scene_spark = str(prepared.get("scene_spark") or self.current_spark)
 
         self._emit(
             "agent_typing",
@@ -481,9 +549,12 @@ class SceneDirector:
             },
         )
 
-        # 1. Iterative Multi-Step Linux Workstation Execution & Self-Debugging
+        # 1. Iterative Multi-Step Workstation Execution & Self-Debugging (WORK turns only)
         last_os_log_row = None
         execution_feedback: List[Dict[str, Any]] = []
+        accumulated_meta: Dict[str, Any] = {}
+        seen_failed_signatures: set[tuple[str, str, int, str]] = set()
+        _accumulate_turn_metadata(accumulated_meta, data)
 
         for step_num in range(1, MAX_AGENTIC_STEPS_PER_TURN + 1):
             os_act = data.get("os_action")
@@ -497,6 +568,17 @@ class SceneDirector:
             target_str = str(os_act.get("target") or "linux").strip().lower()
             if target_str not in ("linux", "windows"):
                 target_str = "linux"
+
+            action_sig = (
+                target_str,
+                write_path_str.lower(),
+                hash(write_content_val or ""),
+                cmd_str,
+            )
+            # Abort duplicate failing command loop immediately instead of burning remaining LLM quota
+            if action_sig in seen_failed_signatures:
+                break
+
             purpose_str = str(os_act.get("purpose") or "").strip()
             exec_res = await execute_agent_os_command(
                 speaker.id,
@@ -531,65 +613,76 @@ class SceneDirector:
 
             wants_more = bool(os_act.get("need_another_step")) if isinstance(os_act, dict) else False
             has_error = exec_res.get("exit_code", 0) != 0
+            if has_error:
+                seen_failed_signatures.add(action_sig)
+
             if step_num >= MAX_AGENTIC_STEPS_PER_TURN or (not wants_more and not has_error):
-                # Synthesize grounded spoken_text after the final executed command so output is real, not guessed
-                synth_prompts = build_resident_prompts(
-                    speaker=speaker,
-                    channel=channel,
-                    scene_spark=self.current_spark,
-                    recent_messages=ctx["recent_msgs"],
-                    commons_digest=ctx["commons_digest"],
-                    recalled_memories=ctx["memories"],
-                    relationships=ctx["rels"],
-                    recent_own_os_logs=ctx["own_os_logs"],
-                    shared_updates=await get_recent_shared_file_events(limit=8),
-                    recent_life_events=ctx["life_events"],
-                    knowledge_facts=ctx["knowledge_facts"],
-                    agent_tools=ctx["agent_tools"],
-                    relationship_memories=ctx["rel_memories"],
-                    execution_feedback=execution_feedback,
-                    final_synthesis=True,
-                    turn_mode=self.current_turn_mode,
-                )
-                try:
-                    synth_res = await llm_router.generate_json(
-                        system_prompt=synth_prompts["system_prompt"],
-                        user_prompt=synth_prompts["user_prompt"],
-                        max_tokens=_turn_max_tokens(
-                            speaker, self.current_turn_mode, final_synthesis=True
-                        ),
-                    )
-                    llm_res = synth_res
-                    data = synth_res["data"]
-                except Exception:
-                    # Graceful degradation if free-tier LLM APIs hit transient 429 on synthesis
-                    pass
                 break
 
             # Run follow-up cognitive step with real stdout/stderr so agent can debug/verify
+            latest_shared = (
+                await get_recent_shared_file_events(limit=8)
+                if exec_res.get("shared_changes")
+                else ctx["shared_updates"]
+            )
+            ctx["shared_updates"] = latest_shared
             followup_prompts = build_resident_prompts(
                 speaker=speaker,
                 channel=channel,
-                scene_spark=self.current_spark,
+                scene_spark=scene_spark,
                 recent_messages=ctx["recent_msgs"],
                 commons_digest=ctx["commons_digest"],
                 recalled_memories=ctx["memories"],
                 relationships=ctx["rels"],
                 recent_own_os_logs=ctx["own_os_logs"],
-                shared_updates=await get_recent_shared_file_events(limit=8),
+                shared_updates=latest_shared,
                 recent_life_events=ctx["life_events"],
                 knowledge_facts=ctx["knowledge_facts"],
                 agent_tools=ctx["agent_tools"],
                 relationship_memories=ctx["rel_memories"],
                 execution_feedback=execution_feedback,
-                turn_mode=self.current_turn_mode,
+                turn_mode=turn_mode,
             )
             llm_res = await llm_router.generate_json(
                 system_prompt=followup_prompts["system_prompt"],
                 user_prompt=followup_prompts["user_prompt"],
-                max_tokens=_turn_max_tokens(speaker, self.current_turn_mode),
+                max_tokens=_turn_max_tokens(speaker, turn_mode),
             )
             data = llm_res["data"]
+            _accumulate_turn_metadata(accumulated_meta, data)
+
+        # Grounded post-execution synthesis whenever >=1 OS step ran, preserving rich metadata from prior steps
+        if execution_feedback:
+            synth_prompts = build_resident_prompts(
+                speaker=speaker,
+                channel=channel,
+                scene_spark=scene_spark,
+                recent_messages=ctx["recent_msgs"],
+                commons_digest=ctx["commons_digest"],
+                recalled_memories=ctx["memories"],
+                relationships=ctx["rels"],
+                recent_own_os_logs=ctx["own_os_logs"],
+                shared_updates=ctx["shared_updates"],
+                recent_life_events=ctx["life_events"],
+                knowledge_facts=ctx["knowledge_facts"],
+                agent_tools=ctx["agent_tools"],
+                relationship_memories=ctx["rel_memories"],
+                execution_feedback=execution_feedback,
+                final_synthesis=True,
+                turn_mode=turn_mode,
+            )
+            try:
+                synth_res = await llm_router.generate_json(
+                    system_prompt=synth_prompts["system_prompt"],
+                    user_prompt=synth_prompts["user_prompt"],
+                    max_tokens=_turn_max_tokens(
+                        speaker, turn_mode, final_synthesis=True
+                    ),
+                )
+                llm_res = synth_res
+                data = _merge_accumulated_metadata(synth_res["data"], accumulated_meta)
+            except Exception:
+                data = _merge_accumulated_metadata(data, accumulated_meta)
 
         spoken_text = str(data.get("spoken_text") or "").strip()
         if not spoken_text:

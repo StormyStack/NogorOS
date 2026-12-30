@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -26,6 +27,25 @@ _VOTE_LINE_RE = re.compile(r"(?im)\[vote\][^\n]*")
 _SQL_USAGE_RE = re.compile(
     r"(?i)\b(SqlConnection|SqlCommand|Microsoft\.Data\.SqlClient|SQLEXPRESS|DbContext|CREATE\s+TABLE)\b"
 )
+_READONLY_CMD_RE = re.compile(
+    r"^\s*(?:git\s+[^;|\n]*\b(?:status|log|diff)\b|Get-ChildItem|Get-Content|Test-Path|ls|cat|dir|head|tail)\b",
+    re.IGNORECASE,
+)
+
+# Short-TTL cache for ColonyApp tier inspection keyed by (root_str, dir_mtime_ns)
+_tier_scan_cache: Dict[str, tuple[float, Dict[str, Any]]] = {}
+_TIER_CACHE_TTL_SEC = 1.5
+
+
+def _compact_head_tail(text: str, max_chars: int, head_ratio: float = 0.35) -> str:
+    """Preserves both opening context and final error lines/exit summaries inside prompt snippets."""
+    if not text or len(text) <= max_chars:
+        return text or ""
+    sep = "\n...[snip]...\n"
+    usable = max(60, max_chars - len(sep))
+    head_n = max(30, int(usable * head_ratio))
+    tail_n = max(30, usable - head_n)
+    return text[:head_n] + sep + text[-tail_n:]
 
 
 def _read_text_limited(path: Path, max_bytes: int) -> str:
@@ -56,7 +76,37 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
     has_db = False
 
     skip_parts = {"bin", "obj", ".git", ".vs", "logs", "node_modules"}
+    fp_parts: List[str] = []
+    for r in apps_roots:
+        cdir = r / "ColonyApp"
+        if cdir.is_dir():
+            try:
+                sub_mtimes = [cdir.stat().st_mtime_ns]
+                for sub in (cdir / "wwwroot", cdir / "frontend", cdir / "frontend" / "src", r / "claims"):
+                    if sub.exists():
+                        sub_mtimes.append(sub.stat().st_mtime_ns)
+                fp_parts.append(f"{r.resolve()}:{max(sub_mtimes)}")
+            except OSError:
+                fp_parts.append(str(r.resolve()))
+        else:
+            fp_parts.append(f"{r.resolve()}:0")
+    cache_key = "|".join(fp_parts)
+    now_mono = time.monotonic()
+    cached = _tier_scan_cache.get(cache_key)
+    if cached is not None and (now_mono - cached[0]) < _TIER_CACHE_TTL_SEC:
+        return dict(cached[1])
+
+    source_files: List[str] = []
+    active_claims: List[str] = []
     for root in apps_roots:
+        claims_dir = root / "claims"
+        if claims_dir.is_dir() and not active_claims:
+            try:
+                active_claims = sorted(
+                    p.name for p in claims_dir.iterdir() if not p.name.startswith(".")
+                )[:10]
+            except OSError:
+                pass
         colony_dir = root / "ColonyApp"
         if not colony_dir.is_dir():
             continue
@@ -67,10 +117,13 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
 
         local_fe = 0
         local_cs = 0
+        local_tree: List[str] = []
         for fp in files:
             rel_parts = [pt.lower() for pt in fp.relative_to(colony_dir).parts]
             if any(pt in skip_parts for pt in rel_parts[:-1]):
                 continue
+            if rel_parts[0] != "wwwroot" and len(local_tree) < 22:
+                local_tree.append(fp.relative_to(colony_dir).as_posix())
             ext = fp.suffix.lower()
             fname = rel_parts[-1]
             if ext == ".csproj":
@@ -113,6 +166,8 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
 
         frontend_file_count = max(frontend_file_count, local_fe)
         backend_cs_count = max(backend_cs_count, local_cs)
+        if len(local_tree) > len(source_files):
+            source_files = sorted(local_tree)
 
     has_frontend = has_vite_react and has_react_components and has_wwwroot_build
     has_backend = backend_cs_count >= 1 and has_api_routes
@@ -137,7 +192,7 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
         and backend_cs_count >= 4
         and frontend_file_count <= 2
     )
-    return {
+    result = {
         "has_csproj": has_csproj,
         "has_vite_react": has_vite_react,
         "has_wwwroot_build": has_wwwroot_build,
@@ -148,7 +203,11 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
         "backend_cs_count": backend_cs_count,
         "missing_tiers": missing_tiers,
         "lagging_frontend": lagging_frontend,
+        "source_files": source_files,
+        "active_claims": active_claims,
     }
+    _tier_scan_cache[cache_key] = (now_mono, dict(result))
+    return result
 
 
 def detect_colony_stage(speaker_id: str) -> Dict[str, Any]:
@@ -272,8 +331,8 @@ def _build_feedback_block(
         fb_host = fb.get("target_host", "workstation")
         fb_lines.append(
             f"STEP {idx} [{fb_target} -> {fb_host}] COMMAND: `{fb['command']}` (exit={fb['exit_code']})\n"
-            f"STDOUT:\n{fb['stdout'][:700] or '(empty)'}\n"
-            f"STDERR:\n{fb['stderr'][:400] or '(empty)'}"
+            f"STDOUT:\n{_compact_head_tail(fb.get('stdout', ''), 760) or '(empty)'}\n"
+            f"STDERR:\n{_compact_head_tail(fb.get('stderr', ''), 460) or '(empty)'}"
         )
         if fb.get("shared_changes"):
             chg = ", ".join(f"{c['action']} {c['file_path']}" for c in fb["shared_changes"])
@@ -492,6 +551,7 @@ Return STRICT JSON:
     # =========================================================================
     stage_info = detect_colony_stage(speaker.id)
     incident_active = bool(stage_info["incident_active"])
+    is_cyber_work = is_cyber or incident_active
     app_stage = str(stage_info["app_stage"])
     needs_speaker_vote = bool(stage_info["needs_speaker_vote"])
 
@@ -516,6 +576,39 @@ Return STRICT JSON:
         + (f" | err: {log['stderr_snippet'][:90]}" if log.get("stderr_snippet") else "")
         for log in recent_own_os_logs[:3]
     ]
+    # Detect if the speaker spent their last >=2 commands purely running read-only inspections without writing files
+    recent_cmds = [str(log.get("command") or "") for log in recent_own_os_logs[:2]]
+    is_inspection_loop = (
+        len(recent_cmds) >= 2
+        and not execution_feedback
+        and all(
+            ("[write " not in c.lower()) and bool(_READONLY_CMD_RE.search(c))
+            for c in recent_cmds
+        )
+    )
+    anti_stall_nudge = (
+        "\nACTION NUDGE: Your last commands were read-only directory/git checks — DO NOT run another passive `Get-ChildItem`/`git status` only turn; ship a concrete `write_path` + `write_content` edit, proposal/vote, or build verification now!\n"
+        if is_inspection_loop
+        else ""
+    )
+
+    workspace_snapshot_lines: List[str] = []
+    if not is_cyber_work:
+        src_tree = stage_info.get("source_files") or []
+        claims_list = stage_info.get("active_claims") or []
+        if src_tree:
+            workspace_snapshot_lines.append(
+                "ColonyApp source files: " + ", ".join(f"`{p}`" for p in src_tree[:18])
+            )
+        if claims_list:
+            workspace_snapshot_lines.append(
+                "Active claims: " + ", ".join(f"`{c}`" for c in claims_list[:8])
+            )
+    workspace_snapshot_block = (
+        "\nSYNCED `ColonyApp` SNAPSHOT:\n" + "\n".join(f"- {ln}" for ln in workspace_snapshot_lines) + "\n"
+        if workspace_snapshot_lines
+        else ""
+    )
     shared_lines = [
         f"- [{ev['action'].upper()}] `/shared/{ev['file_path']}` by {ev.get('author_name', 'Colony')} — {ev.get('summary', '')[:130]}"
         for ev in shared_updates[:6]
@@ -554,7 +647,6 @@ Return STRICT JSON:
         f"- **Pre-Installed Stack:** Node.js LTS (`node`/`npm`/`npx` for **Vite + React**), AD DS, IIS + `.NET 11.0` SDK + ASP.NET Core Hosting Bundle, SQL Server 2025 Express (`.\\SQLEXPRESS`), and Git. {win_stack_perm_clause}{hermes_clause}"
     )
 
-    is_cyber_work = is_cyber or incident_active
     if is_cyber_work:
         now = settings.now_local()
         window_id = f"{now:%Y-%m-%d}-W{now.hour // 3}"
@@ -693,7 +785,7 @@ COLONY KNOWLEDGE & TOOLS:
 
 YOUR RECENT COMMANDS:
 {chr(10).join(os_lines) if os_lines else "- None yet."}
-{feedback_block}{commons_context}
+{anti_stall_nudge}{workspace_snapshot_block}{feedback_block}{commons_context}
 RECENT MESSAGES IN THIS CHANNEL:
 {chr(10).join(history_lines)}
 

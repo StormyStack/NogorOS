@@ -44,9 +44,12 @@ _FOUNDING_AGENT_IDS = {a.id for a in SEED_AGENTS}
 
 # In-memory baseline snapshot of /shared for automatic change detection
 _shared_snapshot: Dict[str, Dict[str, Any]] = {}
+# Cache (size_bytes, mtime_ns) -> sha256 so unchanged files in /shared are never re-read from disk
+_sha256_stat_cache: Dict[str, tuple[int, int, str]] = {}
 
 # Two-way /shared <-> C:\WinServer\public sync guards (Azure cluster mode)
 _SHARED_SYNC_MAX_BYTES = 25 * 1024 * 1024  # 25 MB per file cap for fast SCP sync
+_SHARED_SCP_CONCURRENCY = 4  # Bounded parallel SCP transfers
 _MAX_WRITE_CONTENT_BYTES = 512 * 1024  # 512 KB cap for structured os_action.write_content
 _SHARED_SYNC_SKIP_DIRS = {".git", "bin", "obj", "node_modules", "logs", "__pycache__", ".vs"}
 _SHARED_SYNC_SKIP_EXTS = {
@@ -74,15 +77,39 @@ _win_hermes_setup_lock = asyncio.Lock()
 
 def _file_sha256(fp: Path, max_bytes: int = 8 * 1024 * 1024) -> str:
     try:
-        if fp.stat().st_size > max_bytes:
-            return f"size:{fp.stat().st_size}:mtime:{int(fp.stat().st_mtime)}"
-        h = hashlib.sha256()
-        with fp.open("rb") as f:
-            while chunk := f.read(65536):
-                h.update(chunk)
-        return h.hexdigest()
+        st = fp.stat()
+        key = str(fp)
+        cached = _sha256_stat_cache.get(key)
+        if cached is not None and cached[0] == st.st_size and cached[1] == st.st_mtime_ns:
+            return cached[2]
+        if st.st_size > max_bytes:
+            digest = f"size:{st.st_size}:mtime:{int(st.st_mtime)}"
+        else:
+            h = hashlib.sha256()
+            with fp.open("rb") as f:
+                while chunk := f.read(65536):
+                    h.update(chunk)
+            digest = h.hexdigest()
+        if len(_sha256_stat_cache) > 4096:
+            _sha256_stat_cache.clear()
+        _sha256_stat_cache[key] = (st.st_size, st.st_mtime_ns, digest)
+        return digest
     except OSError:
         return ""
+
+
+def _truncate_head_tail(text: str, max_chars: int, head_ratio: float = 0.38) -> str:
+    """
+    Preserves both the start and the critical tail (compiler errors / stack traces / final status)
+    when command STDOUT/STDERR exceeds max_chars.
+    """
+    if not text or len(text) <= max_chars:
+        return text or ""
+    marker = f"\n...[truncated {len(text) - max_chars} chars]...\n"
+    usable = max(80, max_chars - len(marker))
+    head_len = max(40, int(usable * head_ratio))
+    tail_len = max(40, usable - head_len)
+    return text[:head_len] + marker + text[-tail_len:]
 
 
 def _read_preview(fp: Path, max_chars: int = 240) -> str:
@@ -515,8 +542,10 @@ async def execute_agent_os_command(
     target_host = settings.win_server_host if norm_target == "windows" else f"{agent.id}-linux-box"
 
     win_agent_dir = get_windows_agent_drive_path(agent.id)
-    used_bytes = get_directory_size_bytes(
-        win_agent_dir if norm_target == "windows" else agent_dir,
+    target_quota_dir = win_agent_dir if norm_target == "windows" else agent_dir
+    used_bytes = await asyncio.to_thread(
+        get_directory_size_bytes,
+        target_quota_dir,
         exclude_vm_disks=True,
     )
     quota_gb = (
@@ -609,11 +638,18 @@ async def execute_agent_os_command(
             write_content=write_content if has_write else None,
         )
 
-    updated_bytes = get_directory_size_bytes(
-        win_agent_dir if norm_target == "windows" else agent_dir,
-        exclude_vm_disks=True,
+    updated_bytes, shared_changes = await asyncio.gather(
+        asyncio.to_thread(
+            get_directory_size_bytes,
+            target_quota_dir,
+            exclude_vm_disks=True,
+        ),
+        asyncio.to_thread(
+            detect_shared_changes,
+            author_id=agent.id,
+            author_name=agent.name,
+        ),
     )
-    shared_changes = detect_shared_changes(author_id=agent.id, author_name=agent.name)
 
     if (
         norm_target == "linux"
@@ -637,8 +673,8 @@ async def execute_agent_os_command(
         "command": logged_cmd,
         "purpose": purpose,
         "exit_code": res["exit_code"],
-        "stdout": res["stdout"][:2400],
-        "stderr": res["stderr"][:1200],
+        "stdout": _truncate_head_tail(res["stdout"], 2400),
+        "stderr": _truncate_head_tail(res["stderr"], 1200),
         "storage_used_bytes": updated_bytes,
         "shared_changes": shared_changes,
     }
@@ -654,9 +690,21 @@ def _ssh_base_args(binary: str = "ssh") -> List[str]:
         "StrictHostKeyChecking=no",
         "-o",
         "ConnectTimeout=8",
-        port_flag,
-        str(settings.win_server_ssh_port),
     ]
+    # Enable OpenSSH connection multiplexing on Linux control-plane container to eliminate
+    # repeated TCP + SSH key-exchange handshakes across iterative PowerShell & SCP calls
+    if os.name != "nt" and os.path.isdir("/tmp"):
+        args.extend(
+            [
+                "-o",
+                "ControlMaster=auto",
+                "-o",
+                "ControlPersist=60s",
+                "-o",
+                "ControlPath=/tmp/nogoros-ssh-%r@%h:%p",
+            ]
+        )
+    args.extend([port_flag, str(settings.win_server_ssh_port)])
     if settings.win_server_ssh_key_path:
         args.extend(["-i", settings.win_server_ssh_key_path])
     return args
@@ -741,10 +789,15 @@ async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
         await _exec_azure_windows_powershell(mkdir_ps, agent_id=None)
 
         remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/WinServer/public"
-        for rel, fp in eligible:
-            scp_args = _ssh_base_args("scp") + [str(fp), f"{remote_prefix}/{rel}"]
-            if await _run_scp(scp_args):
-                synced += 1
+        sem = asyncio.Semaphore(_SHARED_SCP_CONCURRENCY)
+
+        async def _push_one(rel: str, fp: Path) -> bool:
+            async with sem:
+                scp_args = _ssh_base_args("scp") + [str(fp), f"{remote_prefix}/{rel}"]
+                return await _run_scp(scp_args)
+
+        results = await asyncio.gather(*(_push_one(rel, fp) for rel, fp in eligible))
+        synced = sum(1 for ok in results if ok)
 
     return {"synced": synced, "skipped": len(rel_paths) - synced}
 
@@ -836,12 +889,17 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
 
         entries = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
         remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/WinServer/public"
+        remote_apps_rels: set[str] = set()
+        pull_targets: List[tuple[str, Path]] = []
+
         for item in entries:
             rel = str(item.get("rel") or "").strip().lstrip("/").replace("\\", "/")
             size = int(item.get("size") or 0)
             remote_mtime = int(item.get("mtime") or 0)
             if not _is_syncable_shared_file(rel, size):
                 continue
+            if rel.lower().startswith("apps/"):
+                remote_apps_rels.add(rel.lower())
 
             local_fp = (shared_dir / rel).resolve()
             try:
@@ -858,13 +916,37 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
                 except OSError:
                     needs_pull = True
 
-            if not needs_pull:
-                continue
+            if needs_pull:
+                local_fp.parent.mkdir(parents=True, exist_ok=True)
+                pull_targets.append((rel, local_fp))
 
-            local_fp.parent.mkdir(parents=True, exist_ok=True)
-            scp_args = _ssh_base_args("scp") + [f"{remote_prefix}/{rel}", str(local_fp)]
-            if await _run_scp(scp_args):
-                pulled += 1
+        if pull_targets:
+            sem = asyncio.Semaphore(_SHARED_SCP_CONCURRENCY)
+
+            async def _pull_one(rel: str, local_fp: Path) -> bool:
+                async with sem:
+                    scp_args = _ssh_base_args("scp") + [f"{remote_prefix}/{rel}", str(local_fp)]
+                    return await _run_scp(scp_args)
+
+            pull_results = await asyncio.gather(*(_pull_one(r, lfp) for r, lfp in pull_targets))
+            pulled = sum(1 for ok in pull_results if ok)
+
+        # Prune stale local /shared/Apps/* files that were deleted or renamed on canonical WinServer Apps/
+        local_apps_dir = shared_dir / "Apps"
+        if local_apps_dir.is_dir():
+            for dirpath, dirnames, filenames in os.walk(local_apps_dir):
+                dirnames[:] = [d for d in dirnames if d.lower() not in _SHARED_SYNC_SKIP_DIRS]
+                for fname in filenames:
+                    lfp = Path(dirpath) / fname
+                    try:
+                        rel_app = lfp.relative_to(shared_dir).as_posix()
+                        if (
+                            _is_syncable_shared_file(rel_app, lfp.stat().st_size)
+                            and rel_app.lower() not in remote_apps_rels
+                        ):
+                            lfp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
     return {"pulled": pulled}
 
@@ -1133,31 +1215,16 @@ async def _exec_azure_windows_powershell(
     encoded = base64.b64encode(wrapped_cmd.encode("utf-16le")).decode("ascii")
 
     async def _run_ssh_once() -> Dict[str, Any]:
-        ssh_args = [
-            "ssh",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "StrictHostKeyChecking=no",
-            "-o",
-            "ConnectTimeout=8",
-            "-p",
-            str(settings.win_server_ssh_port),
+        ssh_args = _ssh_base_args("ssh") + [
+            f"{ssh_user}@{settings.win_server_host}",
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-OutputFormat",
+            "Text",
+            "-EncodedCommand",
+            encoded,
         ]
-        if settings.win_server_ssh_key_path:
-            ssh_args.extend(["-i", settings.win_server_ssh_key_path])
-        ssh_args.extend(
-            [
-                f"{ssh_user}@{settings.win_server_host}",
-                "powershell",
-                "-NoProfile",
-                "-NonInteractive",
-                "-OutputFormat",
-                "Text",
-                "-EncodedCommand",
-                encoded,
-            ]
-        )
         try:
             exec_kwargs: Dict[str, Any] = {
                 "stdout": asyncio.subprocess.PIPE,

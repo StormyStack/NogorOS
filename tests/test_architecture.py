@@ -1223,6 +1223,129 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertTrue(linux_cli.is_file())
         self.assertIn("/v1/chat/completions", linux_cli.read_text(encoding="utf-8"))
 
+    def test_synthesis_metadata_preservation_head_tail_and_loop_breaker(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import AsyncMock, patch
+
+        from nogoros.db.repository import list_agent_tools, query_knowledge_facts
+        from nogoros.engine.scene_director import SceneDirector
+        from nogoros.habitat.os_gateway import _file_sha256, _truncate_head_tail
+
+        # 1. Head+Tail truncation keeps both opening output and trailing compiler errors
+        big_out = "BUILD_START_HEADER\n" + ("x" * 3500) + "\nERROR CS1002: ; expected at Program.cs(42,10)"
+        truncated = _truncate_head_tail(big_out, 600)
+        self.assertLessEqual(len(truncated), 600)
+        self.assertIn("BUILD_START_HEADER", truncated)
+        self.assertIn("ERROR CS1002", truncated)
+
+        # 2. Stat-keyed SHA-256 cache returns consistent digest and invalidates on modification
+        with tempfile.TemporaryDirectory() as tmp:
+            fp = Path(tmp) / "probe.txt"
+            fp.write_text("v1", encoding="utf-8")
+            h1 = _file_sha256(fp)
+            self.assertEqual(h1, _file_sha256(fp))
+            fp.write_text("v2_longer", encoding="utf-8")
+            h2 = _file_sha256(fp)
+            self.assertNotEqual(h1, h2)
+
+        # 3. Anti-stall nudge fires when an agent's last 2 OS logs were passive read-only commands
+        rifat = get_agent("rifat")
+        assert rifat is not None
+        nudge_prompts = build_resident_prompts(
+            speaker=rifat,
+            channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
+            scene_spark="Ship Vite React slice",
+            recent_messages=[],
+            commons_digest=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[
+                {"step_number": 1, "os_type": "windows", "exit_code": 0, "command": "git status -s", "stdout_snippet": "clean", "stderr_snippet": ""},
+                {"step_number": 1, "os_type": "windows", "exit_code": 0, "command": "Get-ChildItem C:\\WinServer\\public\\Apps", "stdout_snippet": "ColonyApp", "stderr_snippet": ""},
+            ],
+            shared_updates=[],
+            recent_life_events=[],
+            turn_mode="work",
+        )
+        self.assertIn("ACTION NUDGE:", nudge_prompts["user_prompt"])
+
+        # 4. Synthesis metadata preservation + duplicate failing command loop breaker
+        orig_pregen = settings.pregen_buffer
+        settings.pregen_buffer = False
+        call_idx = 0
+
+        async def fake_gen(*, system_prompt: str, user_prompt: str, **kwargs):
+            nonlocal call_idx
+            call_idx += 1
+            if "FINAL SYNTHESIS FOR THIS TURN" in user_prompt:
+                return {
+                    "data": {
+                        "reasoning": "Grounded synthesis after loop break",
+                        "spoken_text": "Command failed once, logged tool & fact cleanly.",
+                        "subtext": "Focused",
+                        "memorable_fact": "",
+                        "scratchpad_update": "",
+                        "addressed_to": "",
+                    },
+                    "provider": "mock",
+                    "model": "mock-v1",
+                    "latency_ms": 1,
+                }
+            # Both Step 1 and Step 2 return the exact same failing command; loop breaker must stop before Step 2 executes!
+            return {
+                "data": {
+                    "reasoning": "Initial plan",
+                    "plan": "Register helper and test exit 1",
+                    "spoken_text": "Pre-exec text",
+                    "goals_update": ["Ship Vite React dashboard"],
+                    "knowledge_fact": {
+                        "subject": "Hermes Co-Pilot",
+                        "predicate": "listens_on",
+                        "object": "winserver:8642",
+                        "category": "infra",
+                    },
+                    "tool_registration": {
+                        "tool_path": "/shared/vite_check.py",
+                        "name": "Vite Build Checker",
+                        "description": "Verifies Vite React dist",
+                        "usage_example": "python3 /shared/vite_check.py",
+                    },
+                    "os_action": {
+                        "target": "linux",
+                        "command": 'python -c "import sys; sys.exit(1)"',
+                        "purpose": "trigger duplicate fail loop guard",
+                        "need_another_step": True,
+                    },
+                },
+                "provider": "mock",
+                "model": "mock-v1",
+                "latency_ms": 1,
+            }
+
+        async def _run_turn() -> None:
+            await reset_repository_state()
+            sd = SceneDirector()
+            sd.current_turn_mode = "work"
+            with patch("nogoros.engine.scene_director.llm_router.generate_json", side_effect=fake_gen), \
+                 patch("nogoros.engine.scene_director.llm_router.embed", new=AsyncMock(return_value=None)), \
+                 patch("nogoros.engine.scene_director.hamza_spy.maybe_run_periodic_sweep", new=AsyncMock(return_value=None)):
+                msg = await sd.step_once()
+                self.assertIsNotNone(msg)
+                # Step 1 LLM + Step 2 LLM (duplicate failing sig detected -> break!) + 1 Synthesis LLM = strictly 3 calls (not 6!)
+                self.assertEqual(call_idx, 3)
+                self.assertEqual(msg["plan_note"], "Register helper and test exit 1")
+
+                facts = await query_knowledge_facts(limit=10)
+                self.assertTrue(any(f["subject"] == "Hermes Co-Pilot" and f["object"] == "winserver:8642" for f in facts))
+                tools = await list_agent_tools(limit=10)
+                self.assertTrue(any(t["tool_path"] == "/shared/vite_check.py" for t in tools))
+
+        try:
+            asyncio.run(_run_turn())
+        finally:
+            settings.pregen_buffer = orig_pregen
+
 
 if __name__ == "__main__":
     unittest.main()
