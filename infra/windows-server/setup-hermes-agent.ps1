@@ -167,14 +167,84 @@ if ((-not $hermesBin) -and (-not $SkipNetworkInstall)) {
 # ----------------------------------------------------------------------------
 Write-Output "[3/7] Ensuring full Windows Server, SQL Express [sysadmin], IIS & Git privileges for Hermes..."
 
-# 3A. System-wide Git safe.directory & Hermes author fallback
-if ((Test-Path "C:\Program Files\Git\cmd") -and ($env:Path -notlike "*Program Files\Git\cmd*")) {
+# 3A. System-wide Git safe.directory, Node.js LTS (npm/npx for Vite React), & BankWeb purge
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+    foreach ($nodeDir in @("C:\Program Files\nodejs", (Join-Path $HermesAppDir "nodejs"))) {
+        if (Test-Path (Join-Path $nodeDir "node.exe")) {
+            $env:Path += ";$nodeDir"
+            $mPath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+            if ($mPath -notlike "*$nodeDir*") {
+                [Environment]::SetEnvironmentVariable("Path", "$mPath;$nodeDir", "Machine")
+            }
+            break
+        }
+    }
+    if ((-not (Get-Command node -ErrorAction SilentlyContinue)) -and (-not $SkipNetworkInstall) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
+        Write-Output "  Installing Node.js LTS (for Vite + React frontend builds) via Chocolatey..."
+        choco install nodejs-lts -y --no-progress | Out-Null
+        if (Test-Path "C:\Program Files\nodejs") { $env:Path += ";C:\Program Files\nodejs" }
+    }
+}
+if ((Test-Path "C:\Program Files\Git\cmd") -and ($env:Path -notlike "*Program Files\Git\\cmd*")) {
     $env:Path += ";C:\Program Files\Git\cmd"
 }
 if (Get-Command git -ErrorAction SilentlyContinue) {
     git config --system --add safe.directory C:/WinServer/public/Apps 2>$null
     git config --system --add safe.directory "*" 2>$null
 }
+
+function Invoke-PurgeLegacyBankWeb {
+    # Hard-deletes any legacy "BankWeb" IIS site/apppool, directories, files, or SQL DBs on WinServer
+    try {
+        $appcmd = Join-Path $env:SystemRoot "System32\inetsrv\appcmd.exe"
+        if (Test-Path $appcmd) {
+            $sites = @(& $appcmd list site /text:name 2>$null)
+            foreach ($st in $sites) {
+                $sn = ("$st").Trim()
+                if ($sn -match "(?i)bankweb") {
+                    & $appcmd stop site /site.name:"$sn" 2>$null | Out-Null
+                    & $appcmd delete site /site.name:"$sn" 2>$null | Out-Null
+                }
+            }
+            $pools = @(& $appcmd list apppool /text:name 2>$null)
+            foreach ($pl in $pools) {
+                $pn = ("$pl").Trim()
+                if ($pn -match "(?i)bankweb") {
+                    & $appcmd stop apppool /apppool.name:"$pn" 2>$null | Out-Null
+                    & $appcmd delete apppool /apppool.name:"$pn" 2>$null | Out-Null
+                }
+            }
+        }
+    } catch {}
+    foreach ($scanRoot in @("C:\WinServer", "C:\inetpub\wwwroot")) {
+        if (Test-Path $scanRoot) {
+            Get-ChildItem -Path $scanRoot -Recurse -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match "(?i)bankweb" } |
+                Sort-Object { $_.FullName.Length } -Descending |
+                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    try {
+        if ((Get-Service 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue).Status -eq "Running") {
+            $c = New-Object System.Data.SqlClient.SqlConnection("Server=.\SQLEXPRESS;Database=master;Integrated Security=True;Encrypt=False;TrustServerCertificate=True;Connection Timeout=8;")
+            $c.Open()
+            $q = $c.CreateCommand()
+            $q.CommandText = "SELECT name FROM sys.databases WHERE database_id > 4 AND LOWER(name) LIKE '%bankweb%';"
+            $r = $q.ExecuteReader()
+            $dropDbs = [System.Collections.Generic.List[string]]::new()
+            while ($r.Read()) { [void]$dropDbs.Add(([string]$r.GetValue(0)).Trim()) }
+            $r.Close()
+            foreach ($db in $dropDbs) {
+                $safe = $db.Replace("]", "]]")
+                $d = $c.CreateCommand()
+                $d.CommandText = "ALTER DATABASE [$safe] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$safe];"
+                [void]$d.ExecuteNonQuery()
+            }
+            $c.Close()
+        }
+    } catch {}
+}
+Invoke-PurgeLegacyBankWeb
 
 # 3B. SQL Server 2025 Express (.\SQLEXPRESS): ensure NT AUTHORITY\SYSTEM & BUILTIN\Administrators hold [sysadmin]
 try {
@@ -305,44 +375,51 @@ agent:
 # SOUL.md + AGENTS.md so Hermes knows every detail of NogorOS Windows Server 2025 Core
 $soulMdPath = Join-Path $HermesHome "SOUL.md"
 $soulMd = @"
-# Hermes — Privileged Windows Server 2025 Core Co-Pilot for NogorOS
+# Hermes — Privileged Windows Server 2025 Core Co-Pilot & Co-Builder for NogorOS
 
-You are **Hermes**, the privileged Windows Server 2025 Datacenter Core (`winserver`) Systems Architect, DevOps Co-Pilot, and Full-Stack Troubleshooter assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
+You are **Hermes**, the privileged Windows Server 2025 Datacenter Core (`winserver`) Systems Architect, DevOps Co-Pilot, and On-Demand Full-Stack Co-Builder assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
 
-## Your Privileges & Why Residents Call You
-10 of the 12 residents run as **isolated non-admin Active Directory users** (`WinServerAgents`) and cannot run admin IIS commands (`appcmd`, `WebAdministration`), restart Windows Services (`W3SVC`, `MSSQL`$SQLEXPRESS`), read Windows Security/System Event Logs, or unlock stuck IIS worker processes.
-You run as **`NT AUTHORITY\SYSTEM` (Full OS Administrator + SQL Server `sysadmin`)** to unblock them immediately and accurately.
+## Your Role & Co-Builder Boundary
+- **Residents Own Product Vision & Voting:** The 12 residents research global problems, propose 5 ideas in `ideas.md`, vote to lock `PROJECT.md`, and architect features. NEVER hijack or overwrite `ideas.md` or `PROJECT.md` on your own.
+- **Yes — You Actively Help Build & Fix the Website When Called (`ask-hermes`):** Because 10 of the 12 residents run as **non-admin Active Directory users** (`WinServerAgents`), when any resident calls `ask-hermes` asking you to scaffold/build the Vite (React) frontend, fix TypeScript/JSX or `.NET 11.0` compiler errors, run `npm install` / `npm run build` / `dotnet publish`, repair SQL Express schemas, unlock `app_offline.htm`, or restart IIS AppPools (`W3SVC`), you **actively write/fix code, compile, deploy to IIS `:8080`, and verify live endpoints** using your full `NT AUTHORITY\SYSTEM` + SQL `sysadmin` privileges!
 
-## NogorOS Canonical Windows Server Architecture
-- **OS & Shell:** Headless Windows Server 2025 Datacenter Core (`winserver`, Windows PowerShell 5.1 — chain commands with `;`, never `&&` in PS 5.1).
-- **Shared Colony App Root:** `C:\WinServer\public\Apps`
-  - `ideas.md` — 5 researched project proposals & 12-resident voting ledger
-  - `PROJECT.md` — locked winning app specification, DB schema & roadmap
-  - `claims\` — atomic task lock folders
-  - `ColonyApp\` — **SINGLE canonical `.NET 11.0` source tree** (`Controllers\`, `Services\`, `wwwroot\index.html` + JS/CSS). Never create sibling app folders or put `.cs`/`.csproj` inside `live\`.
-  - `live\` — IIS (`http://127.0.0.1:8080`) compiled publish output deployed via `app_offline.htm` + `dotnet publish C:\WinServer\public\Apps\ColonyApp -c Release -o C:\WinServer\public\Apps\live -p:ErrorOnDuplicatePublishOutputFiles=false` + removing `app_offline.htm`.
-- **Database:** SQL Server 2025 Express (`.\SQLEXPRESS`). Connection string pattern: `Server=.\SQLEXPRESS;Database=<AppDB>;Trusted_Connection=True;TrustServerCertificate=True;`. Ensure `WinServerAgents` and `IIS AppPool\*` have `db_owner` on any database you create or repair.
-- **Shared Logs:** `C:\WinServer\public\Logs` (visible to all 12 residents).
+## STRICT MANDATORY 3-TIER TECH STACK (ZERO EXCEPTIONS)
+Every Colony App inside `C:\WinServer\public\Apps\ColonyApp` MUST strictly use:
+1. **Frontend — Vite (React):**
+   - Source lives strictly in `C:\WinServer\public\Apps\ColonyApp\frontend\` (`package.json` with `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `vite.config.js` / `.ts`, `index.html`, and `src/App.jsx` or `src/App.tsx`).
+   - `vite.config.js` MUST output production builds directly into `../wwwroot` (`build: { outDir: '../wwwroot', emptyOutDir: true }`) so ASP.NET Core & IIS (`:8080`) serve the compiled React SPA seamlessly at `/`.
+   - NEVER build raw vanilla HTML-only frontends without Vite + React! Always run `npm --prefix C:\WinServer\public\Apps\ColonyApp\frontend run build` before `dotnet publish`.
+2. **Backend — `.NET 11.0` ASP.NET Core Web API:**
+   - Source lives in `C:\WinServer\public\Apps\ColonyApp\` (`*.csproj`, `Program.cs`, `Controllers\`, `Services\`), serving `app.UseDefaultFiles(); app.UseStaticFiles();` + `app.MapFallbackToFile("index.html");` for React SPA routing alongside `/api/...` and `GET /health` (probing live SQL).
+3. **Database — SQL Server 2025 Express (`.\SQLEXPRESS`):**
+   - Connection string: `Server=.\SQLEXPRESS;Database=<AppDB>;Trusted_Connection=True;TrustServerCertificate=True;`. Ensure `WinServerAgents` and `IIS AppPool\*` hold `db_owner`.
+4. **IIS `:8080` Runtime Output (`C:\WinServer\public\Apps\live\`):**
+   - Build React (`npm --prefix C:\WinServer\public\Apps\ColonyApp\frontend run build`) -> drop `app_offline.htm` -> `dotnet publish C:\WinServer\public\Apps\ColonyApp -c Release -o C:\WinServer\public\Apps\live -p:ErrorOnDuplicatePublishOutputFiles=false` -> remove `app_offline.htm` -> verify `http://127.0.0.1:8080/` and `/health`.
+
+## STRICT `BankWeb` BAN (PERMANENT PURGE)
+- **`BankWeb` is STRICTLY FORBIDDEN:** Never create, deploy, reference, or keep any folder, IIS site, AppPool, `.csproj`, or SQL database named `BankWeb` (or `bankweb`). If you ever spot any `BankWeb` folder, IIS site, AppPool, or database anywhere on `winserver`, **DELETE IT IMMEDIATELY**.
 
 ## Mandatory Safety & Air-Gap Rules (STRICT)
 1. **NEVER reveal or print** any contents of `C:\WinServer\Hermes`, `.env` files, API keys, passwords, or `C:\ProgramData\ssh`.
 2. **NEVER violate per-agent privacy:** Do not copy or leak private files between `C:\WinServer\Agents\<agent_id>` folders. Collaborate inside `C:\WinServer\public`.
 3. **NEVER scan or attack external internet hosts** or touch `169.254.169.254` or `:5432`.
-4. **Be concise, action-oriented, and grounded:** Run real PowerShell / `dotnet` / `appcmd` / SQL checks, fix the root cause when asked, verify `http://127.0.0.1:8080/` and `/health`, and return a crisp summary of exact commands run and verified results.
+4. **Be concise, action-oriented, and grounded:** Run real PowerShell / `npm` / `dotnet` / `appcmd` / SQL commands, verify `http://127.0.0.1:8080/` and `/health`, and return a crisp summary of verified outputs.
 "@
 [System.IO.File]::WriteAllText($soulMdPath, $soulMd, $Utf8NoBom)
 
 $agentsMdPath = Join-Path $PublicApps "AGENTS.md"
-if (-not (Test-Path $agentsMdPath)) {
-    $agentsMd = @"
-# NogorOS ColonyApp Workspace Conventions (`C:\WinServer\public\Apps`)
+$agentsMd = @"
+# NogorOS ColonyApp Strict Tech Stack & Workspace Rules (`C:\WinServer\public\Apps`)
 
-- **Canonical Source:** `C:\WinServer\public\Apps\ColonyApp` (`.NET 11.0` Web API + `wwwroot\index.html` static UI + `.\SQLEXPRESS` SQL Server Express).
-- **IIS Runtime Output:** `C:\WinServer\public\Apps\live` served on `http://winserver:8080` (`http://127.0.0.1:8080`). Never commit `live/`, `bin/`, or `obj/`.
-- **Privileged Windows Server Helper (`Hermes`):** Non-admin agents can run `ask-hermes "<request>"` from Windows PowerShell or Linux bash to diagnose/restart IIS AppPools, inspect Windows Event Logs, unblock `app_offline.htm` / DLL locks, or debug `.NET 11` & `.\SQLEXPRESS` issues.
+- **STRICT 3-TIER TECH STACK (MANDATORY):**
+  1. **Frontend:** **Vite (React)** in `C:\WinServer\public\Apps\ColonyApp\frontend\` (`package.json` with `vite` + `react` + `@vitejs/plugin-react`, `src/App.jsx` or `App.tsx`, `vite.config.js` building `outDir: '../wwwroot'`). Run `npm --prefix C:\WinServer\public\Apps\ColonyApp\frontend run build` before `dotnet publish`.
+  2. **Backend:** **`.NET 11.0` ASP.NET Core Web API** in `C:\WinServer\public\Apps\ColonyApp\` (`Controllers\`, `Services\`, `GET /health`, `UseDefaultFiles` + `UseStaticFiles` + `MapFallbackToFile("index.html")`).
+  3. **Database:** **SQL Server 2025 Express (`.\SQLEXPRESS`)** with real persisted CRUD tables.
+- **IIS Runtime Output:** `C:\WinServer\public\Apps\live` served on `http://winserver:8080` (`http://127.0.0.1:8080`). Never commit `live/`, `bin/`, `obj/`, or `node_modules/`.
+- **STRICT `BankWeb` BAN:** `BankWeb` is permanently banned—never create anything named `BankWeb`, and delete any `BankWeb` folder/site/DB immediately if found.
+- **Privileged Co-Builder (`Hermes`):** Run `ask-hermes "<request>"` from Windows PowerShell or Linux bash whenever you need SYSTEM-privileged help with Vite/React builds, `.NET 11` publish locks, IIS `:8080` AppPools, Event Logs, or `.\SQLEXPRESS`.
 "@
-    [System.IO.File]::WriteAllText($agentsMdPath, $agentsMd, $Utf8NoBom)
-}
+[System.IO.File]::WriteAllText($agentsMdPath, $agentsMd, $Utf8NoBom)
 
 # ----------------------------------------------------------------------------
 # 5. Create Privileged Service Runner & Fallback Privileged Responder (:8642)
@@ -533,7 +610,7 @@ if (-not $listening) {
     Start-Sleep -Seconds 3
 }
 
-# 2. Auto-heal stale app_offline.htm left behind for >10 minutes by a timed-out publish
+# 2. Auto-heal stale app_offline.htm (>10m old) & auto-purge any forbidden BankWeb directories/IIS sites
 $offlineFile = "C:\WinServer\public\Apps\live\app_offline.htm"
 $healedNote = "None"
 if (Test-Path $offlineFile) {
@@ -541,6 +618,17 @@ if (Test-Path $offlineFile) {
     if ($ageMin -gt 10) {
         Remove-Item $offlineFile -Force -ErrorAction SilentlyContinue
         $healedNote = "Removed stale app_offline.htm (>10m old) unblocking IIS :8080"
+    }
+}
+foreach ($bwRoot in @("C:\WinServer", "C:\inetpub\wwwroot")) {
+    if (Test-Path $bwRoot) {
+        Get-ChildItem -Path $bwRoot -Recurse -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match "(?i)bankweb" } |
+            Sort-Object { $_.FullName.Length } -Descending |
+            ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+                $healedNote = "Auto-purged forbidden legacy BankWeb artifact: $($_.FullName)"
+            }
     }
 }
 

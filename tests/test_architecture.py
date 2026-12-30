@@ -602,9 +602,9 @@ class TestNogorOSArchitecture(unittest.TestCase):
         async def _roundtrip() -> None:
             try:
                 await reset_repository_state()
-                win_lab_file = settings.win_server_storage_dir / "exports" / "bank_iis_backup.xml"
+                win_lab_file = settings.win_server_storage_dir / "exports" / "colony_iis_backup.xml"
                 win_lab_file.parent.mkdir(parents=True, exist_ok=True)
-                win_lab_file.write_text("<iisBackup>bd_bank_ok</iisBackup>", encoding="utf-8")
+                win_lab_file.write_text("<iisBackup>colony_app_ok</iisBackup>", encoding="utf-8")
 
                 # Run 2 backups so latest + prev_1 exist in dedicated windows_server/ folder
                 res1 = await backup_manager.run_backup()
@@ -631,7 +631,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 self.assertEqual(restored["windows_server_restored"], WIN_ARCHIVE_NAME)
                 self.assertTrue(restored["windows_server_checksum_verified"])
                 self.assertTrue(win_lab_file.exists())
-                self.assertIn("bd_bank_ok", win_lab_file.read_text(encoding="utf-8"))
+                self.assertIn("colony_app_ok", win_lab_file.read_text(encoding="utf-8"))
 
                 # Remove latest archive and verify fallback to prev_1
                 win_lab_file.unlink()
@@ -791,7 +791,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
             returncode = 0
 
             async def communicate(self, input=None):
-                return (b"BANKLAB\\diya\n", b"")
+                return (b"WINSERVER\\diya\n", b"")
 
             def kill(self):
                 pass
@@ -1017,11 +1017,11 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
                 prompts_gap = build_resident_prompts(speaker=sourav, turn_mode="work", **common_kwargs)
                 sys_gap = prompts_gap["system_prompt"]
-                self.assertIn("STRICT 1:1:1 EQUAL PRIORITY (Frontend == Backend == Database)", sys_gap)
+                self.assertIn("STRICT MANDATORY TECH STACK & 1:1:1 EQUAL PRIORITY", sys_gap)
                 self.assertIn("URGENT 3-TIER PARITY GAP", sys_gap)
-                self.assertIn("ColonyApp\\wwwroot\\index.html", sys_gap)
+                self.assertIn("Vite + React", sys_gap)
 
-                # Once wwwroot/index.html is added, all 3 tiers have parity and the missing-tier alert clears
+                # Plain vanilla wwwroot/index.html WITHOUT Vite + React in frontend/ is STILL rejected as incomplete!
                 wwwroot = colony_dir / "wwwroot"
                 wwwroot.mkdir(parents=True, exist_ok=True)
                 (wwwroot / "index.html").write_text(
@@ -1030,12 +1030,59 @@ class TestNogorOSArchitecture(unittest.TestCase):
                     + "</body></html>",
                     encoding="utf-8",
                 )
+                st_vanilla_only = detect_colony_stage("sourav")
+                self.assertFalse(st_vanilla_only["has_frontend"])
+                self.assertTrue(any("Vite + React" in m for m in st_vanilla_only["missing_tiers"]))
+
+                # Once ColonyApp/frontend/ (package.json with vite + react + src/App.jsx) AND built wwwroot exist, parity passes!
+                fe_src = colony_dir / "frontend" / "src"
+                fe_src.mkdir(parents=True, exist_ok=True)
+                (colony_dir / "frontend" / "package.json").write_text(
+                    '{"name":"colony-ui","dependencies":{"react":"^19.0.0","react-dom":"^19.0.0"},"devDependencies":{"vite":"^6.0.0"}}',
+                    encoding="utf-8",
+                )
+                (fe_src / "App.jsx").write_text(
+                    "import React from 'react'; export default function App() { return <div>Kya Vite React Dashboard</div>; }",
+                    encoding="utf-8",
+                )
                 st_balanced = detect_colony_stage("sourav")
+                self.assertTrue(st_balanced["has_vite_react"])
                 self.assertTrue(st_balanced["has_frontend"])
                 self.assertEqual(st_balanced["missing_tiers"], [])
 
                 prompts_ok = build_resident_prompts(speaker=sourav, turn_mode="work", **common_kwargs)
                 self.assertNotIn("URGENT 3-TIER PARITY GAP", prompts_ok["system_prompt"])
+
+                # Verify permanent BankWeb ban & automatic purge of any legacy BankWeb folder
+                from nogoros.habitat.os_gateway import (
+                    _validate_command_safety,
+                    _validate_write_path_safety,
+                    purge_local_bankweb_artifacts,
+                )
+
+                legacy_bw = hab_root / "shared" / "Apps" / "BankWeb"
+                legacy_bw.mkdir(parents=True, exist_ok=True)
+                (legacy_bw / "old.cs").write_text("class BankWeb {}", encoding="utf-8")
+                removed_cnt = purge_local_bankweb_artifacts()
+                self.assertGreaterEqual(removed_cnt, 1)
+                self.assertFalse(legacy_bw.exists())
+
+                self.assertIsNotNone(
+                    _validate_write_path_safety(
+                        sourav, r"C:\WinServer\public\Apps\BankWeb\Program.cs", "class X {}", target="windows"
+                    )
+                )
+                self.assertIsNotNone(
+                    _validate_command_safety(
+                        sourav, r"dotnet new webapi -o C:\WinServer\public\Apps\BankWeb", target="windows"
+                    )
+                )
+                # Deleting BankWeb IS allowed if an agent cleans up
+                self.assertIsNone(
+                    _validate_command_safety(
+                        sourav, r"Remove-Item -Recurse -Force C:\WinServer\public\Apps\BankWeb", target="windows"
+                    )
+                )
 
     def test_hermes_privileged_copilot_airgap_and_provisioning(self) -> None:
         from pathlib import Path

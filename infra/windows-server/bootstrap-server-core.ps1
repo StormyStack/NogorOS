@@ -98,6 +98,9 @@ if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
 }
 if (Get-Command choco -ErrorAction SilentlyContinue) {
     choco feature enable -n allowGlobalConfirmation | Out-Null
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+        choco install nodejs-lts -y --no-progress | Out-Null
+    }
 }
 
 if (Test-Path "C:\OEM\isolate-ad-and-public.ps1") {

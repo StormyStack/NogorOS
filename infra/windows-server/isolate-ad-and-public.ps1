@@ -474,13 +474,19 @@ foreach ($roPub in @("C:\WinServer\public\bin", "C:\WinServer\public\hermes_cli"
     }
 }
 
-# Install Git pre-commit build gate in C:\WinServer\public\Apps\.git so broken C# never commits
+# Purge any legacy BankWeb directories/files/IIS sites on WinServer
+Get-ChildItem -Path "C:\WinServer", "C:\inetpub\wwwroot" -Recurse -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match "(?i)bankweb" } |
+    Sort-Object { $_.FullName.Length } -Descending |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+
+# Install Git pre-commit build gate in C:\WinServer\public\Apps\.git so broken C# or Vite React never commits
 $appsGitDir = "C:\WinServer\public\Apps\.git"
 if (Test-Path $appsGitDir) {
     $hooksDir = Join-Path $appsGitDir "hooks"
     New-Item -ItemType Directory -Path $hooksDir -Force -ErrorAction SilentlyContinue | Out-Null
     $preCommitPath = Join-Path $hooksDir "pre-commit"
-    $preCommitBody = "#!/bin/sh`nif ls C:/WinServer/public/Apps/ColonyApp/*.csproj >/dev/null 2>&1; then`n  dotnet build C:/WinServer/public/Apps/ColonyApp --nologo -v q || exit 1`nfi`nexit 0`n"
+    $preCommitBody = "#!/bin/sh`nif git diff --cached --name-only | grep -qi 'bankweb'; then`n  echo 'BLOCKED: BankWeb is permanently banned.' >&2`n  exit 1`nfi`nif ls C:/WinServer/public/Apps/ColonyApp/*.csproj >/dev/null 2>&1; then`n  dotnet build C:/WinServer/public/Apps/ColonyApp --nologo -v q || exit 1`nfi`nexit 0`n"
     $asciiNoBomHook = New-Object System.Text.ASCIIEncoding
     [System.IO.File]::WriteAllText($preCommitPath, $preCommitBody, $asciiNoBomHook)
     icacls $appsGitDir /reset /T /Q | Out-Null

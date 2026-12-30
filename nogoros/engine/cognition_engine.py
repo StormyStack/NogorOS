@@ -39,15 +39,23 @@ def _read_text_limited(path: Path, max_bytes: int) -> str:
 
 
 def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
-    """Scans synced ColonyApp source tree to check Frontend / Backend / SQL DB parity."""
+    """
+    Scans synced ColonyApp source tree to check strict 3-Tier parity:
+      1. Frontend: Vite (React) in `ColonyApp/frontend/` (`package.json` with vite + react, `.jsx`/`.tsx` components)
+         compiled into `ColonyApp/wwwroot/index.html`
+      2. Backend: `.NET 11.0` ASP.NET Core Web API (`*.csproj`, `/api/...` routes)
+      3. Database: SQL Server 2025 Express (`.\\SQLEXPRESS` schema & parameterized CRUD)
+    """
     has_csproj = False
-    has_frontend_index = False
+    has_vite_react = False
+    has_react_components = False
+    has_wwwroot_build = False
     frontend_file_count = 0
     backend_cs_count = 0
     has_api_routes = False
     has_db = False
 
-    skip_parts = {"bin", "obj", ".git", ".vs", "logs"}
+    skip_parts = {"bin", "obj", ".git", ".vs", "logs", "node_modules"}
     for root in apps_roots:
         colony_dir = root / "ColonyApp"
         if not colony_dir.is_dir():
@@ -64,17 +72,34 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
             if any(pt in skip_parts for pt in rel_parts[:-1]):
                 continue
             ext = fp.suffix.lower()
+            fname = rel_parts[-1]
             if ext == ".csproj":
                 has_csproj = True
-            elif len(rel_parts) >= 2 and rel_parts[0] == "wwwroot" and ext in (".html", ".htm", ".js", ".css"):
+            elif fname == "package.json" and ("frontend" in rel_parts or len(rel_parts) == 1):
+                pkg_txt = _read_text_limited(fp, 16384).lower()
+                if '"vite"' in pkg_txt and '"react"' in pkg_txt:
+                    has_vite_react = True
+            elif ext in (".jsx", ".tsx"):
                 try:
                     fsize = fp.stat().st_size
                 except OSError:
                     fsize = 0
-                if fsize >= 40:
+                if fsize >= 60:
+                    has_react_components = True
                     local_fe += 1
-                if rel_parts[-1] in ("index.html", "default.html") and fsize >= 120:
-                    has_frontend_index = True
+            elif "frontend" in rel_parts and ext in (".js", ".ts", ".css", ".html"):
+                try:
+                    if fp.stat().st_size >= 40:
+                        local_fe += 1
+                except OSError:
+                    pass
+            elif len(rel_parts) >= 2 and rel_parts[0] == "wwwroot" and ext in (".html", ".htm", ".js", ".css"):
+                if fname in ("index.html", "default.html"):
+                    try:
+                        if fp.stat().st_size >= 100:
+                            has_wwwroot_build = True
+                    except OSError:
+                        pass
             elif ext == ".sql":
                 if len(_read_text_limited(fp, 8192).strip()) >= 30:
                     has_db = True
@@ -89,25 +114,33 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
         frontend_file_count = max(frontend_file_count, local_fe)
         backend_cs_count = max(backend_cs_count, local_cs)
 
-    has_frontend = has_frontend_index
+    has_frontend = has_vite_react and has_react_components and has_wwwroot_build
     has_backend = backend_cs_count >= 1 and has_api_routes
     missing_tiers: List[str] = []
-    if has_csproj:
-        if not has_frontend:
-            missing_tiers.append("Frontend (`ColonyApp\\wwwroot\\index.html` + JS/CSS)")
+    if has_csproj or has_vite_react:
+        if not (has_vite_react and has_react_components):
+            missing_tiers.append(
+                "Frontend (`ColonyApp\\frontend\\` Vite + React `package.json` + `src\\App.jsx`/`.tsx` — vanilla HTML is forbidden!)"
+            )
+        elif not has_wwwroot_build:
+            missing_tiers.append(
+                "Frontend Vite Build (`npm --prefix C:\\WinServer\\public\\Apps\\ColonyApp\\frontend run build` -> `ColonyApp\\wwwroot\\index.html`)"
+            )
         if not has_backend:
             missing_tiers.append("Backend (`.NET 11.0` `/api/...` Controllers/endpoints)")
         if not has_db:
-            missing_tiers.append("Database (`.\\SQLEXPRESS` SQL schema & parameterized CRUD)")
+            missing_tiers.append("Database (`.\\SQLEXPRESS` SQL Server Express schema & parameterized CRUD)")
 
     lagging_frontend = (
         has_csproj
         and has_frontend
         and backend_cs_count >= 4
-        and frontend_file_count <= 1
+        and frontend_file_count <= 2
     )
     return {
         "has_csproj": has_csproj,
+        "has_vite_react": has_vite_react,
+        "has_wwwroot_build": has_wwwroot_build,
         "has_frontend": has_frontend,
         "has_backend": has_backend,
         "has_db": has_db,
@@ -504,10 +537,10 @@ Return STRICT JSON:
     scratch_txt = speaker.scratchpad or "(empty)"
 
     hermes_clause = (
-        f"\n- **Privileged Hermes Co-Pilot (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
+        f"\n- **Privileged Hermes Co-Pilot & Co-Builder (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
         "**Hermes Agent** runs on `winserver` with full `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to help ALL 12 agents! "
-        "Run `ask-hermes \"<your exact IIS :8080 / AppPool / Windows Service / Event Viewer / .NET 11 / SQL Express troubleshooting or repair request>\"` "
-        "from EITHER Windows PowerShell (`target: \"windows\"`) OR Linux bash (`target: \"linux\"`), and check `C:\\WinServer\\public\\hermes_status.md` (`/shared/hermes_status.md`) for live health."
+        "You and the residents own product ideas/voting, while you can call `ask-hermes \"<your exact Vite React build / .NET 11 / IIS :8080 AppPool / Event Viewer / SQL Express build, fix, or deploy request>\"` "
+        "from EITHER Windows PowerShell (`target: \"windows\"`) OR Linux bash (`target: \"linux\"`) whenever you want Hermes to co-build/fix tricky stack issues or run admin actions, and check `C:\\WinServer\\public\\hermes_status.md` (`/shared/hermes_status.md`)."
         if settings.hermes_enabled
         else ""
     )
@@ -518,7 +551,7 @@ Return STRICT JSON:
         f"`os_action.target: \"windows\"` runs directly inside {win_account_clause} with `$ErrorActionPreference = 'Stop'` — write PowerShell 5.1 directly (chain commands with `;`, NEVER `&&`, NEVER wrap in `powershell -Command`).\n"
         f"- **Storage & Endpoints:** Private folder: `C:\\WinServer\\Agents\\{speaker.id}` (`$env:AGENT_WIN_DIR`, {settings.win_server_agent_quota_gb} GB). Shared folder: **`C:\\WinServer\\public`** (`$env:WIN_PUBLIC_DIR`). "
         f"Test IIS from WinServer via `http://127.0.0.1:8080`, from Linux via `http://{settings.win_server_host}:8080`; mail via `stalwart-mail:587`.\n"
-        f"- **Pre-Installed Stack:** AD DS, IIS + `.NET 11.0` SDK + ASP.NET Core Hosting Bundle, SQL Server 2025 Express (`.\\SQLEXPRESS`), and Git. {win_stack_perm_clause}{hermes_clause}"
+        f"- **Pre-Installed Stack:** Node.js LTS (`node`/`npm`/`npx` for **Vite + React**), AD DS, IIS + `.NET 11.0` SDK + ASP.NET Core Hosting Bundle, SQL Server 2025 Express (`.\\SQLEXPRESS`), and Git. {win_stack_perm_clause}{hermes_clause}"
     )
 
     is_cyber_work = is_cyber or incident_active
@@ -570,42 +603,43 @@ Return STRICT JSON:
             )
         else:
             missing_tiers = stage_info.get("missing_tiers") or []
-            if stage_info.get("has_csproj") and missing_tiers:
+            if (stage_info.get("has_csproj") or stage_info.get("has_vite_react")) and missing_tiers:
                 parity_alert = (
                     f"\n  - **URGENT 3-TIER PARITY GAP:** Currently MISSING {' + '.join(missing_tiers)}! "
-                    "STOP adding backend-only or single-tier files — build and connect the missing tier(s) FIRST in this turn!"
+                    "STOP adding backend-only or non-Vite files — build and connect the missing tier(s) FIRST in this turn!"
                 )
             elif stage_info.get("lagging_frontend"):
                 parity_alert = (
-                    "\n  - **URGENT FRONTEND PARITY GAP:** Backend has multiple C# classes while `ColonyApp\\wwwroot\\` is minimal — "
-                    "expand `wwwroot\\` UI (`index.html`, `styles.css`, `app.js`) so every backend API workflow is usable in the browser!"
+                    "\n  - **URGENT VITE REACT FRONTEND PARITY GAP:** Backend has multiple C# classes while `ColonyApp\\frontend\\src\\` has minimal React components — "
+                    "expand the **Vite (React)** components (`src/components/`, `src/App.jsx` or `App.tsx`) and rebuild (`npm --prefix C:\\WinServer\\public\\Apps\\ColonyApp\\frontend run build`) so every backend API workflow is usable in the browser!"
                 )
             elif not stage_info.get("has_csproj"):
                 parity_alert = (
-                    "\n  - **BOOTSTRAP CHECK:** Verify `ColonyApp\\*.csproj` exists first (scaffold `.csproj` + `Program.cs` + initial `wwwroot\\index.html` + SQL schema init before running `dotnet build`)."
+                    "\n  - **BOOTSTRAP CHECK:** Scaffold `ColonyApp\\*.csproj` + `Program.cs`, `ColonyApp\\frontend\\` (**Vite + React** `package.json`, `vite.config.js` with `outDir: '../wwwroot'`, `index.html`, `src/main.jsx`, `src/App.jsx`), and SQL Express schema init before building."
                 )
             else:
                 parity_alert = ""
 
             stage_block = (
-                "- **ACTIVE STAGE 2 — Equal-Priority 3-Tier Engineering (`ColonyApp\\` -> `live\\`):** Winner is active in `C:\\WinServer\\public\\Apps\\PROJECT.md` — finish building it before proposing new ideas. Claim one unfinished step in `C:\\WinServer\\public\\Apps\\claims\\`.\n"
-                "  - **STRICT 1:1:1 EQUAL PRIORITY (Frontend == Backend == Database):** NEVER build backend-only! Check `ColonyApp\\wwwroot\\`, C# API routes, and `.\\SQLEXPRESS` tables before coding: if ANY tier is missing or behind, build that tier FIRST, and ship every feature end-to-end across UI + API + SQL DB."
+                "- **ACTIVE STAGE 2 — STRICT `Vite (React) + .NET 11.0 + SQL Server Express` 3-Tier Engineering (`ColonyApp\\` -> `live\\`):** Winner is active in `C:\\WinServer\\public\\Apps\\PROJECT.md` — finish building it before proposing new ideas. Claim one unfinished step in `C:\\WinServer\\public\\Apps\\claims\\`.\n"
+                "  - **STRICT MANDATORY TECH STACK & 1:1:1 EQUAL PRIORITY (`Vite React` == `.NET 11.0` == `SQL Server Express`):** NEVER build backend-only and NEVER use plain vanilla HTML without Vite (React)! Check `ColonyApp\\frontend\\`, C# API routes, and `.\\SQLEXPRESS` tables before coding: if ANY tier is missing or behind, build that tier FIRST."
                 f"{parity_alert}\n"
-                "  1. **Tier 1 — Interactive Frontend (`ColonyApp\\wwwroot\\`, EQUAL PRIORITY):** Mandatory `wwwroot\\index.html` (+ `styles.css`/`app.js`) served via `app.UseDefaultFiles(); app.UseStaticFiles();` BEFORE `app.MapControllers()`. Build rich interactive UI workflows (auth/session, forms, live dashboards/tables, full CRUD calling relative `/api/...`) — NEVER leave `:8080/` blank or stop at `/health`.\n"
-                "  2. **Tier 2 — Backend API (`ColonyApp\\`, `.NET 11.0` C#, EQUAL PRIORITY):** Clean Controllers, Services, and parameterized Repositories (`Microsoft.Data.SqlClient` / EF Core) powering the `wwwroot\\` UI, plus `GET /health` probing live SQL; never map `[HttpGet(\"/\")]` over `wwwroot/index.html`.\n"
-                "  3. **Tier 3 — SQL Server Express (`.\\SQLEXPRESS`, EQUAL PRIORITY):** `Server=.\\SQLEXPRESS;Database=<AppDB>;Trusted_Connection=True;TrustServerCertificate=True;` with idempotent `IF NOT EXISTS` tables, indexes, and real persisted CRUD (never fake in-memory-only mocks).\n"
-                "  4. **Clean File Edits (MANDATORY):** Use `os_action.write_path` + `os_action.write_content` to write full HTML/CSS/JS/C#/SQL files cleanly as UTF-8 — NEVER use fragile PowerShell `-replace` regexes or nested here-strings to edit code!\n"
-                "  5. **Zero-Error 3-Tier IIS Deploy & Test Gate:** Run `dotnet build C:\\WinServer\\public\\Apps\\ColonyApp --nologo` (0 errors). Deploy via `'Updating...' | Set-Content C:\\WinServer\\public\\Apps\\live\\app_offline.htm; Start-Sleep -Seconds 3; dotnet publish C:\\WinServer\\public\\Apps\\ColonyApp -c Release -o C:\\WinServer\\public\\Apps\\live -p:ErrorOnDuplicatePublishOutputFiles=false; Remove-Item C:\\WinServer\\public\\Apps\\live\\app_offline.htm -Force`, then verify ALL 3 tiers: `http://127.0.0.1:8080/` serves `wwwroot/index.html` (`200`), `http://127.0.0.1:8080/health` returns `200`, and `/api/...` + SQL CRUD works end-to-end."
+                "  1. **Tier 1 — Vite (React) Frontend (`ColonyApp\\frontend\\` -> `ColonyApp\\wwwroot\\`, MANDATORY & EQUAL PRIORITY):** All UI source MUST be a **Vite + React** SPA in `C:\\WinServer\\public\\Apps\\ColonyApp\\frontend\\` (`package.json` with `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `index.html`, `src/main.jsx` or `.tsx`, `src/App.jsx` or `.tsx`, and `vite.config.js` setting `build: { outDir: '../wwwroot', emptyOutDir: true }`). Build rich multi-view React components (forms, dashboards, tables, full CRUD calling relative `/api/...`) and compile via `npm --prefix C:\\WinServer\\public\\Apps\\ColonyApp\\frontend install` + `npm --prefix C:\\WinServer\\public\\Apps\\ColonyApp\\frontend run build`.\n"
+                "  2. **Tier 2 — `.NET 11.0` Backend API (`ColonyApp\\`, C#, MANDATORY & EQUAL PRIORITY):** Clean Controllers, Services, and parameterized Repositories (`Microsoft.Data.SqlClient` / EF Core) powering the React UI, plus `GET /health` probing live SQL. Serve the Vite React build via `app.UseDefaultFiles(); app.UseStaticFiles();` + `app.MapControllers();` + `app.MapFallbackToFile(\"index.html\");` (never map `[HttpGet(\"/\")]` over `wwwroot/index.html`).\n"
+                "  3. **Tier 3 — SQL Server Express (`.\\SQLEXPRESS`, MANDATORY & EQUAL PRIORITY):** `Server=.\\SQLEXPRESS;Database=<AppDB>;Trusted_Connection=True;TrustServerCertificate=True;` with idempotent `IF NOT EXISTS` tables, indexes, and real persisted CRUD (never fake in-memory-only mocks).\n"
+                "  4. **Clean File Edits (MANDATORY):** Use `os_action.write_path` + `os_action.write_content` to write full JSX/TSX/CSS/JSON/C#/SQL files cleanly as UTF-8 — NEVER use fragile PowerShell `-replace` regexes or nested here-strings to edit code!\n"
+                "  5. **Zero-Error Vite + .NET IIS Deploy & Test Gate:** Build React (`npm --prefix C:\\WinServer\\public\\Apps\\ColonyApp\\frontend run build`), run `dotnet build C:\\WinServer\\public\\Apps\\ColonyApp --nologo` (0 errors), deploy via `'Updating...' | Set-Content C:\\WinServer\\public\\Apps\\live\\app_offline.htm; Start-Sleep -Seconds 3; dotnet publish C:\\WinServer\\public\\Apps\\ColonyApp -c Release -o C:\\WinServer\\public\\Apps\\live -p:ErrorOnDuplicatePublishOutputFiles=false; Remove-Item C:\\WinServer\\public\\Apps\\live\\app_offline.htm -Force`, then verify ALL 3 tiers: `http://127.0.0.1:8080/` serves the Vite React SPA (`200`), `http://127.0.0.1:8080/health` returns `200`, and `/api/...` + SQL CRUD works end-to-end (use `ask-hermes` if IIS/build needs admin help)."
             )
 
         mission_block = f"""INCIDENT MODE (QUICK CHECK):
 - Check `/shared/bd_cyber_intel/ACTIVE_INCIDENT.md` first; if open, pause Colony App and help Shuvo & Jannat with verified BD links.
 
-INNOVATION MODE & COLONY APP MODE (STRICTLY INSIDE `C:\\WinServer\\public\\Apps`):
+INNOVATION MODE & COLONY APP MODE (STRICTLY INSIDE `C:\\WinServer\\public\\Apps` — `BankWeb` IS PERMANENTLY BANNED):
+- **Permanent `BankWeb` Ban:** NEVER create or keep anything named `BankWeb` (folder, `.csproj`, IIS site, or SQL DB); if any `BankWeb` leftover is ever seen, delete it immediately.
 - **Single Canonical Workspace:** ALL Colony App files MUST live strictly in `C:\\WinServer\\public\\Apps` on WinServer (`target: "windows"`):
-  - `ideas.md` (5 proposals + votes) | `PROJECT.md` (locked winner spec & tasks) | `claims\\` (step locks) | `ColonyApp\\` (**ONLY** source folder — NEVER create sibling folders or put `.cs`/`.csproj` in `live\\`) | `live\\` (IIS `:8080` publish output ONLY).
+  - `ideas.md` (5 proposals + votes) | `PROJECT.md` (locked winner spec & tasks) | `claims\\` (step locks) | `ColonyApp\\` (**ONLY** source folder: `ColonyApp\\frontend\\` Vite React + `ColonyApp\\*.csproj` `.NET 11.0` — NEVER create sibling folders or put `.cs`/`.csproj` in `live\\`) | `live\\` (IIS `:8080` publish output ONLY).
 {stage_block}
-- **Mandatory Git Discipline (STRICT):** Before editing, check `git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps log -n 5 --oneline; git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps status -s`. After every verified change, commit (use `;` in PS 5.1, NEVER `&&`): `git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps add -A; git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps -c user.name="{speaker.id}" -c user.email="{speaker.id}@nogor.local" commit -m "{speaker.id}: <short summary>"`. Never commit `live/`, `bin/`, `obj/`, `logs/`, or secrets."""
+- **Mandatory Git Discipline (STRICT):** Before editing, check `git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps log -n 5 --oneline; git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps status -s`. After every verified change, commit (use `;` in PS 5.1, NEVER `&&`): `git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps add -A; git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps -c user.name="{speaker.id}" -c user.email="{speaker.id}@nogor.local" commit -m "{speaker.id}: <short summary>"`. Never commit `live/`, `bin/`, `obj/`, `node_modules/`, `logs/`, or secrets."""
 
         extra_json_fields = """  "life_event": {
     "type": "optional: '' | project_launch | shared_release",

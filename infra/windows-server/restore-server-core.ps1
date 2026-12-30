@@ -26,7 +26,6 @@ Write-Output "[1/6] Extracting $BackupZip ..."
 Expand-Archive -Path $BackupZip -DestinationPath $StageDir -Force
 
 $RootDir = Join-Path $StageDir "winserver_backup"
-if (-not (Test-Path $RootDir)) { $RootDir = Join-Path $StageDir "win2025_bank_lab_backup" }
 if (-not (Test-Path $RootDir)) { $RootDir = $StageDir }
 
 function Resolve-BackupFolder([string[]]$Candidates) {
@@ -38,7 +37,7 @@ function Resolve-BackupFolder([string[]]$Candidates) {
 }
 
 # 1. Restore C:\WinServer workspace files (including hidden Apps\.git repository & .gitignore)
-$wsSrc = Resolve-BackupFolder @("06_WinServer_Workspace", "06_BankLab_Workspace", "workspace")
+$wsSrc = Resolve-BackupFolder @("06_WinServer_Workspace", "workspace")
 if (Test-Path $wsSrc) {
     Write-Output "[2/6] Restoring C:\WinServer workspace files (with Apps\.git history)..."
     New-Item -ItemType Directory -Path "C:\WinServer" -Force | Out-Null
@@ -175,7 +174,13 @@ foreach ($hermesScript in @(
     }
 }
 
-# Ensure Git safe.directory, shared .git ACL inheritance, and live IIS publish from ColonyApp source
+# Ensure Node.js LTS (Vite React), Git safe.directory, shared .git ACL inheritance, and live IIS publish from ColonyApp source
+if ((-not (Get-Command node -ErrorAction SilentlyContinue)) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
+    choco install nodejs-lts -y --no-progress | Out-Null
+}
+if (Test-Path "C:\Program Files\nodejs") {
+    $env:Path += ";C:\Program Files\nodejs"
+}
 if ((-not (Test-Path "C:\Program Files\Git\cmd\git.exe")) -and (-not (Get-Command git -ErrorAction SilentlyContinue)) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
     choco install git -y | Out-Null
 }
@@ -187,6 +192,18 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 }
 if (Test-Path "C:\WinServer\public\Apps\.git") {
     icacls "C:\WinServer\public\Apps\.git" /reset /T /Q | Out-Null
+}
+# Purge any restored legacy BankWeb folders before rebuilding
+Get-ChildItem -Path "C:\WinServer", "C:\inetpub\wwwroot" -Recurse -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match "(?i)bankweb" } |
+    Sort-Object { $_.FullName.Length } -Descending |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+
+$vitePkg = "C:\WinServer\public\Apps\ColonyApp\frontend\package.json"
+if ((Test-Path $vitePkg) -and (Get-Command npm -ErrorAction SilentlyContinue)) {
+    Write-Output "Building Vite (React) frontend into ColonyApp\wwwroot..."
+    npm --prefix "C:\WinServer\public\Apps\ColonyApp\frontend" install --no-audit --no-fund 2>$null | Out-Null
+    npm --prefix "C:\WinServer\public\Apps\ColonyApp\frontend" run build 2>$null | Out-Null
 }
 $colonyCsproj = Get-ChildItem -Path "C:\WinServer\public\Apps\ColonyApp" -Filter "*.csproj" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($colonyCsproj -and (Get-Command dotnet -ErrorAction SilentlyContinue)) {

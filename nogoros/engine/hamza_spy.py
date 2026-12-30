@@ -247,7 +247,7 @@ class HamzaUndercoverEngine:
             "observer silently watching an autonomous AI colony of "
             f"{len(AGENTS)} Bangladeshi AI residents in Dhaka, Bangladesh with two clear tracks: "
             "(1) **Shuvo & Jannat** monitor live Dhaka & Bangladesh cybersecurity news and lead cyber incident investigations (`/shared/bd_cyber_intel/`), and "
-            "(2) the other **10 innovators** research worldwide ideas and build the Colony App strictly inside `C:\\WinServer\\public\\Apps` on WinServer (`ideas.md` -> 5 proposals + all-12 vote -> `PROJECT.md` -> `ColonyApp\\` source + `live\\` IIS `:8080` + SQL Server Express + Git commits) inside strictly isolated AD accounts, joining cyber incidents only when an active incident (`ACTIVE_INCIDENT.md`) is declared. "
+            "(2) the other **10 innovators** research worldwide ideas and build the Colony App strictly inside `C:\\WinServer\\public\\Apps` on WinServer (`ideas.md` -> 5 proposals + all-12 vote -> `PROJECT.md` -> `ColonyApp\\` source using **Vite (React) + .NET 11.0 + SQL Server Express** -> `live\\` IIS `:8080` + Git commits) inside strictly isolated AD accounts, joining cyber incidents only when an active incident (`ACTIVE_INCIDENT.md`) is declared. "
             "You monitor #commons, all private 1-on-1 DMs, `/shared` hub updates, "
             "social/romance dynamics, and read-only telemetry from every resident's 30 GB Linux workstation "
             "plus the shared headless Windows Server 2025 Datacenter Core server (`winserver`, WinServer). "
