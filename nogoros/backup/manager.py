@@ -47,7 +47,7 @@ ALLOWED_WIN_BACKUP_FILES = (WIN_ARCHIVE_NAME, WIN_PREV_ARCHIVE_NAME, WIN_MANIFES
 
 STALWART_BACKUP_SUBDIR = "stalwart_backup"
 STALWART_ARCHIVE_NAME = "stalwart_latest.tar.gz"
-STALWART_DATA_DIR = Path("/mnt/babel-data/stalwart")
+STALWART_DATA_DIR = Path("/mnt/data/stalwart")
 
 
 def _utc_now() -> datetime:

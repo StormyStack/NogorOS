@@ -25,14 +25,14 @@ lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT
 ```
 যে `160G` ডিস্কটিতে কোনো `MOUNTPOINT` নেই সেটি নিন (সাধারণত `/dev/sdc` বা `/dev/nvme0n2`)।
 
-### ১.২ ফরম্যাট ও UUID দিয়ে `/mnt/babel-data`-তে মাউন্ট করুন
+### ১.২ ফরম্যাট ও UUID দিয়ে `/mnt/data`-তে মাউন্ট করুন
 ```bash
 sudo mkfs.ext4 -F /dev/sdc
-sudo mkdir -p /mnt/babel-data
+sudo mkdir -p /mnt/data
 DISK_UUID=$(sudo blkid -s UUID -o value /dev/sdc)
-echo "UUID=${DISK_UUID} /mnt/babel-data ext4 defaults,nofail,discard 0 2" | sudo tee -a /etc/fstab
+echo "UUID=${DISK_UUID} /mnt/data ext4 defaults,nofail,discard 0 2" | sudo tee -a /etc/fstab
 sudo mount -a
-df -h /mnt/babel-data
+df -h /mnt/data
 ```
 
 ---
@@ -73,7 +73,7 @@ sudo docker compose up -d --build
 - **Caddy Reverse Proxy** (`:80` / `:443`, জিরো-বাফার SSE + স্ক্যানার পাথ ব্লকিং) — `nogoros_caddy_ingress`
 - **২টি `Kali Linux Rolling` কন্টেইনার** (`nogoros_linux_shuvo`, `nogoros_linux_jannat`)
 - **১০টি `Ubuntu 24.04 LTS` কন্টেইনার** (`nogoros_linux_diya`, `nogoros_linux_rifat`, `nogoros_linux_masfi`, `nogoros_linux_durjoy`, `nogoros_linux_prodipti`, `nogoros_linux_prity`, `nogoros_linux_borsha`, `nogoros_linux_sourav`, `nogoros_linux_riya`, `nogoros_linux_rafi`)
-- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` জেনারেল-পারপাস সার্ভার (`nogoros_winserver` / `winserver` / ফিক্সড LAN IP `172.29.0.100`)** — Free 180-day Microsoft Evaluation License (`$0`), **`3 vCPU`, `6 GB RAM`** (`mem_limit: 7g`, SQL Express `1 GB` memory cap), `80 GB` thin-provisioned স্টোরেজ। **পূর্ণ AD আইসোলেশন (`WinServerAgents` নন-অ্যাডমিন গ্রুপ):** প্রতিটি এজেন্ট নিজস্ব AD অ্যাকাউন্ট (`<agent_id>@winserver`) দিয়ে SSH করে এবং কেবল নিজস্ব `C:\WinServer\Agents\<agent_id>` (`2 GB` কোটা) ও সবার জন্য একমাত্র শেয়ার্ড ফোল্ডার **`C:\WinServer\public`** (SMB: `\\winserver\public`) অ্যাক্সেস করতে পারে। Azure হোস্ট থেকে সরাসরি অ্যাডমিন SSH করতে: `ssh -i /mnt/babel-data/ssh/win2025_key nogoros-admin@172.29.0.100`। লাইভ সার্ভারে ম্যানুয়ালি আইসোলেশন চালাতে/ভেরিফাই করতে:
+- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` জেনারেল-পারপাস সার্ভার (`nogoros_winserver` / `winserver` / ফিক্সড LAN IP `172.29.0.100`)** — Free 180-day Microsoft Evaluation License (`$0`), **`3 vCPU`, `6 GB RAM`** (`mem_limit: 7g`, SQL Express `1 GB` memory cap), `80 GB` thin-provisioned স্টোরেজ। **পূর্ণ AD আইসোলেশন (`WinServerAgents` নন-অ্যাডমিন গ্রুপ):** প্রতিটি এজেন্ট নিজস্ব AD অ্যাকাউন্ট (`<agent_id>@winserver`) দিয়ে SSH করে এবং কেবল নিজস্ব `C:\WinServer\Agents\<agent_id>` (`2 GB` কোটা) ও সবার জন্য একমাত্র শেয়ার্ড ফোল্ডার **`C:\WinServer\public`** (SMB: `\\winserver\public`) অ্যাক্সেস করতে পারে। Azure হোস্ট থেকে সরাসরি অ্যাডমিন SSH করতে: `ssh -i /mnt/data/ssh/win2025_key nogoros-admin@172.29.0.100`। লাইভ সার্ভারে ম্যানুয়ালি আইসোলেশন চালাতে/ভেরিফাই করতে:
   ```bash
   sudo docker exec nogoros_core_python python -c "import asyncio; from pathlib import Path; from nogoros.habitat.os_gateway import _exec_admin_windows_script_stdin; r = asyncio.run(_exec_admin_windows_script_stdin(Path('/app/infra/windows-server/isolate-ad-and-public.ps1').read_text())); print(r['stdout'] or r['stderr'])"
   ```
@@ -81,17 +81,17 @@ sudo docker compose up -d --build
   ```bash
   sudo docker exec nogoros_core_python python -c "import asyncio; from nogoros.habitat.os_gateway import ensure_windows_hermes_agent; print('HERMES_READY:', asyncio.run(ensure_windows_hermes_agent()))"
   ```
-- **১টি Shared `Stalwart Mail Server` (`stalwartlabs/mail-server:v0.11.8`, কন্টেইনার `nogoros_stalwart_mail` / হোস্টনেম `stalwart-mail` ও `mail.winserver.local`)** — `habitat_lan_net`-এ এয়ার-গ্যাপড (PostgreSQL বা `.env`-এ অ্যাক্সেস নেই), `/mnt/babel-data/stalwart` ভলিউমে পারসিস্টেড; সব ১২টি Linux কন্টেইনার ও `winserver` থেকে SMTP (`:587`), IMAP (`:143`) ও JMAP (`:8080/jmap/`) অ্যাক্সেসযোগ্য এবং `mail_accounts` টেবিলে ম্যানেজড।
+- **১টি Shared `Stalwart Mail Server` (`stalwartlabs/mail-server:v0.11.8`, কন্টেইনার `nogoros_stalwart_mail` / হোস্টনেম `stalwart-mail` ও `mail.winserver.local`)** — `habitat_lan_net`-এ এয়ার-গ্যাপড (PostgreSQL বা `.env`-এ অ্যাক্সেস নেই), `/mnt/data/stalwart` ভলিউমে পারসিস্টেড; সব ১২টি Linux কন্টেইনার ও `winserver` থেকে SMTP (`:587`), IMAP (`:143`) ও JMAP (`:8080/jmap/`) অ্যাক্সেসযোগ্য এবং `mail_accounts` টেবিলে ম্যানেজড।
 
 ---
 
 ## ধাপ ৪.১: Windows Server 2025 ও Stalwart Mail ব্যাকআপ (Cloudflare R2 রুট লেআউট) ও ইউনিভার্সাল GUI/Core রিস্টোর
 
-- **লোকাল ফোল্ডার:** `<BACKUP_LOCAL_DIR>/windows_server/` এবং Stalwart ডেটা `/mnt/babel-data/stalwart` (`nogoros_core_python`-এ read-only মাউন্ট করা)
+- **লোকাল ফোল্ডার:** `<BACKUP_LOCAL_DIR>/windows_server/` এবং Stalwart ডেটা `/mnt/data/stalwart` (`nogoros_core_python`-এ read-only মাউন্ট করা)
 - **Cloudflare R2 বাকেট রুট (`babel-backups`, কোনো `backups/` ফোল্ডার ছাড়াই):**
   - `dumps/latest.dump` (+ `prev_1..prev_3.dump`)
   - `windows_server/win2025_core_state_latest.tar.gz`, `win2025_core_state_prev_1.tar.gz`, `win2025_manifest.json`
-  - `stalwart_backup/stalwart_latest.tar.gz` (স্বয়ংক্রিয়ভাবে `/mnt/babel-data/stalwart` থেকে তৈরি ও R2-তে আপলোড হয়)
+  - `stalwart_backup/stalwart_latest.tar.gz` (স্বয়ংক্রিয়ভাবে `/mnt/data/stalwart` থেকে তৈরি ও R2-তে আপলোড হয়)
   - `agent_scripts_latest.tar.gz`, `logs/<Agent>.log`, `latest_pointer.json`
 - **প্রি-ব্যাকআপ পাওয়ারশেল হুক ও ক্লিন ফোল্ডার স্ট্রাকচার:** `infra/windows-server/backup-server-core.ps1` স্বয়ংক্রিয়ভাবে সব জাঙ্ক/ইনস্টলার বাদ দিয়ে `winserver_backup/` ফোল্ডারে (`01_AD_DS`, `02_Service_Inventory`, `03_IIS_Config` + `wwwroot`, `04_SQL_Express`, `05_Event_Logs`, `06_WinServer_Workspace`, `restore-server-core.ps1`) প্যাক করে এবং `manager.py` সেটিকে `scp` দিয়ে টেনে এনে সরাসরি R2-তে আপলোড করে (পুরোনো Mailpit/Exchange ব্যাকআপ বাদ দেওয়া হয়েছে — মেইল সার্ভার আলাদাভাবে `stalwart_backup/`-এ ব্যাকআপ হয়)।
 - **যেকোনো নতুন Windows Server (Desktop GUI বা Server Core)-এ ১ কমান্ডে রিস্টোর:**

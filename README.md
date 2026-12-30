@@ -125,7 +125,7 @@ NogorOS enforces a **fixed-layout, zero-bloat rolling backup** locally and at th
 
 - `dumps/latest.dump` + `prev_1.dump .. prev_3.dump` *(strictly max 4 PostgreSQL 19 custom/JSON-gzip dumps)*
 - `windows_server/win2025_core_state_latest.tar.gz` + `prev_1` + `win2025_manifest.json` *(application-consistent pre-backup PowerShell hook capturing AD DS/GPO, IIS configs, native `.NET SqlClient` `.bak` SQL database dumps, Security/Sysmon `.evtx` logs, and `C:\WinServer\public\Apps` **including full `.git` commit history**)*
-- `stalwart_backup/stalwart_latest.tar.gz` *(complete `/mnt/babel-data/stalwart` mail store)*
+- `stalwart_backup/stalwart_latest.tar.gz` *(complete `/mnt/data/stalwart` mail store)*
 - `agent_scripts_latest.tar.gz` *(all residents' Linux `workspace/`, `projects/`, `notes/`, and `/shared`)*
 - `logs/<AgentName>.log` & `latest_pointer.json`
 

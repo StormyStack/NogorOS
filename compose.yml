@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_pg19_strong_password}
       POSTGRES_DB: ${POSTGRES_DB:-babel_colony}
     volumes:
-      - /mnt/babel-data/pg19:/var/lib/postgresql
+      - /mnt/data/pg19:/var/lib/postgresql
       - ./database/migrations/001_init_pg19.sql:/docker-entrypoint-initdb.d/001_init_pg19.sql:ro
     mem_limit: 1536m
     shm_size: 256m
@@ -38,14 +38,14 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-babel_admin}:${POSTGRES_PASSWORD:-change_me_pg19_strong_password}@postgres19:5432/${POSTGRES_DB:-babel_colony}
       HABITAT_EXECUTION_MODE: azure_cluster
-      HABITAT_STORAGE_ROOT: /mnt/babel-data/habitat
-      BACKUP_LOCAL_DIR: /mnt/babel-data/backups
-      WIN_SERVER_SSH_KEY_PATH: ${WIN_SERVER_SSH_KEY_PATH:-/mnt/babel-data/ssh/win2025_key}
+      HABITAT_STORAGE_ROOT: /mnt/data/habitat
+      BACKUP_LOCAL_DIR: /mnt/data/backups
+      WIN_SERVER_SSH_KEY_PATH: ${WIN_SERVER_SSH_KEY_PATH:-/mnt/data/ssh/win2025_key}
     volumes:
-      - /mnt/babel-data/habitat:/mnt/babel-data/habitat
-      - /mnt/babel-data/backups:/mnt/babel-data/backups
-      - /mnt/babel-data/stalwart:/mnt/babel-data/stalwart:ro
-      - /mnt/babel-data/ssh:/mnt/babel-data/ssh:ro
+      - /mnt/data/habitat:/mnt/data/habitat
+      - /mnt/data/backups:/mnt/data/backups
+      - /mnt/data/stalwart:/mnt/data/stalwart:ro
+      - /mnt/data/ssh:/mnt/data/ssh:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - ./infra/windows-server:/app/infra/windows-server:ro
     mem_limit: 1024m
@@ -66,8 +66,8 @@ services:
       - "443:443"
     volumes:
       - ./infra/azure/Caddyfile:/etc/caddy/Caddyfile:ro
-      - /mnt/babel-data/caddy_data:/data
-      - /mnt/babel-data/caddy_config:/config
+      - /mnt/data/caddy_data:/data
+      - /mnt/data/caddy_config:/config
     mem_limit: 192m
     networks:
       - control_plane_net
@@ -85,8 +85,8 @@ services:
     mem_limit: 512m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/shuvo:/home/shuvo
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/shuvo:/home/shuvo
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -100,8 +100,8 @@ services:
     mem_limit: 512m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/jannat:/home/jannat
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/jannat:/home/jannat
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -118,8 +118,8 @@ services:
     mem_limit: 384m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/diya:/home/diya
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/diya:/home/diya
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -133,8 +133,8 @@ services:
     mem_limit: 384m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/rifat:/home/rifat
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/rifat:/home/rifat
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -148,8 +148,8 @@ services:
     mem_limit: 384m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/masfi:/home/masfi
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/masfi:/home/masfi
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -163,8 +163,8 @@ services:
     mem_limit: 384m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/durjoy:/home/durjoy
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/durjoy:/home/durjoy
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -178,8 +178,8 @@ services:
     mem_limit: 384m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/prodipti:/home/prodipti
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/prodipti:/home/prodipti
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -193,8 +193,8 @@ services:
     mem_limit: 384m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/prity:/home/prity
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/prity:/home/prity
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -208,8 +208,8 @@ services:
     mem_limit: 384m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/borsha:/home/borsha
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/borsha:/home/borsha
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -223,8 +223,8 @@ services:
     mem_limit: 384m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/sourav:/home/sourav
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/sourav:/home/sourav
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -238,8 +238,8 @@ services:
     mem_limit: 384m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/riya:/home/riya
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/riya:/home/riya
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -253,8 +253,8 @@ services:
     mem_limit: 384m
     pids_limit: 256
     volumes:
-      - /mnt/babel-data/habitat/agents/rafi:/home/rafi
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/agents/rafi:/home/rafi
+      - /mnt/data/habitat/shared:/shared
     networks:
       - habitat_lan_net
 
@@ -290,9 +290,9 @@ services:
     cpus: ${WIN_SERVER_CPUS:-3}
     mem_limit: ${WIN_SERVER_RAM_LIMIT:-7g}
     volumes:
-      - /mnt/babel-data/habitat/windows_server:/storage
-      - /mnt/babel-data/habitat/windows_server/agents:/win_agents
-      - /mnt/babel-data/habitat/shared:/shared
+      - /mnt/data/habitat/windows_server:/storage
+      - /mnt/data/habitat/windows_server/agents:/win_agents
+      - /mnt/data/habitat/shared:/shared
       - ./infra/windows-server:/oem:ro
     networks:
       habitat_lan_net:
@@ -312,7 +312,7 @@ services:
     restart: unless-stopped
     mem_limit: 512m
     volumes:
-      - /mnt/babel-data/stalwart:/opt/stalwart-mail
+      - /mnt/data/stalwart:/opt/stalwart-mail
     networks:
       habitat_lan_net:
         ipv4_address: 172.29.0.200

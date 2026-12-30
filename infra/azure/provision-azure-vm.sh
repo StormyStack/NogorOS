@@ -5,7 +5,7 @@
 # ============================================================================
 set -euo pipefail
 
-DATA_ROOT="/mnt/babel-data"
+DATA_ROOT="/mnt/data"
 HABITAT_ROOT="${DATA_ROOT}/habitat"
 SPARSE_IMAGES_DIR="${DATA_ROOT}/sparse-images"
 LINUX_AGENTS=("diya" "jannat" "shuvo" "rifat" "masfi" "durjoy" "prodipti" "prity" "borsha" "sourav" "riya" "rafi")
@@ -30,7 +30,7 @@ fi
 sysctl -w vm.swappiness=15 >/dev/null 2>&1 || true
 grep -q '^vm.swappiness=' /etc/sysctl.conf || echo 'vm.swappiness=15' >> /etc/sysctl.conf
 
-echo "[2/6] Preparing /mnt/babel-data (mount attached 160 GiB Azure Managed SSD here)..."
+echo "[2/6] Preparing /mnt/data (mount attached 160 GiB Azure Managed SSD here)..."
 mkdir -p "${DATA_ROOT}/pg19" "${DATA_ROOT}/backups" "${DATA_ROOT}/backups/windows_server" "${HABITAT_ROOT}/shared" "${HABITAT_ROOT}/windows_server" "${SPARSE_IMAGES_DIR}"
 
 echo "[3/6] Provisioning 2 GB thin-provisioned ext4 personal drives for all 12 Linux AI agents (2 Kali + 10 Ubuntu)..."
