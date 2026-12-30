@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     iproute2 \
     dnsutils \
     && rm -f /usr/lib/python*/EXTERNALLY-MANAGED \
-    && pip3 install --no-cache-dir beautifulsoup4 lxml requests httpx feedparser \
+    && pip3 install --no-cache-dir beautifulsoup4 lxml requests httpx feedparser duckdb \
     && rm -rf /var/lib/apt/lists/*
 
 COPY ask-hermes /usr/local/bin/ask-hermes

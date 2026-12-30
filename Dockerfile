@@ -19,6 +19,7 @@ COPY nogoros ./nogoros
 COPY workers ./workers
 COPY scripts ./scripts
 COPY database ./database
+COPY infra/windows-server ./infra/windows-server
 COPY static ./static
 COPY main.py ./
 

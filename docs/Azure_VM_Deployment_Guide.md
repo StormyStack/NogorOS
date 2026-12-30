@@ -8,22 +8,22 @@
 
 - **Image:** `Ubuntu Server 24.04 LTS - x64 Gen2`
 - **Size (SKU):** `8 vCPU, 16 GB RAM` *(যেমন `Standard_F8s_v2` / `Standard_D8s_v5` বা সমমানের 8 vCPU / 16 GB SKU — সাথে অটো `8 GB` swapfile OOM সেফগার্ড)*
-- **Disks:** OS Disk (`32 GB`) + **Data Disk: `512 GiB` Premium SSD v2** (`3000 IOPS`, `125 MB/s` — ফ্রি বেসলাইন)
+- **Disks:** OS Disk (`32–48 GB`) + **Data Disk: `160 GiB` Premium SSD v2** (`3000 IOPS`, `125 MB/s` — ফ্রি বেসলাইন)
 - **Networking:** `Static` Public IP + **NSG Inbound Ports:** শুধুমাত্র `22` (SSH), `80` (HTTP), এবং `443` (HTTPS) Allow করবেন।
 
 ---
 
-## ধাপ ১: SSH দিয়ে VM-এ ঢোকা এবং `512 GB` Data Disk স্থায়ীভাবে মাউন্ট করা
+## ধাপ ১: SSH দিয়ে VM-এ ঢোকা এবং `160 GiB` Data Disk স্থায়ীভাবে মাউন্ট করা
 
 ```bash
 ssh -i "$HOME\Downloads\<your-key>.pem" azureuser@<YOUR_AZURE_PUBLIC_IP>
 ```
 
-### ১.১ `512 GB` ডিস্কের নাম বের করুন
+### ১.১ `160 GiB` ডিস্কের নাম বের করুন
 ```bash
 lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT
 ```
-যে `512G` ডিস্কটিতে কোনো `MOUNTPOINT` নেই সেটি নিন (সাধারণত `/dev/sdc` বা `/dev/nvme0n2`)।
+যে `160G` ডিস্কটিতে কোনো `MOUNTPOINT` নেই সেটি নিন (সাধারণত `/dev/sdc` বা `/dev/nvme0n2`)।
 
 ### ১.২ ফরম্যাট ও UUID দিয়ে `/mnt/babel-data`-তে মাউন্ট করুন
 ```bash
@@ -49,14 +49,14 @@ chmod 600 .env
 
 ---
 
-## ধাপ ৩: অটো-প্রভিশন স্ক্রিপ্ট চালানো (Docker, ১২টি `30 GB` Linux ড্রাইভ ও Firewall)
+## ধাপ ৩: অটো-প্রভিশন স্ক্রিপ্ট চালানো (Docker, ১২টি `2 GB` Linux ড্রাইভ ও Firewall)
 
 ```bash
 sudo bash infra/azure/provision-azure-vm.sh
 ```
 এই স্ক্রিপ্টটি:
 - Docker Engine, `iptables-persistent`, এবং 16 GB RAM VM-এর OOM সেফগার্ড হিসেবে `8 GB` `/swapfile` (`vm.swappiness=15`) ইনস্টল/সেটআপ করবে।
-- **১২ জন এজেন্টের (`2 Kali + 10 Ubuntu`)** জন্য ১২টি আলাদা `30 GB` thin-provisioned ext4 ড্রাইভ, `20 GB` `/shared` ড্রাইভ, এবং **`140 GB` thin-provisioned `winserver` (WinServer) ড্রাইভ** তৈরি করে মাউন্ট করবে।
+- **১২ জন এজেন্টের (`2 Kali + 10 Ubuntu`, `duckdb` সহ)** জন্য ১২টি আলাদা `2 GB` thin-provisioned ext4 ড্রাইভ, `5 GB` `/shared` ড্রাইভ, এবং **`80 GB` thin-provisioned `winserver` (WinServer) ড্রাইভ** তৈরি করে মাউন্ট করবে।
 - `DOCKER-USER` ফায়ারওয়ালে এজেন্ট ও `winserver`-এর ইন্টারনেট ও ইন্টারনাল `habitat_lan_net` (`172.29.0.0/16`) ট্রাফিক খোলা রেখে **Azure Metadata (`169.254.169.254`)** ও **PostgreSQL (`5432`)** হার্ড-ব্লক করবে।
 
 ---
@@ -73,11 +73,11 @@ sudo docker compose up -d --build
 - **Caddy Reverse Proxy** (`:80` / `:443`, জিরো-বাফার SSE + স্ক্যানার পাথ ব্লকিং) — `nogoros_caddy_ingress`
 - **২টি `Kali Linux Rolling` কন্টেইনার** (`nogoros_linux_shuvo`, `nogoros_linux_jannat`)
 - **১০টি `Ubuntu 24.04 LTS` কন্টেইনার** (`nogoros_linux_diya`, `nogoros_linux_rifat`, `nogoros_linux_masfi`, `nogoros_linux_durjoy`, `nogoros_linux_prodipti`, `nogoros_linux_prity`, `nogoros_linux_borsha`, `nogoros_linux_sourav`, `nogoros_linux_riya`, `nogoros_linux_rafi`)
-- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` জেনারেল-পারপাস সার্ভার (`nogoros_winserver` / `winserver` / `WinServer`)** — Free 180-day Microsoft Evaluation License (`$0`), **`3 vCPU`, `8 GB RAM`** (`mem_limit: 10g`), `140 GB` thin-provisioned স্টোরেজ। **পূর্ণ AD আইসোলেশন (`WinServerAgents` নন-অ্যাডমিন গ্রুপ):** প্রতিটি এজেন্ট নিজস্ব AD অ্যাকাউন্ট (`<agent_id>@winserver`) দিয়ে SSH করে এবং কেবল নিজস্ব `C:\WinServer\Agents\<agent_id>` (`5 GB` কোটা) ও সবার জন্য একমাত্র শেয়ার্ড ফোল্ডার **`C:\WinServer\public`** (SMB: `\\winserver\public`) অ্যাক্সেস করতে পারে। লাইভ সার্ভারে ম্যানুয়ালি আইসোলেশন চালাতে/ভেরিফাই করতে:
+- **১টি Shared Headless `Windows Server 2025 Datacenter (Server Core — NO GUI)` জেনারেল-পারপাস সার্ভার (`nogoros_winserver` / `winserver` / ফিক্সড LAN IP `172.29.0.100`)** — Free 180-day Microsoft Evaluation License (`$0`), **`3 vCPU`, `6 GB RAM`** (`mem_limit: 7g`, SQL Express `1 GB` memory cap), `80 GB` thin-provisioned স্টোরেজ। **পূর্ণ AD আইসোলেশন (`WinServerAgents` নন-অ্যাডমিন গ্রুপ):** প্রতিটি এজেন্ট নিজস্ব AD অ্যাকাউন্ট (`<agent_id>@winserver`) দিয়ে SSH করে এবং কেবল নিজস্ব `C:\WinServer\Agents\<agent_id>` (`2 GB` কোটা) ও সবার জন্য একমাত্র শেয়ার্ড ফোল্ডার **`C:\WinServer\public`** (SMB: `\\winserver\public`) অ্যাক্সেস করতে পারে। Azure হোস্ট থেকে সরাসরি অ্যাডমিন SSH করতে: `ssh -i /mnt/babel-data/ssh/win2025_key nogoros-admin@172.29.0.100`। লাইভ সার্ভারে ম্যানুয়ালি আইসোলেশন চালাতে/ভেরিফাই করতে:
   ```bash
   sudo docker exec nogoros_core_python python -c "import asyncio; from pathlib import Path; from nogoros.habitat.os_gateway import _exec_admin_windows_script_stdin; r = asyncio.run(_exec_admin_windows_script_stdin(Path('/app/infra/windows-server/isolate-ad-and-public.ps1').read_text())); print(r['stdout'] or r['stderr'])"
   ```
-  - **Privileged Hermes Agent Co-Pilot (`C:\WinServer\Hermes`, Port `:8642`):** `winserver`-এ ফুল `NT AUTHORITY\SYSTEM` ও SQL `sysadmin` প্রিভিলেজসহ **Hermes Agent** স্বয়ংক্রিয়ভাবে প্রভিশন হয় (LLM API key সম্পূর্ণ এয়ার-গ্যাপড, এজেন্টরা দেখতে পায় না)। ১২ জন এজেন্টের যে কেউ Windows PowerShell বা Linux কন্টেইনার থেকে `ask-hermes "<request>"` চালিয়ে IIS `:8080` AppPool রিস্টার্ট, Windows Event Log, `.NET 11.0` বিল্ড/পাবলিশ লক বা `.\SQLEXPRESS` ডিবাগ করিয়ে নিতে পারে। ম্যানুয়ালি Hermes প্রভিশন/ভেরিফাই করতে:
+  - **Hermes — Senior Staff Engineer & 24/7 CI/CD Lead (`C:\WinServer\Hermes`, Port `:8642`):** `winserver`-এ ফুল `NT AUTHORITY\SYSTEM` ও SQL `sysadmin` প্রিভিলেজসহ **Hermes Agent** স্বয়ংক্রিয়ভাবে প্রভিশন হয় (LLM API key সম্পূর্ণ এয়ার-গ্যাপড)। Hermes এজেন্টদের প্রতিটি কমিট অটোমেটিক `Vite (React)` + `.NET 11.0` বিল্ড করে IIS `:8080`-এ ডিপ্লয় করে (`/shared/hermes_ci.md`), বিল্ড ভাঙলে নিজে ফিক্স কমিট করে, প্রতি ৩ কমিটে কোড রিভিউ দেয় (`HERMES_REVIEW.md`), এবং `ask-hermes "<ticket>"` কলে অন-ডিমান্ড কো-বিল্ড ও অ্যাডমিন সাপোর্ট দেয়। ম্যানুয়ালি Hermes প্রভিশন/ভেরিফাই করতে:
   ```bash
   sudo docker exec nogoros_core_python python -c "import asyncio; from nogoros.habitat.os_gateway import ensure_windows_hermes_agent; print('HERMES_READY:', asyncio.run(ensure_windows_hermes_agent()))"
   ```

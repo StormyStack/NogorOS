@@ -702,10 +702,10 @@ Return STRICT JSON:
     scratch_txt = speaker.scratchpad or "(empty)"
 
     hermes_clause = (
-        f"\n- **Privileged Hermes Co-Pilot & Co-Builder (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
-        "**Hermes Agent** runs on `winserver` with full `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to help ALL 12 agents! "
-        "You and the residents own product ideas/voting, while you can call `ask-hermes \"<your exact Vite React build / .NET 11 / IIS :8080 AppPool / Event Viewer / SQL Express build, fix, or deploy request>\"` "
-        "from EITHER Windows PowerShell (`target: \"windows\"`) OR Linux bash (`target: \"linux\"`) whenever you want Hermes to co-build/fix tricky stack issues or run admin actions, and check `C:\\WinServer\\public\\hermes_status.md` (`/shared/hermes_status.md`)."
+        f"\n- **Hermes — Senior Staff Engineer & 24/7 CI/CD Lead (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
+        "**Hermes Agent** runs on `winserver` with full `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to support ALL 12 agents! "
+        "Hermes automatically builds & deploys your commits to IIS `:8080` (`C:\\WinServer\\public\\hermes_ci.md` / `/shared/hermes_ci.md` & `/shared/hermes_status.md`), auto-fixes broken builds, and writes periodic code reviews in `C:\\WinServer\\public\\Apps\\HERMES_REVIEW.md`. "
+        "Call `ask-hermes \"<your exact Vite React / .NET 11 / IIS :8080 / SQL Express ticket>\"` from EITHER Windows PowerShell (`target: \"windows\"`) OR Linux bash (`target: \"linux\"`) for on-demand senior co-building/commits (`hermes (for <id>)`) or admin diagnostics."
         if settings.hermes_enabled
         else ""
     )
@@ -822,7 +822,7 @@ YOUR MIND & STORAGE:
 - Archetype: {speaker.archetype} | Tier: {speaker.iq_tier}
 - Personality: {speaker.personality}
 - Thinking: {speaker.cognitive_profile}{parents_clause}{partner_clause}
-- Personal Linux Box (`target: "linux"`): {speaker.os_label} ({speaker.storage_quota_gb} GB at `$HOME/workspace`) + Colony Shared Hub (`/shared`, 20 GB).
+- Personal Linux Box (`target: "linux"`): {speaker.os_label} ({speaker.storage_quota_gb} GB at `$HOME/workspace`, pre-installed Python 3 + **DuckDB** `import duckdb` / `sqlite3` for fast `/shared/*.duckdb`, CSV, & JSON analytics) + Colony Shared Hub (`/shared`, {settings.shared_storage_quota_gb} GB).
 
 {winserver_block}
 

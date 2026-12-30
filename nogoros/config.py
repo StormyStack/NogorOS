@@ -111,8 +111,8 @@ class AppConfig:
     habitat_storage_root: Path = (
         ROOT_DIR / os.getenv("HABITAT_STORAGE_ROOT", "./storage/habitat")
     ).resolve()
-    agent_storage_quota_gb: int = int(os.getenv("AGENT_STORAGE_QUOTA_GB", "30"))
-    shared_storage_quota_gb: int = int(os.getenv("SHARED_STORAGE_QUOTA_GB", "20"))
+    agent_storage_quota_gb: int = int(os.getenv("AGENT_STORAGE_QUOTA_GB", "2"))
+    shared_storage_quota_gb: int = int(os.getenv("SHARED_STORAGE_QUOTA_GB", "5"))
     linux_gateway_mode: str = os.getenv("LINUX_GATEWAY_MODE", "docker_exec")
 
     # Shared Headless Windows Server 2025 Datacenter (Server Core — No GUI, Free 180-day Eval)
@@ -124,9 +124,9 @@ class AppConfig:
     win_server_admin_password: str = os.getenv("WIN_SERVER_ADMIN_PASSWORD", "").strip()
     win_server_ssh_key_path: str = os.getenv("WIN_SERVER_SSH_KEY_PATH", "").strip()
     win_server_cpus: int = int(os.getenv("WIN_SERVER_CPUS", "3"))
-    win_server_ram_gb: int = int(os.getenv("WIN_SERVER_RAM_GB", "8"))
-    win_server_disk_gb: int = int(os.getenv("WIN_SERVER_DISK_GB", "140"))
-    win_server_agent_quota_gb: int = int(os.getenv("WIN_SERVER_AGENT_QUOTA_GB", "5"))
+    win_server_ram_gb: int = int(os.getenv("WIN_SERVER_RAM_GB", "6"))
+    win_server_disk_gb: int = int(os.getenv("WIN_SERVER_DISK_GB", "80"))
+    win_server_agent_quota_gb: int = int(os.getenv("WIN_SERVER_AGENT_QUOTA_GB", "2"))
     win_server_edition: str = os.getenv(
         "WIN_SERVER_EDITION",
         "Windows Server 2025 Datacenter (Server Core — Headless Evaluation)",

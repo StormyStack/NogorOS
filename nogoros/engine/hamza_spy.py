@@ -56,11 +56,13 @@ def _clean_str_list(value: Any, *, max_items: int = 8) -> List[str]:
 
 
 def _agent_display_names() -> List[str]:
-    """Extract canonical agent names from AGENTS regardless of dict/list schema."""
+    """Extract canonical agent names from AGENTS regardless of dataclass/dict/str schema."""
     names: List[str] = []
     source = AGENTS.values() if isinstance(AGENTS, dict) else AGENTS
     for entry in source:
-        if isinstance(entry, dict):
+        if hasattr(entry, "name") and getattr(entry, "name"):
+            names.append(str(getattr(entry, "name")))
+        elif isinstance(entry, dict):
             name = entry.get("name") or entry.get("full_name") or entry.get("callsign") or entry.get("id")
             if name:
                 names.append(str(name))
@@ -92,11 +94,15 @@ class TelemetrySnapshot:
             return "(No terminal commands executed yet)"
         lines: List[str] = []
         for log in self.os_logs[:limit]:
-            snippet = (log.get("stdout_snippet") or "").replace("\n", " ").strip()[:snippet_chars]
+            out_snip = (log.get("stdout_snippet") or "").replace("\n", " ").strip()[:snippet_chars]
+            err_snip = (log.get("stderr_snippet") or "").replace("\n", " ").strip()[:100]
+            detail = out_snip or "(empty stdout)"
+            if err_snip:
+                detail = f"{detail} | ERR: {err_snip}" if out_snip else f"ERR: {err_snip}"
             lines.append(
                 f"- {log.get('agent_name', 'Unknown')} [{log.get('os_type', 'linux')}] "
                 f"(step {log.get('step_number', 1)}, exit={log.get('exit_code', '?')}): "
-                f"`{log.get('command', '')}` -> {snippet}"
+                f"`{log.get('command', '')}` -> {detail}"
             )
         return "\n".join(lines)
 
@@ -127,9 +133,14 @@ class TelemetrySnapshot:
         os_info = self.drives.get("windows_server_lab") or {}
         if not os_info:
             return "disabled"
+        hermes_tag = (
+            f", Hermes Senior Staff/CI-CD :{os_info.get('hermes_gateway_port', 8642)} ON"
+            if os_info.get("hermes_copilot_enabled")
+            else ""
+        )
         return (
             f"{os_info.get('hostname', 'winserver')} "
-            f"({os_info.get('used_mb', 0)} MB / {os_info.get('quota_gb', 140)} GB, headless Server Core)"
+            f"({os_info.get('used_mb', 0)} MB / {os_info.get('quota_gb', 80)} GB, headless Server Core{hermes_tag})"
         )
 
     def windows_lab_participation(self) -> str:
@@ -249,7 +260,7 @@ class HamzaUndercoverEngine:
             "(1) **Shuvo & Jannat** monitor live Dhaka & Bangladesh cybersecurity news and lead cyber incident investigations (`/shared/bd_cyber_intel/`), and "
             "(2) the other **10 innovators** research worldwide ideas and build the Colony App strictly inside `C:\\WinServer\\public\\Apps` on WinServer (`ideas.md` -> 5 proposals + all-12 vote -> `PROJECT.md` -> `ColonyApp\\` source using **Vite (React) + .NET 11.0 + SQL Server Express** -> `live\\` IIS `:8080` + Git commits) inside strictly isolated AD accounts, joining cyber incidents only when an active incident (`ACTIVE_INCIDENT.md`) is declared. "
             "You monitor #commons, all private 1-on-1 DMs, `/shared` hub updates, "
-            "social/romance dynamics, and read-only telemetry from every resident's 30 GB Linux workstation "
+            "social/romance dynamics, and read-only telemetry from every resident's 2 GB Linux workstation "
             "plus the shared headless Windows Server 2025 Datacenter Core server (`winserver`, WinServer). "
             "Focus your report on what Shuvo & Jannat found in Bangladesh cyber news/incidents, "
             "what the innovators are researching or building for the Colony App, "
@@ -337,7 +348,7 @@ Return STRICT JSON matching this schema in SUPER SIMPLE, news-style ENGLISH (pri
             "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), the Creator's undercover intelligence "
             f"analyst with read-only visibility into all {len(AGENTS)} residents' public and private "
             "message telemetry, social/family events, /shared hub updates (`/shared/bd_cyber_intel/` led by Shuvo & Jannat "
-            "plus synced Colony App files from `C:\\WinServer\\public\\Apps\\` — `ideas.md`, `PROJECT.md`, `claims\\`, `ColonyApp\\` — built and Git-committed by the innovators), personal 30 GB Linux workstations, "
+            "plus synced Colony App files from `C:\\WinServer\\public\\Apps\\` — `ideas.md`, `PROJECT.md`, `claims\\`, `ColonyApp\\` — built and Git-committed by the innovators), personal 2 GB Linux workstations, "
             "and the shared headless Windows Server 2025 Core server (`winserver` via `target: 'windows'` PowerShell). "
             "Track Colony App progress, Bangladesh cyber findings, all-12 usage of `winserver`, and natural Banglish/English/বাংলা voice adoption. "
             "Ground every claim strictly in the live telemetry below; if something is not in the logs, say so plainly. "

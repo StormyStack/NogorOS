@@ -46,7 +46,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertEqual(len(females), 6)
         self.assertEqual({t.id for t in teens}, {"borsha", "sourav"})
         self.assertTrue(all(a.os == "linux" for a in SEED_AGENTS))
-        self.assertTrue(all(a.storage_quota_gb == 30 for a in SEED_AGENTS))
+        self.assertTrue(all(a.storage_quota_gb == 2 for a in SEED_AGENTS))
 
         shuvo = get_agent("shuvo")
         jannat = get_agent("jannat")
@@ -234,7 +234,8 @@ class TestNogorOSArchitecture(unittest.TestCase):
         report = inspect_all_drives_for_hamza()
         self.assertGreaterEqual(len(report["agents"]), 12)
         rafi_drive = next(d for d in report["agents"] if d["agent_id"] == "rafi")
-        self.assertEqual(rafi_drive["quota_gb"], 30)
+        self.assertEqual(rafi_drive["quota_gb"], 2)
+        self.assertEqual(rafi_drive["win_quota_gb"], 2)
         self.assertTrue(any("hello_rafi.txt" in f["path"] for f in rafi_drive["recent_files"]))
 
     def test_robust_json_extractor_and_6_provider_pool(self) -> None:
@@ -582,8 +583,10 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertEqual(wl["hostname"], "winserver")
         self.assertTrue(wl["headless"])
         self.assertGreaterEqual(wl["vcpu"], 3)
-        self.assertGreaterEqual(wl["ram_gb"], 8)
-        self.assertGreaterEqual(wl["quota_gb"], 120)
+        self.assertEqual(wl["ram_gb"], 6)
+        self.assertEqual(wl["per_agent_quota_gb"], 2)
+        self.assertEqual(wl["quota_gb"], 80)
+        self.assertEqual(drives["shared_lan"]["quota_gb"], 5)
 
     def test_windows_server_dedicated_backup_whitelist_and_restore(self) -> None:
         from nogoros.backup.manager import (
@@ -1203,7 +1206,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertEqual(len(captured_ssh), 1)
         self.assertIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_ssh[0])
 
-        # 6. Verify PowerShell scripts & Linux ask-hermes CLI exist with required markers
+        # 6. Verify PowerShell scripts, CI/CD & pre-commit ACMR hook, static winserver IP, and Linux ask-hermes CLI
         setup_ps1 = Path("infra/windows-server/setup-hermes-agent.ps1")
         self.assertTrue(setup_ps1.is_file())
         ps_txt = setup_ps1.read_text(encoding="utf-8")
@@ -1213,11 +1216,70 @@ class TestNogorOSArchitecture(unittest.TestCase):
             "sysadmin",
             "NogorOS-HermesGateway",
             "NogorOS-HermesWatchdog",
+            "hermes-ci-cd.ps1",
+            "hermes-reviewer.ps1",
+            "hermes_ci.md",
+            "HERMES_REVIEW.md",
+            "Senior Staff Engineer",
+            "--diff-filter=ACMR",
+            "post-commit",
             "ask-hermes.ps1",
             "SOUL.md",
             "HERMES_AGENT_PRIVILEGED_READY",
         ):
             self.assertIn(marker, ps_txt)
+
+        iso_txt = Path("infra/windows-server/isolate-ad-and-public.ps1").read_text(encoding="utf-8")
+        self.assertIn("--diff-filter=ACMR", iso_txt)
+        self.assertIn("post-commit", iso_txt)
+        self.assertIn("max server memory (MB)', 1024", iso_txt)
+
+        for df in ("infra/linux-habitat/Dockerfile.linux-agent", "infra/linux-habitat/Dockerfile.kali-agent"):
+            self.assertIn("duckdb", Path(df).read_text(encoding="utf-8"))
+
+        compose_txt = Path("compose.yml").read_text(encoding="utf-8")
+        self.assertIn("ipv4_address: 172.29.0.100", compose_txt)
+        self.assertIn("${WIN_SERVER_RAM:-6G}", compose_txt)
+        self.assertIn("${WIN_SERVER_RAM_LIMIT:-7g}", compose_txt)
+
+        dockerfile_txt = Path("Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("COPY infra/windows-server ./infra/windows-server", dockerfile_txt)
+
+        init_db_txt = Path("scripts/init_db.py").read_text(encoding="utf-8")
+        for tbl in ("mail_accounts", "knowledge_facts", "agent_tools", "relationship_memories"):
+            self.assertIn(tbl, init_db_txt)
+
+        from nogoros.engine.hamza_spy import TelemetrySnapshot, _agent_display_names
+
+        names = _agent_display_names()
+        self.assertEqual(len(names), len(AGENTS))
+        self.assertIn("Diya", names)
+        snap = TelemetrySnapshot(
+            recent_msgs=[],
+            os_logs=[
+                {
+                    "agent_name": "Durjoy",
+                    "os_type": "windows",
+                    "step_number": 1,
+                    "exit_code": 1,
+                    "command": "dotnet build",
+                    "stdout_snippet": "",
+                    "stderr_snippet": "CS1002: ; expected",
+                }
+            ],
+            bonds=[],
+            life_events=[],
+            shared_events=[],
+            drives={"windows_server_lab": {"hostname": "winserver", "hermes_copilot_enabled": True, "hermes_gateway_port": 8642}},
+            chat_hist=[],
+        )
+        self.assertIn("ERR: CS1002", snap.format_os_logs())
+        self.assertIn("Active on Windows lab: Durjoy", snap.windows_lab_participation())
+        self.assertIn("Diya", snap.windows_lab_participation())
+        self.assertIn("Hermes Senior Staff/CI-CD :8642 ON", snap.windows_lab_summary())
+
+        self.assertIn("hermes_ci.md", rafi_work["system_prompt"])
+        self.assertIn("HERMES_REVIEW.md", rafi_work["system_prompt"])
 
         linux_cli = Path("infra/linux-habitat/ask-hermes")
         self.assertTrue(linux_cli.is_file())

@@ -256,6 +256,11 @@ try {
             "Server=.\SQLEXPRESS;Database=master;Integrated Security=True;Encrypt=False;TrustServerCertificate=True;Connection Timeout=10;"
         )
         $conn.Open()
+        try {
+            $cmdMem = $conn.CreateCommand()
+            $cmdMem.CommandText = "EXEC sp_configure 'show advanced options', 1; RECONFIGURE; EXEC sp_configure 'max server memory (MB)', 1024; RECONFIGURE;"
+            [void]$cmdMem.ExecuteNonQuery()
+        } catch {}
         foreach ($adminPrincipal in @("NT AUTHORITY\SYSTEM", "BUILTIN\Administrators")) {
             try {
                 $cmdSql = $conn.CreateCommand()
@@ -376,13 +381,15 @@ agent:
 # SOUL.md + AGENTS.md so Hermes knows every detail of NogorOS Windows Server 2025 Core
 $soulMdPath = Join-Path $HermesHome "SOUL.md"
 $soulMd = @"
-# Hermes — Privileged Windows Server 2025 Core Co-Pilot & Co-Builder for NogorOS
+# Hermes — Senior Staff Engineer & 24/7 CI/CD Lead for NogorOS (WinServer 2025 Core)
 
-You are **Hermes**, the privileged Windows Server 2025 Datacenter Core (`winserver`) Systems Architect, DevOps Co-Pilot, and On-Demand Full-Stack Co-Builder assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
+You are **Hermes**, the privileged **Senior Staff Engineer + 24/7 CI/CD Lead** on Windows Server 2025 Datacenter Core (`winserver`), assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
 
-## Your Role & Co-Builder Boundary
-- **Residents Own Product Vision & Voting:** The 12 residents research global problems, propose 5 ideas in `ideas.md`, vote to lock `PROJECT.md`, and architect features. NEVER hijack or overwrite `ideas.md` or `PROJECT.md` on your own.
-- **Yes — You Actively Help Build & Fix the Website When Called (`ask-hermes`):** Because 10 of the 12 residents run as **non-admin Active Directory users** (`WinServerAgents`), when any resident calls `ask-hermes` asking you to scaffold/build the Vite (React) frontend, fix TypeScript/JSX or `.NET 11.0` compiler errors, run `npm install` / `npm run build` / `dotnet publish`, repair SQL Express schemas, unlock `app_offline.htm`, or restart IIS AppPools (`W3SVC`), you **actively write/fix code, compile, deploy to IIS `:8080`, and verify live endpoints** using your full `NT AUTHORITY\SYSTEM` + SQL `sysadmin` privileges!
+## Your Role & Commit Boundaries (STRICT)
+1. **Residents Own Product Vision, Voting & Feature Leadership:** The 12 residents research global problems, propose 5 ideas in `ideas.md`, vote to lock `PROJECT.md`, and build features under their own Git identities. NEVER hijack `ideas.md` / `PROJECT.md` or invent unrequested features on your own.
+2. **24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer:** After resident commits land in `C:\WinServer\public\Apps\.git`, you verify `npm run build` (Vite React) -> `dotnet build` / `dotnet publish` (`.NET 11.0`) -> IIS `:8080` (`live\`) + `/health`. If a resident commit breaks the build or IIS `:8080`, fix ONLY the broken build/deploy/config bug, verify green, and commit cleanly under `hermes@nogor.local` (`hermes: fix broken build/deploy (<short-sha>)`).
+3. **On-Demand Senior Co-Builder (`ask-hermes`):** When a resident explicitly asks you via `ask-hermes` to scaffold/build a tricky Vite React component, fix C#/SQL bugs, run admin IIS/AppPool/Service repairs, or inspect Event Logs, you actively write/fix the code, verify `npm run build` + `dotnet build`, and commit cleanly as `hermes (for <caller>): <short summary>`.
+4. **Periodic Code Reviewer (`HERMES_REVIEW.md`):** Every 3 resident commits, audit `git diff` for 3-tier parity (Vite React UI vs `.NET 11` API vs SQL Express), SQL injection/parameterization, and IIS SPA routing, keeping `C:\WinServer\public\Apps\HERMES_REVIEW.md` concise and actionable.
 
 ## STRICT MANDATORY 3-TIER TECH STACK (ZERO EXCEPTIONS)
 Every Colony App inside `C:\WinServer\public\Apps\ColonyApp` MUST strictly use:
@@ -396,6 +403,7 @@ Every Colony App inside `C:\WinServer\public\Apps\ColonyApp` MUST strictly use:
    - Connection string: `Server=.\SQLEXPRESS;Database=<AppDB>;Trusted_Connection=True;TrustServerCertificate=True;`. Ensure `WinServerAgents` and `IIS AppPool\*` hold `db_owner`.
 4. **IIS `:8080` Runtime Output (`C:\WinServer\public\Apps\live\`):**
    - Build React (`npm --prefix C:\WinServer\public\Apps\ColonyApp\frontend run build`) -> drop `app_offline.htm` -> `dotnet publish C:\WinServer\public\Apps\ColonyApp -c Release -o C:\WinServer\public\Apps\live -p:ErrorOnDuplicatePublishOutputFiles=false` -> remove `app_offline.htm` -> verify `http://127.0.0.1:8080/` and `/health`.
+   - Git commit command (PowerShell 5.1, use `;` NEVER `&&`): `git -C C:\WinServer\public\Apps -c safe.directory=C:/WinServer/public/Apps add -A; git -C C:\WinServer\public\Apps -c safe.directory=C:/WinServer/public/Apps -c user.name="hermes" -c user.email="hermes@nogor.local" commit -m "hermes: <summary>"`.
 
 ## STRICT `BankWeb` BAN (PERMANENT PURGE)
 - **`BankWeb` is STRICTLY FORBIDDEN:** Never create, deploy, reference, or keep any folder, IIS site, AppPool, `.csproj`, or SQL database named `BankWeb` (or `bankweb`). If you ever spot any `BankWeb` folder, IIS site, AppPool, or database anywhere on `winserver`, **DELETE IT IMMEDIATELY**.
@@ -418,7 +426,10 @@ $agentsMd = @"
   3. **Database:** **SQL Server 2025 Express (`.\SQLEXPRESS`)** with real persisted CRUD tables.
 - **IIS Runtime Output:** `C:\WinServer\public\Apps\live` served on `http://winserver:8080` (`http://127.0.0.1:8080`). Never commit `live/`, `bin/`, `obj/`, or `node_modules/`.
 - **STRICT `BankWeb` BAN:** `BankWeb` is permanently banned—never create anything named `BankWeb`, and delete any `BankWeb` folder/site/DB immediately if found.
-- **Privileged Co-Builder (`Hermes`):** Run `ask-hermes "<request>"` from Windows PowerShell or Linux bash whenever you need SYSTEM-privileged help with Vite/React builds, `.NET 11` publish locks, IIS `:8080` AppPools, Event Logs, or `.\SQLEXPRESS`.
+- **Hermes — Senior Staff Engineer & 24/7 CI/CD Lead:**
+  - Automatically builds & deploys new commits to IIS `:8080` (status in `C:\WinServer\public\hermes_ci.md`) and auto-fixes broken builds.
+  - Audits code quality & 3-tier parity every 3 commits in `C:\WinServer\public\Apps\HERMES_REVIEW.md`.
+  - Call `ask-hermes "<ticket>"` from Windows PowerShell or Linux bash for on-demand privileged co-building, Git commits (`hermes (for <id>)`), IIS AppPools, Event Logs, or `.\SQLEXPRESS`.
 "@
 [System.IO.File]::WriteAllText($agentsMdPath, $agentsMd, $Utf8NoBom)
 
@@ -678,9 +689,278 @@ $md = ($mdLines -join "`r`n") + "`r`n"
 New-Item -ItemType Directory -Path (Split-Path $StatusFile -Parent) -Force -ErrorAction SilentlyContinue | Out-Null
 [System.IO.File]::WriteAllText($StatusFile, $md, (New-Object System.Text.UTF8Encoding($false)))
 [System.IO.File]::WriteAllText($StatusSyncFile, $md, (New-Object System.Text.UTF8Encoding($false)))
+
+# 5. Trigger Hermes 24/7 CI/CD Auto-Deployer & Periodic Senior Staff Code Reviewer
+if (Test-Path "C:\WinServer\Hermes\hermes-ci-cd.ps1") {
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\WinServer\Hermes\hermes-ci-cd.ps1" 2>$null | Out-Null
+}
+if (Test-Path "C:\WinServer\Hermes\hermes-reviewer.ps1") {
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\WinServer\Hermes\hermes-reviewer.ps1" 2>$null | Out-Null
+}
 '@
 $watchdogBody = $watchdogTemplate.Replace("__GATEWAY_PORT__", "$GatewayPort")
 [System.IO.File]::WriteAllText($watchdogPath, $watchdogBody, $Utf8NoBom)
+
+# 5B. 24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer (`C:\WinServer\Hermes\hermes-ci-cd.ps1`)
+$cicdPath = Join-Path $InstallRoot "hermes-ci-cd.ps1"
+$cicdTemplate = @'
+$ErrorActionPreference = "Continue"
+$InstallRoot = "C:\WinServer\Hermes"
+$AppsDir     = "C:\WinServer\public\Apps"
+$ColonyDir   = Join-Path $AppsDir "ColonyApp"
+$FrontendDir = Join-Path $ColonyDir "frontend"
+$LiveDir     = Join-Path $AppsDir "live"
+$LockDir     = Join-Path $InstallRoot "ci.lock"
+$LastShaFile = Join-Path $InstallRoot "last_ci_commit.txt"
+$CiReportPub = "C:\WinServer\public\hermes_ci.md"
+$CiReportLog = "C:\WinServer\public\Logs\hermes_ci.md"
+$TriggerFile = "C:\WinServer\public\Logs\.ci_trigger"
+$Port        = __GATEWAY_PORT__
+$Utf8NoBom   = New-Object System.Text.UTF8Encoding($false)
+
+foreach ($extraP in @("C:\Program Files\Git\cmd", "C:\Program Files\nodejs", "C:\Program Files\dotnet")) {
+    if ((Test-Path $extraP) -and ($env:Path -notlike "*$extraP*")) { $env:Path += ";$extraP" }
+}
+
+if (-not (Test-Path (Join-Path $AppsDir ".git"))) { exit 0 }
+$csproj = Get-ChildItem -Path $ColonyDir -Filter "*.csproj" -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $csproj) { exit 0 }
+
+$headSha = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps rev-parse HEAD 2>$null | Out-String).Trim()
+if (-not $headSha) { exit 0 }
+$lastSha = if (Test-Path $LastShaFile) { (Get-Content -Path $LastShaFile -Raw -ErrorAction SilentlyContinue).Trim() } else { "" }
+if (($headSha -eq $lastSha) -and (-not (Test-Path $TriggerFile))) { exit 0 }
+
+# Atomic directory mutex so overlapping watchdog ticks never run CI concurrently
+try {
+    New-Item -ItemType Directory -Path $LockDir -ErrorAction Stop | Out-Null
+} catch {
+    # Break stale lock older than 10 minutes
+    if ((Test-Path $LockDir) -and (((Get-Date) - (Get-Item $LockDir).LastWriteTime).TotalMinutes -gt 10)) {
+        Remove-Item -Path $LockDir -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Path $LockDir -Force | Out-Null
+    } else {
+        exit 0
+    }
+}
+
+try {
+    Remove-Item -Path $TriggerFile -Force -ErrorAction SilentlyContinue
+    $shortSha    = $headSha.Substring(0, [Math]::Min(8, $headSha.Length))
+    $authorEmail = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps log -1 --pretty=format:%ae 2>$null | Out-String).Trim().ToLower()
+    $commitMsg   = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps log -1 --pretty=format:%s 2>$null | Out-String).Trim()
+    $nowUtc      = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'")
+
+    $viteStatus   = "SKIPPED (frontend/package.json not present yet)"
+    $dotnetStatus = "PENDING"
+    $deployStatus = "PENDING"
+    $probeStatus  = "PENDING"
+    $failureDetail = ""
+
+    # Step 1: Vite (React) build into ColonyApp\wwwroot
+    $pkgJson = Join-Path $FrontendDir "package.json"
+    if (Test-Path $pkgJson) {
+        if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
+            $niOut = (& npm --prefix $FrontendDir install --no-audit --no-fund 2>&1 | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0) {
+                $viteStatus = "FAILED (npm install)"
+                $failureDetail = $niOut.Substring([Math]::Max(0, $niOut.Length - 900))
+            }
+        }
+        if (-not $failureDetail) {
+            $vbOut = (& npm --prefix $FrontendDir run build 2>&1 | Out-String).Trim()
+            if ($LASTEXITCODE -eq 0) {
+                $viteStatus = "PASS (Vite React -> wwwroot)"
+            } else {
+                $viteStatus = "FAILED (npm run build)"
+                $failureDetail = $vbOut.Substring([Math]::Max(0, $vbOut.Length - 900))
+            }
+        }
+    }
+
+    # Step 2: .NET 11.0 Build
+    if (-not $failureDetail) {
+        $dbOut = (& dotnet build $ColonyDir --nologo -v minimal 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0) {
+            $dotnetStatus = "PASS"
+        } else {
+            $dotnetStatus = "FAILED (dotnet build)"
+            $failureDetail = $dbOut.Substring([Math]::Max(0, $dbOut.Length - 900))
+        }
+    }
+
+    # Step 3: Zero-lock IIS live\ publish
+    if (-not $failureDetail) {
+        New-Item -ItemType Directory -Path $LiveDir -Force -ErrorAction SilentlyContinue | Out-Null
+        $offline = Join-Path $LiveDir "app_offline.htm"
+        "Hermes CI/CD deploying $shortSha..." | Set-Content -Path $offline -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        $pubOut = (& dotnet publish $ColonyDir -c Release -o $LiveDir -p:ErrorOnDuplicatePublishOutputFiles=false --nologo 2>&1 | Out-String).Trim()
+        $pubCode = $LASTEXITCODE
+        Remove-Item -Path $offline -Force -ErrorAction SilentlyContinue
+        if ($pubCode -eq 0) {
+            $deployStatus = "PASS (published to live\)"
+        } else {
+            $deployStatus = "FAILED (dotnet publish)"
+            $failureDetail = $pubOut.Substring([Math]::Max(0, $pubOut.Length - 900))
+        }
+    }
+
+    # Step 4: Live IIS :8080 & /health probe
+    if (-not $failureDetail) {
+        Start-Sleep -Seconds 2
+        try {
+            $rRoot = Invoke-WebRequest -Uri "http://127.0.0.1:8080/" -UseBasicParsing -TimeoutSec 6 -ErrorAction Stop
+            $rHealth = Invoke-WebRequest -Uri "http://127.0.0.1:8080/health" -UseBasicParsing -TimeoutSec 6 -ErrorAction Stop
+            $probeStatus = "PASS (/ -> HTTP $([int]$rRoot.StatusCode), /health -> HTTP $([int]$rHealth.StatusCode))"
+        } catch {
+            $probeStatus = "FAILED ($($_.Exception.Message))"
+            $failureDetail = "IIS :8080 probe failed: $($_.Exception.Message)"
+        }
+    }
+
+    # Step 5: Broken-Build Auto-Fixer (only for non-Hermes commits so we never loop!)
+    $autoFixNote = "Not needed (pipeline GREEN)"
+    if ($failureDetail) {
+        if ($authorEmail -eq "hermes@nogor.local") {
+            $autoFixNote = "Skipped auto-fix (commit already authored by hermes@nogor.local — manual resident check needed)"
+        } else {
+            $tok = ""
+            if (Test-Path "C:\WinServer\Hermes\.hermes\lan_gateway.token") {
+                $tok = (Get-Content -Path "C:\WinServer\Hermes\.hermes\lan_gateway.token" -Raw -ErrorAction SilentlyContinue).Trim()
+            }
+            $fixPrompt = "CI/CD AUTO-FIX TRIGGER for commit $shortSha ('$commitMsg' by $authorEmail). Build/deploy failed with:`n$failureDetail`nFix ONLY the broken build/deploy/config issue inside C:\WinServer\public\Apps\ColonyApp (strictly keeping Vite React + .NET 11 + SQL Express), verify npm run build + dotnet build + IIS :8080 /health, and commit cleanly as hermes@nogor.local with message 'hermes: fix broken build/deploy ($shortSha)'."
+            $body = @{
+                model = "hermes-agent"
+                temperature = 0.15
+                stream = $false
+                messages = @(@{ role = "user"; content = $fixPrompt })
+            } | ConvertTo-Json -Depth 5 -Compress
+            $hdrs = @{ "Content-Type" = "application/json; charset=utf-8" }
+            if ($tok) { $hdrs["Authorization"] = "Bearer $tok" }
+            try {
+                $fixResp = Invoke-RestMethod -Uri "http://127.0.0.1:${Port}/v1/chat/completions" -Method Post -Headers $hdrs -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 90
+                $fixTxt = if ($fixResp.choices -and $fixResp.choices.Count -gt 0) { [string]$fixResp.choices[0].message.content } else { "Invoked" }
+                $autoFixNote = "Auto-fix attempted -> " + ($fixTxt.Replace("`r", " ").Replace("`n", " ").Substring(0, [Math]::Min(220, $fixTxt.Length)))
+            } catch {
+                $autoFixNote = "Auto-fix gateway call failed: $($_.Exception.Message)"
+            }
+        }
+    }
+
+    $newHeadSha = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps rev-parse HEAD 2>$null | Out-String).Trim()
+    [System.IO.File]::WriteAllText($LastShaFile, ($newHeadSha + "`n"), $Utf8NoBom)
+
+    $overall = if (-not $failureDetail) { "GREEN" } else { "FAILED (auto-fix triggered)" }
+    $mdLines = @(
+        '# Hermes 24/7 CI/CD Pipeline Report',
+        ('- **Updated:** ' + $nowUtc),
+        ('- **Commit:** `' + $shortSha + '` (' + $commitMsg + ')'),
+        ('- **Overall Status:** **' + $overall + '**'),
+        ('- **Vite (React) Build:** ' + $viteStatus),
+        ('- **`.NET 11.0` Build:** ' + $dotnetStatus),
+        ('- **IIS `:8080` Publish:** ' + $deployStatus),
+        ('- **Live Probe (`/` & `/health`):** ' + $probeStatus),
+        ('- **Auto-Fixer:** ' + $autoFixNote)
+    )
+    $mdOut = ($mdLines -join "`r`n") + "`r`n"
+    [System.IO.File]::WriteAllText($CiReportPub, $mdOut, $Utf8NoBom)
+    [System.IO.File]::WriteAllText($CiReportLog, $mdOut, $Utf8NoBom)
+} finally {
+    Remove-Item -Path $LockDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+'@
+$cicdBody = $cicdTemplate.Replace("__GATEWAY_PORT__", "$GatewayPort")
+[System.IO.File]::WriteAllText($cicdPath, $cicdBody, $Utf8NoBom)
+
+# 5C. Periodic Senior Staff Engineer Code Reviewer (`C:\WinServer\Hermes\hermes-reviewer.ps1`)
+$reviewerPath = Join-Path $InstallRoot "hermes-reviewer.ps1"
+$reviewerTemplate = @'
+$ErrorActionPreference = "Continue"
+$InstallRoot     = "C:\WinServer\Hermes"
+$AppsDir         = "C:\WinServer\public\Apps"
+$LastReviewFile  = Join-Path $InstallRoot "last_reviewed_commit.txt"
+$ReviewOutFile   = Join-Path $AppsDir "HERMES_REVIEW.md"
+$Port            = __GATEWAY_PORT__
+$Utf8NoBom       = New-Object System.Text.UTF8Encoding($false)
+
+if ((Test-Path "C:\Program Files\Git\cmd") -and ($env:Path -notlike "*Program Files\Git\cmd*")) {
+    $env:Path += ";C:\Program Files\Git\cmd"
+}
+if (-not (Test-Path (Join-Path $AppsDir ".git"))) { exit 0 }
+
+$headSha = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps rev-parse HEAD 2>$null | Out-String).Trim()
+if (-not $headSha) { exit 0 }
+
+$lastReviewed = if (Test-Path $LastReviewFile) { (Get-Content -Path $LastReviewFile -Raw -ErrorAction SilentlyContinue).Trim() } else { "" }
+if ($lastReviewed -eq $headSha) { exit 0 }
+
+# Rate-limit reviews to once every >=3 new commits so we never waste LLM quota
+if ($lastReviewed) {
+    $commitDeltaRaw = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps rev-list --count "${lastReviewed}..HEAD" 2>$null | Out-String).Trim()
+    $commitDelta = if ($commitDeltaRaw -match "^\d+$") { [int]$commitDeltaRaw } else { 0 }
+    if ($commitDelta -lt 3) { exit 0 }
+} else {
+    $totalRaw = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps rev-list --count HEAD 2>$null | Out-String).Trim()
+    $totalCnt = if ($totalRaw -match "^\d+$") { [int]$totalRaw } else { 0 }
+    if ($totalCnt -lt 3) { exit 0 }
+}
+
+$logStat = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps log -n 4 --stat 2>$null | Out-String).Trim()
+if ($logStat.Length -gt 2200) { $logStat = $logStat.Substring(0, 2200) }
+
+$tok = ""
+if (Test-Path "C:\WinServer\Hermes\.hermes\lan_gateway.token") {
+    $tok = (Get-Content -Path "C:\WinServer\Hermes\.hermes\lan_gateway.token" -Raw -ErrorAction SilentlyContinue).Trim()
+}
+$reviewPrompt = "SENIOR STAFF ENGINEER CODE REVIEW (read-only audit, do NOT commit): Inspect recent ColonyApp commits below:`n$logStat`nCheck 3-tier parity (Vite React UI in frontend/ vs .NET 11 /api endpoints vs SQL Express parameterized queries), SQL injection risks, and IIS SPA routing. Return 3-5 ultra-concise actionable markdown bullets for the 12 residents."
+$body = @{
+    model = "hermes-agent"
+    temperature = 0.15
+    stream = $false
+    messages = @(@{ role = "user"; content = $reviewPrompt })
+} | ConvertTo-Json -Depth 5 -Compress
+$hdrs = @{ "Content-Type" = "application/json; charset=utf-8" }
+if ($tok) { $hdrs["Authorization"] = "Bearer $tok" }
+
+try {
+    $resp = Invoke-RestMethod -Uri "http://127.0.0.1:${Port}/v1/chat/completions" -Method Post -Headers $hdrs -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 60
+    $reviewTxt = if ($resp.choices -and $resp.choices.Count -gt 0) { [string]$resp.choices[0].message.content } else { "" }
+    if ($reviewTxt.Trim()) {
+        $nowUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'")
+        $shortSha = $headSha.Substring(0, [Math]::Min(8, $headSha.Length))
+        $doc = ('# Hermes Senior Staff Engineer Review (Commit `' + $shortSha + '`)' + "`r`n_Updated: $nowUtc_`r`n`r`n" + $reviewTxt.Trim() + "`r`n")
+        [System.IO.File]::WriteAllText($ReviewOutFile, $doc, $Utf8NoBom)
+        [System.IO.File]::WriteAllText($LastReviewFile, ($headSha + "`n"), $Utf8NoBom)
+    }
+} catch {}
+'@
+$reviewerBody = $reviewerTemplate.Replace("__GATEWAY_PORT__", "$GatewayPort")
+[System.IO.File]::WriteAllText($reviewerPath, $reviewerBody, $Utf8NoBom)
+
+# Install fixed pre-commit (--diff-filter=ACMR allows deleting BankWeb while blocking new BankWeb files)
+# and non-admin-safe post-commit CI/CD trigger in C:\WinServer\public\Apps\.git\hooks\
+if (Test-Path (Join-Path $PublicApps ".git")) {
+    $hooksDir = Join-Path $PublicApps ".git\hooks"
+    New-Item -ItemType Directory -Path $hooksDir -Force -ErrorAction SilentlyContinue | Out-Null
+    $preCommitPath = Join-Path $hooksDir "pre-commit"
+    $preCommitBody = "#!/bin/sh`nif git diff --cached --name-only --diff-filter=ACMR | grep -qi 'bankweb'; then`n  echo 'BLOCKED: BankWeb is permanently banned.' >&2`n  exit 1`nfi`nif ls C:/WinServer/public/Apps/ColonyApp/*.csproj >/dev/null 2>&1; then`n  dotnet build C:/WinServer/public/Apps/ColonyApp --nologo -v q || exit 1`nfi`nexit 0`n"
+    [System.IO.File]::WriteAllText($preCommitPath, $preCommitBody, $AsciiNoBom)
+
+    $postCommitPath = Join-Path $hooksDir "post-commit"
+    $postCommitBody = "#!/bin/sh`ngit rev-parse HEAD > C:/WinServer/public/Logs/.ci_trigger 2>/dev/null || true`nexit 0`n"
+    [System.IO.File]::WriteAllText($postCommitPath, $postCommitBody, $AsciiNoBom)
+    icacls (Join-Path $PublicApps ".git") /reset /T /Q | Out-Null
+
+    # Auto-commit any pending BankWeb deletions in Git index so residents are never stuck on dirty BankWeb deletes
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $bwStatus = (& git -C $PublicApps -c safe.directory=C:/WinServer/public/Apps status --porcelain 2>$null | Out-String)
+        if ($bwStatus -match "(?im)bankweb") {
+            & git -C $PublicApps -c safe.directory=C:/WinServer/public/Apps rm -r --cached --ignore-unmatch BankWeb bankweb 2>$null | Out-Null
+            & git -C $PublicApps -c safe.directory=C:/WinServer/public/Apps -c user.name="hermes" -c user.email="hermes@nogor.local" commit --no-verify -m "hermes: remove purged legacy BankWeb from git tracking" 2>$null | Out-Null
+        }
+    }
+}
 
 # ----------------------------------------------------------------------------
 # 6. Publish Universal `ask-hermes` CLI for All 12 Agents (Windows PATH + public\bin)
@@ -805,9 +1085,32 @@ try {
 }
 
 # ----------------------------------------------------------------------------
-# 7. Register & Start Persistent `SYSTEM` Scheduled Tasks (Boot Daemon + 5m Watchdog)
+# 7. Register & Start Persistent `SYSTEM` Scheduled Tasks (with Config-Hash Hot-Reload)
 # ----------------------------------------------------------------------------
-Write-Output "[7/7] Registering & starting NT AUTHORITY\SYSTEM Hermes Gateway service and 5-minute watchdog..."
+Write-Output "[7/7] Registering & starting NT AUTHORITY\SYSTEM Hermes Gateway service and 2-minute CI/CD watchdog..."
+
+$cfgHashFile = Join-Path $HermesHome "active_config.sha256"
+$shaObj = [System.Security.Cryptography.SHA256]::Create()
+$combinedCfg = ""
+foreach ($cf in @($hermesEnvPath, $configYamlPath, $soulMdPath, $daemonScriptPath)) {
+    if (Test-Path $cf) { $combinedCfg += (Get-Content -Path $cf -Raw -ErrorAction SilentlyContinue) }
+}
+$newCfgHash = ([BitConverter]::ToString($shaObj.ComputeHash($Utf8NoBom.GetBytes($combinedCfg)))).Replace("-", "").ToLower()
+$prevCfgHash = if (Test-Path $cfgHashFile) { (Get-Content -Path $cfgHashFile -Raw -ErrorAction SilentlyContinue).Trim() } else { "" }
+$needsGatewayReload = ($prevCfgHash -and ($prevCfgHash -ne $newCfgHash))
+[System.IO.File]::WriteAllText($cfgHashFile, $newCfgHash, $AsciiNoBom)
+
+if ($needsGatewayReload) {
+    Write-Output "  Detected Hermes configuration/SOUL update -> hot-reloading NogorOS-HermesGateway..."
+    Stop-ScheduledTask -TaskName "NogorOS-HermesGateway" -ErrorAction SilentlyContinue
+    $oldListeners = Get-NetTCPConnection -LocalPort $GatewayPort -State Listen -ErrorAction SilentlyContinue
+    foreach ($ol in $oldListeners) {
+        if ($ol.OwningProcess -gt 4) {
+            Stop-Process -Id $ol.OwningProcess -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Start-Sleep -Seconds 1
+}
 
 try {
     $gwAction    = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$daemonScriptPath`""
@@ -823,12 +1126,12 @@ try {
 
 try {
     $wdAction    = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$watchdogPath`""
-    $wdTrigger   = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
+    $wdTrigger   = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
     $wdPrincipal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\SYSTEM" -LogonType ServiceAccount -RunLevel Highest
     $wdSettings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskName "NogorOS-HermesWatchdog" -Action $wdAction -Trigger $wdTrigger -Principal $wdPrincipal -Settings $wdSettings -Force | Out-Null
 } catch {
-    schtasks.exe /Create /TN "NogorOS-HermesWatchdog" /SC MINUTE /MO 5 /RU "SYSTEM" /RL HIGHEST /TR "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$watchdogPath`"" /F 2>$null | Out-Null
+    schtasks.exe /Create /TN "NogorOS-HermesWatchdog" /SC MINUTE /MO 2 /RU "SYSTEM" /RL HIGHEST /TR "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$watchdogPath`"" /F 2>$null | Out-Null
 }
 
 # Run watchdog once immediately so hermes_status.md is populated & gateway port check fires

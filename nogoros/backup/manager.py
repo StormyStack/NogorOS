@@ -358,7 +358,8 @@ async def _export_full_db_payload() -> Dict[str, Any]:
                     for r in await conn.fetch(
                         """
                         SELECT id, source_message_id, summary_text, witnesses,
-                               embedding::text AS embedding, importance, memory_kind, created_at
+                               embedding::text AS embedding, importance, memory_kind,
+                               decay_score, recall_count, consolidated, created_at
                         FROM agent_memories ORDER BY id ASC
                         """
                     )
@@ -377,6 +378,8 @@ async def _export_full_db_payload() -> Dict[str, Any]:
                 "relationship_memories": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM relationship_memories ORDER BY id ASC")],
                 "hamza_reports": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM hamza_reports ORDER BY id ASC")],
                 "hamza_chats": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM hamza_chats ORDER BY id ASC")],
+                "mail_accounts": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM mail_accounts ORDER BY agent_id ASC")],
+                "settings": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM settings ORDER BY key ASC")],
             }
 
     return {
@@ -403,10 +406,25 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
         async with pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute(
-                    "TRUNCATE hamza_chats, hamza_reports, shared_file_events, life_events, "
+                    "TRUNCATE hamza_chats, hamza_reports, mail_accounts, shared_file_events, life_events, "
                     "relationship_memories, agent_tools, knowledge_facts, "
-                    "agent_memories, messages, os_command_logs, relationships, channels, agents RESTART IDENTITY CASCADE"
+                    "agent_memories, messages, os_command_logs, relationships, channels, agents, settings RESTART IDENTITY CASCADE"
                 )
+                for st_row in db_payload.get("settings", []):
+                    await conn.execute(
+                        "INSERT INTO settings (key, value, updated_at) VALUES ($1,$2,$3::timestamptz) "
+                        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at",
+                        st_row["key"], st_row["value"], _parse_iso_dt(st_row.get("updated_at")),
+                    )
+                for ma in db_payload.get("mail_accounts", []):
+                    await conn.execute(
+                        "INSERT INTO mail_accounts (agent_id, email, password, smtp_host, smtp_port, imap_host, imap_port, jmap_url, updated_at) "
+                        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::timestamptz) ON CONFLICT (agent_id) DO NOTHING",
+                        ma["agent_id"], ma["email"], ma["password"],
+                        ma.get("smtp_host", "stalwart-mail"), int(ma.get("smtp_port", 587)),
+                        ma.get("imap_host", "stalwart-mail"), int(ma.get("imap_port", 143)),
+                        ma.get("jmap_url", "http://stalwart-mail:8080/jmap/"), _parse_iso_dt(ma.get("updated_at")),
+                    )
                 for ag in db_payload.get("agents", []):
                     await conn.execute(
                         """
@@ -420,7 +438,7 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         ag["id"], ag["name"], ag["gender"], int(ag["age"]), bool(ag.get("is_teen", False)),
                         int(ag.get("generation", 1)), ag.get("avatar", "🤖"), ag.get("color", "#38bdf8"),
                         ag.get("os", "linux"), ag.get("os_label", "Ubuntu 24.04 LTS (root)"),
-                        int(ag.get("storage_quota_gb", 30)), ag.get("iq_tier", ""),
+                        int(ag.get("storage_quota_gb", settings.agent_storage_quota_gb)), ag.get("iq_tier", ""),
                         float(ag.get("smartness_score", 8.5)), ag.get("archetype", ""),
                         ag.get("partner_id"), json.dumps(ag.get("parent_ids", [])),
                         ag.get("marital_status", "single"), ag.get("personality", ""),
@@ -478,15 +496,18 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                     await conn.execute(
                         """
                         INSERT INTO agent_memories
-                        (id, source_message_id, summary_text, witnesses, embedding, importance, memory_kind, created_at)
+                        (id, source_message_id, summary_text, witnesses, embedding, importance, memory_kind,
+                         decay_score, recall_count, consolidated, created_at)
                         OVERRIDING SYSTEM VALUE
-                        VALUES ($1,$2,$3,$4::jsonb,$5::vector,$6,$7,$8::timestamptz)
+                        VALUES ($1,$2,$3,$4::jsonb,$5::vector,$6,$7,$8,$9,$10,$11::timestamptz)
                         ON CONFLICT (id) DO NOTHING
                         """,
                         int(mem_row["id"]), mem_row.get("source_message_id"),
                         mem_row["summary_text"], json.dumps(mem_row["witnesses"]),
                         emb if isinstance(emb, str) else None,
                         int(mem_row.get("importance", 6)), mem_row.get("memory_kind", "episodic"),
+                        float(mem_row.get("decay_score", 1.0)), int(mem_row.get("recall_count", 0)),
+                        bool(mem_row.get("consolidated", False)),
                         _parse_iso_dt(mem_row.get("created_at")),
                     )
                 for rel in db_payload.get("relationships", []):

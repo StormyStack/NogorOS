@@ -62,7 +62,7 @@ def _row_to_persona(row: Dict[str, Any]) -> AgentPersona:
         color=row.get("color", "#38bdf8"),
         os=row.get("os", "linux"),
         os_label=row.get("os_label", "Ubuntu 24.04 LTS (root)"),
-        storage_quota_gb=int(row.get("storage_quota_gb", 30)),
+        storage_quota_gb=int(row.get("storage_quota_gb", settings.agent_storage_quota_gb)),
         iq_tier=row.get("iq_tier", "Autonomous Mind"),
         smartness_score=float(row.get("smartness_score", 8.5)),
         archetype=row.get("archetype", ""),
@@ -148,7 +148,7 @@ async def reset_repository_state() -> dict:
         async with pool.acquire() as conn:
             await conn.execute(
                 """
-                TRUNCATE hamza_chats, hamza_reports, shared_file_events, life_events,
+                TRUNCATE hamza_chats, hamza_reports, mail_accounts, shared_file_events, life_events,
                          relationship_memories, agent_tools, knowledge_facts,
                          agent_memories, messages, os_command_logs, relationships,
                          channels, agents, settings
@@ -178,10 +178,16 @@ async def initialize_repository() -> dict:
                     await conn.execute(
                         """
                         UPDATE agents
-                        SET avatar = $2, updated_at = NOW()
-                        WHERE id = $1 AND (avatar IS NULL OR avatar NOT LIKE '/static/avatars/%')
+                        SET storage_quota_gb = $2,
+                            avatar = CASE
+                              WHEN avatar IS NULL OR avatar NOT LIKE '/static/avatars/%' THEN $3
+                              ELSE avatar
+                            END,
+                            updated_at = NOW()
+                        WHERE id = $1 AND (storage_quota_gb <> $2 OR avatar IS NULL OR avatar NOT LIKE '/static/avatars/%')
                         """,
                         a.id,
+                        int(settings.agent_storage_quota_gb),
                         a.avatar,
                     )
                     if a.id in sync_persona_ids:
@@ -248,6 +254,8 @@ async def initialize_repository() -> dict:
         else:
             sync_persona_ids = {"diya", "durjoy", "masfi"}
             for a in SEED_AGENTS:
+                if a.id in _mem.agents:
+                    _mem.agents[a.id]["storage_quota_gb"] = int(settings.agent_storage_quota_gb)
                 if a.id in sync_persona_ids and a.id in _mem.agents:
                     _mem.agents[a.id].update(
                         {

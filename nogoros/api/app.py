@@ -115,17 +115,33 @@ async def health() -> dict:
 
 @app.get("/api/bootstrap", dependencies=[Depends(verify_admin_auth)])
 async def bootstrap() -> dict:
-    counts = await get_counts()
-    agents = await list_all_agents()
-    channels = await list_channels()
-    commons_msgs = await get_channel_messages("commons", limit=60)
-    relationships = await get_top_relationships(40)
-    life_events = await get_recent_life_events(30)
-    shared_events = await get_recent_shared_file_events(30)
-    os_logs = await get_recent_os_logs(limit=40)
-    drives = await asyncio.to_thread(inspect_all_drives_for_hamza)
-    reports = await get_hamza_reports(15)
-    chats = await get_hamza_chats(40)
+    (
+        counts,
+        agents,
+        channels,
+        commons_msgs,
+        relationships,
+        life_events,
+        shared_events,
+        os_logs,
+        drives,
+        reports,
+        chats,
+        backup_status,
+    ) = await asyncio.gather(
+        get_counts(),
+        list_all_agents(),
+        list_channels(),
+        get_channel_messages("commons", limit=60),
+        get_top_relationships(40),
+        get_recent_life_events(30),
+        get_recent_shared_file_events(30),
+        get_recent_os_logs(limit=40),
+        asyncio.to_thread(inspect_all_drives_for_hamza),
+        get_hamza_reports(15),
+        get_hamza_chats(40),
+        backup_manager.get_status(),
+    )
 
     return {
         "agents": agents,
@@ -143,7 +159,7 @@ async def bootstrap() -> dict:
         "drives": drives,
         "hamza_reports": reports,
         "hamza_chats": chats,
-        "backup": await backup_manager.get_status(),
+        "backup": backup_status,
     }
 
 

@@ -196,7 +196,7 @@ def ensure_habitat_directories() -> None:
     readme = shared / "README_SHARED_HUB.txt"
     if not readme.exists():
         readme.write_text(
-            "=== COLONY SHARED STORAGE HUB (/shared · 20 GB QUOTA) ===\n"
+            f"=== COLONY SHARED STORAGE HUB (/shared · {settings.shared_storage_quota_gb} GB QUOTA) ===\n"
             "Read/write collaborative hub shared by every resident AI (including next-gen residents).\n"
             "Publish reusable libraries, CLI utilities, datasets, SQLite/DuckDB databases, news/market\n"
             "fetchers, research notes, and joint projects here. Updates are automatically detected and\n"
@@ -1531,7 +1531,7 @@ async def _exec_local_isolated(
 
 
 def inspect_all_drives_for_hamza() -> Dict[str, Any]:
-    """Read-only surveillance view across every resident's 30GB drive & the 20GB /shared Hub."""
+    """Read-only surveillance view across every resident's 2GB personal drives & the 5GB /shared Hub."""
     ensure_habitat_directories()
     quota_bytes = settings.agent_storage_quota_gb * (1024**3)
     shared_quota_bytes = settings.shared_storage_quota_gb * (1024**3)

@@ -106,7 +106,7 @@ services:
       - habitat_lan_net
 
   # ==========================================================================
-  # 4B. UBUNTU 24.04 LTS WORKSTATIONS — All Other 10 AI Residents (root, 30 GB)
+  # 4B. UBUNTU 24.04 LTS WORKSTATIONS — All Other 10 AI Residents (root, 2 GB)
   # ==========================================================================
   linux-diya:
     build:
@@ -272,9 +272,9 @@ services:
       VERSION: ${WIN_SERVER_IMAGE_VERSION:-2025}
       EDITION: "Datacenter Evaluation (Server Core — Headless, No GUI)"
       CPU_CORES: ${WIN_SERVER_CPUS:-3}
-      RAM_SIZE: ${WIN_SERVER_RAM:-8G}
+      RAM_SIZE: ${WIN_SERVER_RAM:-6G}
       RAM_CHECK: "N"
-      DISK_SIZE: ${WIN_SERVER_DISK_SIZE:-140G}
+      DISK_SIZE: ${WIN_SERVER_DISK_SIZE:-80G}
       USERNAME: ${WIN_SERVER_ADMIN_USER:-nogoros-admin}
       PASSWORD: ${WIN_SERVER_ADMIN_PASSWORD:-change_me_win2025_lab_password}
       LANGUAGE: "English"
@@ -288,7 +288,7 @@ services:
     cap_add:
       - NET_ADMIN
     cpus: ${WIN_SERVER_CPUS:-3}
-    mem_limit: ${WIN_SERVER_RAM_LIMIT:-10g}
+    mem_limit: ${WIN_SERVER_RAM_LIMIT:-7g}
     volumes:
       - /mnt/babel-data/habitat/windows_server:/storage
       - /mnt/babel-data/habitat/windows_server/agents:/win_agents
@@ -296,6 +296,7 @@ services:
       - ./infra/windows-server:/oem:ro
     networks:
       habitat_lan_net:
+        ipv4_address: 172.29.0.100
         aliases:
           - winserver
     # Air-gapped from control_plane_net (cannot reach postgres19:5432 or host .env)

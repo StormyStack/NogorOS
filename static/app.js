@@ -282,6 +282,7 @@ function connectSse() {
   es.addEventListener('os_command', (e) => {
     const log = JSON.parse(e.data);
     state.osLogs.unshift(log);
+    if (state.osLogs.length > 200) state.osLogs.length = 200;
     state.counts.os_actions += 1;
     renderKpis();
     renderDrivesAndOs();
@@ -290,6 +291,7 @@ function connectSse() {
   es.addEventListener('shared_update', (e) => {
     const ev = JSON.parse(e.data);
     state.sharedEvents.unshift(ev);
+    if (state.sharedEvents.length > 150) state.sharedEvents.length = 150;
     state.counts.shared_events += 1;
     renderKpis();
     renderSharedEvents();
@@ -300,6 +302,7 @@ function connectSse() {
   es.addEventListener('life_event', (e) => {
     const ev = JSON.parse(e.data);
     state.lifeEvents.unshift(ev);
+    if (state.lifeEvents.length > 100) state.lifeEvents.length = 100;
     state.counts.life_events += 1;
     renderLifeEvents();
   });
@@ -571,9 +574,12 @@ function renderDrivesAndOs() {
     const wCard = document.getElementById('windowsLabCard');
     if (wCard) {
       const wFiles = (wl.files || []).slice(0, 10).map((f) => f.path).join(', ') || 'Ready for PowerShell provisioning';
+      const hermesBadge = wl.hermes_copilot_enabled
+        ? ` <span class="os-tag os-kali" style="margin-top:0">HERMES CI/CD :${wl.hermes_gateway_port || 8642}</span>`
+        : '';
       wCard.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <span><strong>${esc(wl.hostname)}</strong> <span class="os-tag os-windows" style="margin-top:0">WIN2025 CORE · NO GUI</span></span>
+          <span><strong>${esc(wl.hostname)}</strong> <span class="os-tag os-windows" style="margin-top:0">WIN2025 CORE · NO GUI</span>${hermesBadge}</span>
           <span class="muted-meta">${wl.vcpu} vCPU · ${wl.ram_gb} GB RAM · ${wl.used_mb} MB / ${wl.quota_gb} GB</span>
         </div>
         <div style="color:#a1a1aa;font-size:11.5px;margin-top:5px">${esc(wl.edition)} · ${esc(wl.license)}</div>

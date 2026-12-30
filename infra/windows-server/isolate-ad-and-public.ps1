@@ -486,9 +486,12 @@ if (Test-Path $appsGitDir) {
     $hooksDir = Join-Path $appsGitDir "hooks"
     New-Item -ItemType Directory -Path $hooksDir -Force -ErrorAction SilentlyContinue | Out-Null
     $preCommitPath = Join-Path $hooksDir "pre-commit"
-    $preCommitBody = "#!/bin/sh`nif git diff --cached --name-only | grep -qi 'bankweb'; then`n  echo 'BLOCKED: BankWeb is permanently banned.' >&2`n  exit 1`nfi`nif ls C:/WinServer/public/Apps/ColonyApp/*.csproj >/dev/null 2>&1; then`n  dotnet build C:/WinServer/public/Apps/ColonyApp --nologo -v q || exit 1`nfi`nexit 0`n"
+    $preCommitBody = "#!/bin/sh`nif git diff --cached --name-only --diff-filter=ACMR | grep -qi 'bankweb'; then`n  echo 'BLOCKED: BankWeb is permanently banned.' >&2`n  exit 1`nfi`nif ls C:/WinServer/public/Apps/ColonyApp/*.csproj >/dev/null 2>&1; then`n  dotnet build C:/WinServer/public/Apps/ColonyApp --nologo -v q || exit 1`nfi`nexit 0`n"
     $asciiNoBomHook = New-Object System.Text.ASCIIEncoding
     [System.IO.File]::WriteAllText($preCommitPath, $preCommitBody, $asciiNoBomHook)
+    $postCommitPath = Join-Path $hooksDir "post-commit"
+    $postCommitBody = "#!/bin/sh`ngit rev-parse HEAD > C:/WinServer/public/Logs/.ci_trigger 2>/dev/null || true`nexit 0`n"
+    [System.IO.File]::WriteAllText($postCommitPath, $postCommitBody, $asciiNoBomHook)
     icacls $appsGitDir /reset /T /Q | Out-Null
 }
 
@@ -535,10 +538,10 @@ try {
     $conn = New-Object System.Data.SqlClient.SqlConnection("Server=.\SQLEXPRESS;Database=master;Integrated Security=True;Encrypt=False;TrustServerCertificate=True;Connection Timeout=10;")
     $conn.Open()
 
-    # Harden xp_cmdshell off
+    # Harden xp_cmdshell off & cap SQL Server Express buffer pool to 1024 MB (1 GB) for 6 GB WinServer RAM profile
     try {
         $cmdCfg = $conn.CreateCommand()
-        $cmdCfg.CommandText = "EXEC sp_configure 'show advanced options', 1; RECONFIGURE; EXEC sp_configure 'xp_cmdshell', 0; RECONFIGURE;"
+        $cmdCfg.CommandText = "EXEC sp_configure 'show advanced options', 1; RECONFIGURE; EXEC sp_configure 'xp_cmdshell', 0; RECONFIGURE; EXEC sp_configure 'max server memory (MB)', 1024; RECONFIGURE;"
         [void]$cmdCfg.ExecuteNonQuery()
     } catch {}
 

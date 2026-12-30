@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================================
 # NOGOROS (v5.0 PYTHON) — AZURE VM PROVISIONING SCRIPT
-# Target: Ubuntu 24.04 LTS (8 vCPU, 16 GB RAM) + 512 GB Data Disk + Public IP
+# Target: Ubuntu 24.04 LTS (8 vCPU, 16 GB RAM) + 160 GiB Data Disk + Public IP
 # ============================================================================
 set -euo pipefail
 
@@ -30,44 +30,117 @@ fi
 sysctl -w vm.swappiness=15 >/dev/null 2>&1 || true
 grep -q '^vm.swappiness=' /etc/sysctl.conf || echo 'vm.swappiness=15' >> /etc/sysctl.conf
 
-echo "[2/6] Preparing /mnt/babel-data (mount attached 512 GB Azure Managed SSD here)..."
+echo "[2/6] Preparing /mnt/babel-data (mount attached 160 GiB Azure Managed SSD here)..."
 mkdir -p "${DATA_ROOT}/pg19" "${DATA_ROOT}/backups" "${DATA_ROOT}/backups/windows_server" "${HABITAT_ROOT}/shared" "${HABITAT_ROOT}/windows_server" "${SPARSE_IMAGES_DIR}"
 
-echo "[3/6] Provisioning 30 GB thin-provisioned ext4 personal drives for all 12 Linux AI agents (2 Kali + 10 Ubuntu)..."
+echo "[3/6] Provisioning 2 GB thin-provisioned ext4 personal drives for all 12 Linux AI agents (2 Kali + 10 Ubuntu)..."
 for agent in "${LINUX_AGENTS[@]}"; do
-  IMG="${SPARSE_IMAGES_DIR}/${agent}_30g.img"
+  IMG="${SPARSE_IMAGES_DIR}/${agent}_2g.img"
+  OLD_IMG="${SPARSE_IMAGES_DIR}/${agent}_30g.img"
   MNT="${HABITAT_ROOT}/agents/${agent}"
   mkdir -p "${MNT}"
-  if [ ! -f "${IMG}" ]; then
-    truncate -s 30G "${IMG}"
+  # Safely migrate legacy 30 GB image to 2 GB when unmounted / stoppable without losing agent files
+  if [ ! -f "${IMG}" ] && [ -f "${OLD_IMG}" ]; then
+    TMP_MIG="${SPARSE_IMAGES_DIR}/.mig_${agent}"
+    rm -rf "${TMP_MIG}" && mkdir -p "${TMP_MIG}"
+    if mountpoint -q "${MNT}"; then
+      cp -a "${MNT}/." "${TMP_MIG}/" 2>/dev/null || true
+      if umount "${MNT}" 2>/dev/null; then
+        truncate -s 2G "${IMG}"
+        mkfs.ext4 -F "${IMG}" >/dev/null
+        mount -o loop "${IMG}" "${MNT}"
+        cp -a "${TMP_MIG}/." "${MNT}/" 2>/dev/null || true
+        rm -f "${OLD_IMG}"
+      fi
+    else
+      TMP_OLD_MNT="${SPARSE_IMAGES_DIR}/.old_mnt_${agent}"
+      mkdir -p "${TMP_OLD_MNT}"
+      if mount -o loop "${OLD_IMG}" "${TMP_OLD_MNT}" 2>/dev/null; then
+        cp -a "${TMP_OLD_MNT}/." "${TMP_MIG}/" 2>/dev/null || true
+        umount "${TMP_OLD_MNT}" 2>/dev/null || true
+      fi
+      rmdir "${TMP_OLD_MNT}" 2>/dev/null || true
+      truncate -s 2G "${IMG}"
+      mkfs.ext4 -F "${IMG}" >/dev/null
+      mount -o loop "${IMG}" "${MNT}"
+      cp -a "${TMP_MIG}/." "${MNT}/" 2>/dev/null || true
+      rm -f "${OLD_IMG}"
+    fi
+    rm -rf "${TMP_MIG}"
+  fi
+  if [ ! -f "${IMG}" ] && [ ! -f "${OLD_IMG}" ]; then
+    truncate -s 2G "${IMG}"
     mkfs.ext4 -F "${IMG}" >/dev/null
   fi
   if ! mountpoint -q "${MNT}"; then
-    mount -o loop "${IMG}" "${MNT}"
+    if [ -f "${IMG}" ]; then
+      mount -o loop "${IMG}" "${MNT}"
+    elif [ -f "${OLD_IMG}" ]; then
+      mount -o loop "${OLD_IMG}" "${MNT}"
+    fi
   fi
   mkdir -p "${MNT}/workspace" "${MNT}/downloads" "${MNT}/notes"
 done
 
-echo "[4/6] Provisioning 20 GB Shared LAN Commons volume..."
-SHARED_IMG="${SPARSE_IMAGES_DIR}/shared_20g.img"
-if [ ! -f "${SHARED_IMG}" ]; then
-  truncate -s 20G "${SHARED_IMG}"
+echo "[4/6] Provisioning 5 GB Shared LAN Commons volume..."
+SHARED_IMG="${SPARSE_IMAGES_DIR}/shared_5g.img"
+OLD_SHARED_IMG="${SPARSE_IMAGES_DIR}/shared_20g.img"
+SHARED_MNT="${HABITAT_ROOT}/shared"
+if [ ! -f "${SHARED_IMG}" ] && [ -f "${OLD_SHARED_IMG}" ]; then
+  TMP_SH="${SPARSE_IMAGES_DIR}/.mig_shared"
+  rm -rf "${TMP_SH}" && mkdir -p "${TMP_SH}"
+  if mountpoint -q "${SHARED_MNT}"; then
+    cp -a "${SHARED_MNT}/." "${TMP_SH}/" 2>/dev/null || true
+    if umount "${SHARED_MNT}" 2>/dev/null; then
+      truncate -s 5G "${SHARED_IMG}"
+      mkfs.ext4 -F "${SHARED_IMG}" >/dev/null
+      mount -o loop "${SHARED_IMG}" "${SHARED_MNT}"
+      cp -a "${TMP_SH}/." "${SHARED_MNT}/" 2>/dev/null || true
+      rm -f "${OLD_SHARED_IMG}"
+    fi
+  else
+    TMP_OLD_SH="${SPARSE_IMAGES_DIR}/.old_mnt_shared"
+    mkdir -p "${TMP_OLD_SH}"
+    if mount -o loop "${OLD_SHARED_IMG}" "${TMP_OLD_SH}" 2>/dev/null; then
+      cp -a "${TMP_OLD_SH}/." "${TMP_SH}/" 2>/dev/null || true
+      umount "${TMP_OLD_SH}" 2>/dev/null || true
+    fi
+    rmdir "${TMP_OLD_SH}" 2>/dev/null || true
+    truncate -s 5G "${SHARED_IMG}"
+    mkfs.ext4 -F "${SHARED_IMG}" >/dev/null
+    mount -o loop "${SHARED_IMG}" "${SHARED_MNT}"
+    cp -a "${TMP_SH}/." "${SHARED_MNT}/" 2>/dev/null || true
+    rm -f "${OLD_SHARED_IMG}"
+  fi
+  rm -rf "${TMP_SH}"
+fi
+if [ ! -f "${SHARED_IMG}" ] && [ ! -f "${OLD_SHARED_IMG}" ]; then
+  truncate -s 5G "${SHARED_IMG}"
   mkfs.ext4 -F "${SHARED_IMG}" >/dev/null
 fi
-if ! mountpoint -q "${HABITAT_ROOT}/shared"; then
-  mount -o loop "${SHARED_IMG}" "${HABITAT_ROOT}/shared"
+if ! mountpoint -q "${SHARED_MNT}"; then
+  if [ -f "${SHARED_IMG}" ]; then
+    mount -o loop "${SHARED_IMG}" "${SHARED_MNT}"
+  elif [ -f "${OLD_SHARED_IMG}" ]; then
+    mount -o loop "${OLD_SHARED_IMG}" "${SHARED_MNT}"
+  fi
 fi
 
-echo "[5/7] Provisioning 140 GB thin-provisioned storage for headless Windows Server 2025 Datacenter Core lab..."
-WIN_IMG="${SPARSE_IMAGES_DIR}/windows_server_140g.img"
+echo "[5/7] Provisioning 80 GB thin-provisioned storage for headless Windows Server 2025 Datacenter Core lab..."
+WIN_IMG="${SPARSE_IMAGES_DIR}/windows_server_80g.img"
+OLD_WIN_IMG="${SPARSE_IMAGES_DIR}/windows_server_140g.img"
 WIN_MNT="${HABITAT_ROOT}/windows_server"
 mkdir -p "${WIN_MNT}"
-if [ ! -f "${WIN_IMG}" ]; then
-  truncate -s 140G "${WIN_IMG}"
+if [ ! -f "${WIN_IMG}" ] && [ ! -f "${OLD_WIN_IMG}" ]; then
+  truncate -s 80G "${WIN_IMG}"
   mkfs.ext4 -F "${WIN_IMG}" >/dev/null
 fi
 if ! mountpoint -q "${WIN_MNT}"; then
-  mount -o loop "${WIN_IMG}" "${WIN_MNT}"
+  if [ -f "${WIN_IMG}" ]; then
+    mount -o loop "${WIN_IMG}" "${WIN_MNT}"
+  elif [ -f "${OLD_WIN_IMG}" ]; then
+    mount -o loop "${OLD_WIN_IMG}" "${WIN_MNT}"
+  fi
 fi
 mkdir -p "${WIN_MNT}/lab" "${WIN_MNT}/scripts" "${WIN_MNT}/exports" "${WIN_MNT}/logs"
 
