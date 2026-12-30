@@ -463,13 +463,15 @@ Set-StrictDirectoryAcl -Path "C:\WinServer\public" -AccessRules @(
     @{ Identity = "$acctPrefix\WinServerAgents"; Rights = "Modify"; Inherit = $InheritAll; Propagate = $PropNone }
 )
 
-# Keep C:\WinServer\public\bin ReadAndExecute-only for WinServerAgents so ask-hermes CLI cannot be tampered with
-if (Test-Path "C:\WinServer\public\bin") {
-    Set-StrictDirectoryAcl -Path "C:\WinServer\public\bin" -AccessRules @(
-        @{ Identity = "NT AUTHORITY\SYSTEM"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone },
-        @{ Identity = "BUILTIN\Administrators"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone },
-        @{ Identity = "$acctPrefix\WinServerAgents"; Rights = "ReadAndExecute"; Inherit = $InheritAll; Propagate = $PropNone }
-    )
+# Keep C:\WinServer\public\bin & hermes_cli ReadAndExecute-only for WinServerAgents so ask-hermes CLI/token cannot be tampered with
+foreach ($roPub in @("C:\WinServer\public\bin", "C:\WinServer\public\hermes_cli")) {
+    if (Test-Path $roPub) {
+        Set-StrictDirectoryAcl -Path $roPub -AccessRules @(
+            @{ Identity = "NT AUTHORITY\SYSTEM"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone },
+            @{ Identity = "BUILTIN\Administrators"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone },
+            @{ Identity = "$acctPrefix\WinServerAgents"; Rights = "ReadAndExecute"; Inherit = $InheritAll; Propagate = $PropNone }
+        )
+    }
 }
 
 # Install Git pre-commit build gate in C:\WinServer\public\Apps\.git so broken C# never commits

@@ -47,6 +47,7 @@ $HermesHome   = Join-Path $InstallRoot ".hermes"
 $HermesAppDir = Join-Path $InstallRoot "app"
 $HermesLogDir = Join-Path $InstallRoot "logs"
 $PublicBinDir = "C:\WinServer\public\bin"
+$PublicCliDir = "C:\WinServer\public\hermes_cli"
 $PublicLogDir = "C:\WinServer\public\Logs"
 $PublicApps   = "C:\WinServer\public\Apps"
 
@@ -86,7 +87,7 @@ foreach ($d in @($InstallRoot, $HermesHome, $HermesAppDir, $HermesLogDir, (Join-
 }
 Set-LockedAdminAcl -Path $InstallRoot
 
-foreach ($pubDir in @("C:\WinServer\public", $PublicBinDir, $PublicLogDir, $PublicApps)) {
+foreach ($pubDir in @("C:\WinServer\public", $PublicBinDir, $PublicCliDir, $PublicLogDir, $PublicApps)) {
     if (-not (Test-Path $pubDir)) {
         New-Item -ItemType Directory -Path $pubDir -Force | Out-Null
     }
@@ -226,6 +227,7 @@ Write-Output "[4/7] Configuring Hermes SOUL.md, config.yaml, and air-gapped .env
 
 $tokenFileAdmin  = Join-Path $HermesHome "lan_gateway.token"
 $tokenFilePublic = Join-Path $PublicBinDir ".hermes_lan_token"
+$tokenFileSync   = Join-Path $PublicCliDir "lan_token.txt"
 $lanToken = ""
 if ($env:NOGOROS_HERMES_GATEWAY_TOKEN -and $env:NOGOROS_HERMES_GATEWAY_TOKEN.Trim()) {
     $lanToken = $env:NOGOROS_HERMES_GATEWAY_TOKEN.Trim()
@@ -240,6 +242,7 @@ if (-not $lanToken) {
 }
 [System.IO.File]::WriteAllText($tokenFileAdmin, $lanToken, $AsciiNoBom)
 [System.IO.File]::WriteAllText($tokenFilePublic, $lanToken, $AsciiNoBom)
+[System.IO.File]::WriteAllText($tokenFileSync, $lanToken, $AsciiNoBom)
 
 # Merge existing keys from C:\WinServer\Hermes\.hermes\.env with any control-plane injected keys
 $hermesEnvPath = Join-Path $HermesHome ".env"
@@ -521,6 +524,7 @@ $watchdogTemplate = @'
 $ErrorActionPreference = "Continue"
 $Port = __GATEWAY_PORT__
 $StatusFile = "C:\WinServer\public\Logs\hermes_status.md"
+$StatusSyncFile = "C:\WinServer\public\hermes_status.md"
 
 # 1. Ensure HermesAgentGateway Scheduled Task is running if port is not listening
 $listening = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
@@ -584,6 +588,7 @@ $mdLines = @(
 $md = ($mdLines -join "`r`n") + "`r`n"
 New-Item -ItemType Directory -Path (Split-Path $StatusFile -Parent) -Force -ErrorAction SilentlyContinue | Out-Null
 [System.IO.File]::WriteAllText($StatusFile, $md, (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText($StatusSyncFile, $md, (New-Object System.Text.UTF8Encoding($false)))
 '@
 $watchdogBody = $watchdogTemplate.Replace("__GATEWAY_PORT__", "$GatewayPort")
 [System.IO.File]::WriteAllText($watchdogPath, $watchdogBody, $Utf8NoBom)
@@ -621,7 +626,9 @@ $hostAddr = if ($env:HERMES_GATEWAY_HOST) { $env:HERMES_GATEWAY_HOST } else { "1
 
 $token = ""
 foreach ($tp in @(
+    "C:\WinServer\public\hermes_cli\lan_token.txt",
     "C:\WinServer\public\bin\.hermes_lan_token",
+    "/shared/hermes_cli/lan_token.txt",
     "/shared/bin/.hermes_lan_token"
 )) {
     if (Test-Path $tp) {
@@ -698,7 +705,11 @@ try {
             $binAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($rx, "ReadAndExecute", $InheritAll, $PropNone, "Allow")))
         } catch {}
     }
-    Set-Acl -Path $PublicBinDir -AclObject $binAcl
+    foreach ($roDir in @($PublicBinDir, $PublicCliDir)) {
+        if (Test-Path $roDir) {
+            Set-Acl -Path $roDir -AclObject $binAcl
+        }
+    }
 } catch {
     Write-Output "public\bin ACL note: $($_.Exception.Message)"
 }

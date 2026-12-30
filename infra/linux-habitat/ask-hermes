@@ -21,7 +21,9 @@ def _load_lan_token() -> str:
     if env_tok:
         return env_tok
     for candidate in (
+        Path("/shared/hermes_cli/lan_token.txt"),
         Path("/shared/bin/.hermes_lan_token"),
+        Path("C:/WinServer/public/hermes_cli/lan_token.txt"),
         Path("C:/WinServer/public/bin/.hermes_lan_token"),
     ):
         try:
@@ -94,14 +96,14 @@ def main() -> int:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
         print(
             f"Hermes Gateway ({host}:{port}) HTTP {exc.code}: {detail}. "
-            "Check /shared/Logs/hermes_status.md.",
+            "Check /shared/hermes_status.md.",
             file=sys.stderr,
         )
         return 1
     except Exception as exc:
         print(
             f"Hermes Gateway ({host}:{port}) unreachable: {exc}. "
-            "Check /shared/Logs/hermes_status.md.",
+            "Check /shared/hermes_status.md.",
             file=sys.stderr,
         )
         return 1

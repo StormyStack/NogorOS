@@ -1065,6 +1065,11 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 rafi, r"C:\WinServer\public\bin\ask-hermes.ps1", "tamper", target="windows"
             )
         )
+        self.assertIsNotNone(
+            _validate_write_path_safety(
+                rafi, r"C:\WinServer\public\hermes_cli\lan_token.txt", "tamper", target="windows"
+            )
+        )
 
         # 2. Invoking `ask-hermes` from Windows PowerShell or Linux bash is allowed for all residents
         self.assertIsNone(
@@ -1136,10 +1141,13 @@ class TestNogorOSArchitecture(unittest.TestCase):
             settings.habitat_mode = "azure_cluster"
             os_gateway._win_hermes_setup_done = False
             try:
-                with patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec):
+                with patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec), \
+                     patch("nogoros.habitat.os_gateway.sync_shared_from_windows") as mock_sync:
+                    mock_sync.return_value = {"pulled": 2}
                     ok = await os_gateway.ensure_windows_hermes_agent()
                     self.assertTrue(ok)
                     self.assertTrue(os_gateway._win_hermes_setup_done)
+                    mock_sync.assert_called_once()
             finally:
                 settings.habitat_mode = orig_mode
                 os_gateway._win_hermes_setup_done = orig_done

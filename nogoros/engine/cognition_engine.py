@@ -507,7 +507,7 @@ Return STRICT JSON:
         f"\n- **Privileged Hermes Co-Pilot (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
         "**Hermes Agent** runs on `winserver` with full `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to help ALL 12 agents! "
         "Run `ask-hermes \"<your exact IIS :8080 / AppPool / Windows Service / Event Viewer / .NET 11 / SQL Express troubleshooting or repair request>\"` "
-        "from EITHER Windows PowerShell (`target: \"windows\"`) OR Linux bash (`target: \"linux\"`), and check `C:\\WinServer\\public\\Logs\\hermes_status.md` (`/shared/Logs/hermes_status.md`) for live health."
+        "from EITHER Windows PowerShell (`target: \"windows\"`) OR Linux bash (`target: \"linux\"`), and check `C:\\WinServer\\public\\hermes_status.md` (`/shared/hermes_status.md`) for live health."
         if settings.hermes_enabled
         else ""
     )

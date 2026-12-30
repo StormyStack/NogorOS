@@ -389,10 +389,10 @@ def _validate_write_path_safety(
                     "Permission denied: Windows write_path must be inside C:\\WinServer\\public\\ "
                     f"or your private C:\\WinServer\\Agents\\{agent.id}\\ folder."
                 )
-        if low.startswith("c:/winserver/public/bin/"):
+        if low.startswith(("c:/winserver/public/bin/", "c:/winserver/public/hermes_cli/")):
             return (
-                "Permission denied: C:\\WinServer\\public\\bin\\ holds system-managed CLI binaries "
-                "(e.g. ask-hermes) and is read/execute-only for agents."
+                "Permission denied: C:\\WinServer\\public\\bin\\ and hermes_cli\\ hold system-managed CLI binaries "
+                "(e.g. ask-hermes) and are read/execute-only for agents."
             )
         if low.startswith("c:/winserver/public/apps/live/") and Path(low).suffix in (".cs", ".csproj"):
             return (
@@ -1004,6 +1004,7 @@ async def ensure_windows_hermes_agent() -> bool:
         )
         if res.get("exit_code") == 0 and "HERMES_AGENT_PRIVILEGED_READY" in (res.get("stdout") or ""):
             _win_hermes_setup_done = True
+            await sync_shared_from_windows()
             return True
         logger.warning(
             "WinServer Hermes setup script returned exit=%s stderr=%s",
