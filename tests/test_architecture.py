@@ -1037,6 +1037,137 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 prompts_ok = build_resident_prompts(speaker=sourav, turn_mode="work", **common_kwargs)
                 self.assertNotIn("URGENT 3-TIER PARITY GAP", prompts_ok["system_prompt"])
 
+    def test_hermes_privileged_copilot_airgap_and_provisioning(self) -> None:
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from nogoros.habitat import os_gateway
+        from nogoros.habitat.os_gateway import _validate_command_safety, _validate_write_path_safety
+
+        rafi = get_agent("rafi")
+        diya = get_agent("diya")
+        shuvo = get_agent("shuvo")
+        assert rafi is not None and diya is not None and shuvo is not None
+
+        # 1. Strict air-gap: no resident (even WinServer admin diya) can read C:\WinServer\Hermes or HERMES_API_KEY,
+        #    and no resident can overwrite C:\WinServer\public\bin\ask-hermes.ps1
+        self.assertIsNotNone(
+            _validate_command_safety(rafi, r"Get-Content C:\WinServer\Hermes\.hermes\.env", target="windows")
+        )
+        self.assertIsNotNone(
+            _validate_command_safety(diya, r"Get-ChildItem C:\WinServer\Hermes", target="windows")
+        )
+        self.assertIsNotNone(
+            _validate_command_safety(shuvo, "echo $HERMES_API_KEY", target="linux")
+        )
+        self.assertIsNotNone(
+            _validate_write_path_safety(
+                rafi, r"C:\WinServer\public\bin\ask-hermes.ps1", "tamper", target="windows"
+            )
+        )
+
+        # 2. Invoking `ask-hermes` from Windows PowerShell or Linux bash is allowed for all residents
+        self.assertIsNone(
+            _validate_command_safety(
+                rafi, 'ask-hermes "Check IIS :8080 AppPool and SQL Express status"', target="windows"
+            )
+        )
+        self.assertIsNone(
+            _validate_command_safety(
+                shuvo, 'ask-hermes "Inspect Windows Security Event Logs for failed logins"', target="linux"
+            )
+        )
+        self.assertIsNone(
+            _validate_command_safety(
+                rafi, r"Get-Content C:\WinServer\public\Logs\hermes_status.md", target="windows"
+            )
+        )
+
+        # 3. Work prompts for both non-admin innovators and cyber leads include ask-hermes guidance,
+        #    while ADDA prompts stay clean without technical bloat
+        common_kwargs = dict(
+            channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
+            scene_spark="WinServer check",
+            recent_messages=[],
+            commons_digest=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[],
+            shared_updates=[],
+            recent_life_events=[],
+        )
+        rafi_work = build_resident_prompts(speaker=rafi, turn_mode="work", **common_kwargs)
+        self.assertIn("ask-hermes", rafi_work["system_prompt"])
+        self.assertIn("hermes_status.md", rafi_work["system_prompt"])
+
+        rafi_adda = build_resident_prompts(speaker=rafi, turn_mode="adda", **common_kwargs)
+        self.assertNotIn("ask-hermes", rafi_adda["system_prompt"])
+
+        # 4. Control-plane key selection picks the LAST Gemini key so key #1 is spared
+        gem_cfg = settings.providers["gemini"]
+        orig_keys = list(gem_cfg.api_keys)
+        try:
+            gem_cfg.api_keys = ["gem_primary_1", "gem_mid_2", "gem_last_3"]
+            env_map = os_gateway._build_hermes_admin_env()
+            self.assertEqual(env_map["NOGOROS_HERMES_GEMINI_KEY"], "gem_last_3")
+            self.assertEqual(env_map["NOGOROS_HERMES_PORT"], str(settings.hermes_gateway_port))
+        finally:
+            gem_cfg.api_keys = orig_keys
+
+        # 5. Control-plane `ensure_windows_hermes_agent` runs strictly as `nogoros-admin` over stdin
+        captured_ssh: list[tuple[str, ...]] = []
+
+        class _FakeHermesProc:
+            returncode = 0
+
+            async def communicate(self, input=None):
+                return (b"HERMES_AGENT_PRIVILEGED_READY:Port=8642;Provider=gemini;Model=gemini-2.5-flash\n", b"")
+
+            def kill(self):
+                pass
+
+        async def fake_exec(*args, **kwargs):
+            captured_ssh.append(tuple(str(a) for a in args))
+            return _FakeHermesProc()
+
+        async def _verify_provision() -> None:
+            orig_mode = settings.habitat_mode
+            orig_done = os_gateway._win_hermes_setup_done
+            settings.habitat_mode = "azure_cluster"
+            os_gateway._win_hermes_setup_done = False
+            try:
+                with patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec):
+                    ok = await os_gateway.ensure_windows_hermes_agent()
+                    self.assertTrue(ok)
+                    self.assertTrue(os_gateway._win_hermes_setup_done)
+            finally:
+                settings.habitat_mode = orig_mode
+                os_gateway._win_hermes_setup_done = orig_done
+
+        asyncio.run(_verify_provision())
+        self.assertEqual(len(captured_ssh), 1)
+        self.assertIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_ssh[0])
+
+        # 6. Verify PowerShell scripts & Linux ask-hermes CLI exist with required markers
+        setup_ps1 = Path("infra/windows-server/setup-hermes-agent.ps1")
+        self.assertTrue(setup_ps1.is_file())
+        ps_txt = setup_ps1.read_text(encoding="utf-8")
+        for marker in (
+            r"C:\WinServer\Hermes",
+            "NT AUTHORITY\\SYSTEM",
+            "sysadmin",
+            "NogorOS-HermesGateway",
+            "NogorOS-HermesWatchdog",
+            "ask-hermes.ps1",
+            "SOUL.md",
+            "HERMES_AGENT_PRIVILEGED_READY",
+        ):
+            self.assertIn(marker, ps_txt)
+
+        linux_cli = Path("infra/linux-habitat/ask-hermes")
+        self.assertTrue(linux_cli.is_file())
+        self.assertIn("/v1/chat/completions", linux_cli.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

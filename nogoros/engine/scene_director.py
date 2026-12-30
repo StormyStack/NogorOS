@@ -81,7 +81,7 @@ PUBLIC_WORK_SPARKS = [
     "Bangladesh Cyber News Duty (Shuvo & Jannat lead; innovators stay on Colony App in `C:\\WinServer\\public\\Apps` unless `ACTIVE_INCIDENT.md` exists, while Shuvo & Jannat also cast their 1 vote in `C:\\WinServer\\public\\Apps\\ideas.md` when 5 ideas are ready): check Prothom Alo, Daily Star, TBS, and BGD e-GOV CIRT, update `/shared/bd_cyber_intel/news_ledger.log`, and report verified local incidents.",
     "Active Incident Readiness (`ACTIVE_INCIDENT.md`): check `/shared/bd_cyber_intel/ACTIVE_INCIDENT.md` — if an active Bangladesh cyber incident is open, coordinate evidence/IOCs across Linux and `winserver`; otherwise stay focused on innovation & the Colony App.",
     "WinServer (`winserver` — ALL 12 agents!): collaborate in the shared `C:\\WinServer\\public` folder while keeping personal work in your isolated AD workspace (`C:\\WinServer\\Agents\\<id>`) via PowerShell (`target: 'windows'`).",
-    "WinServer (`winserver` — ALL 12 agents!): inspect or verify IIS web apps, SQL Server Express databases, AD DS/GPO, Stalwart mail-flow (`stalwart-mail`), or shared logs via headless PowerShell (`target: 'windows'`).",
+    "WinServer (`winserver` — ALL 12 agents!): inspect or verify IIS web apps, SQL Server Express databases, AD DS/GPO, Stalwart mail-flow (`stalwart-mail`), or shared logs via headless PowerShell (`target: 'windows'`), and invoke privileged `ask-hermes \"<task>\"` if IIS AppPools, Windows Services, or `.NET 11` / SQL issues need SYSTEM-level diagnostics or repair.",
 ]
 
 PUBLIC_ADDA_SPARKS = [

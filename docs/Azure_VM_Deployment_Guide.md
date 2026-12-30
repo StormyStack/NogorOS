@@ -77,6 +77,10 @@ sudo docker compose up -d --build
   ```bash
   sudo docker exec nogoros_core_python python -c "import asyncio; from pathlib import Path; from nogoros.habitat.os_gateway import _exec_admin_windows_script_stdin; r = asyncio.run(_exec_admin_windows_script_stdin(Path('/app/infra/windows-server/isolate-ad-and-public.ps1').read_text())); print(r['stdout'] or r['stderr'])"
   ```
+  - **Privileged Hermes Agent Co-Pilot (`C:\WinServer\Hermes`, Port `:8642`):** `winserver`-এ ফুল `NT AUTHORITY\SYSTEM` ও SQL `sysadmin` প্রিভিলেজসহ **Hermes Agent** স্বয়ংক্রিয়ভাবে প্রভিশন হয় (LLM API key সম্পূর্ণ এয়ার-গ্যাপড, এজেন্টরা দেখতে পায় না)। ১২ জন এজেন্টের যে কেউ Windows PowerShell বা Linux কন্টেইনার থেকে `ask-hermes "<request>"` চালিয়ে IIS `:8080` AppPool রিস্টার্ট, Windows Event Log, `.NET 11.0` বিল্ড/পাবলিশ লক বা `.\SQLEXPRESS` ডিবাগ করিয়ে নিতে পারে। ম্যানুয়ালি Hermes প্রভিশন/ভেরিফাই করতে:
+  ```bash
+  sudo docker exec nogoros_core_python python -c "import asyncio; from nogoros.habitat.os_gateway import ensure_windows_hermes_agent; print('HERMES_READY:', asyncio.run(ensure_windows_hermes_agent()))"
+  ```
 - **১টি Shared `Stalwart Mail Server` (`stalwartlabs/mail-server:v0.11.8`, কন্টেইনার `nogoros_stalwart_mail` / হোস্টনেম `stalwart-mail` ও `mail.winserver.local`)** — `habitat_lan_net`-এ এয়ার-গ্যাপড (PostgreSQL বা `.env`-এ অ্যাক্সেস নেই), `/mnt/babel-data/stalwart` ভলিউমে পারসিস্টেড; সব ১২টি Linux কন্টেইনার ও `winserver` থেকে SMTP (`:587`), IMAP (`:143`) ও JMAP (`:8080/jmap/`) অ্যাক্সেসযোগ্য এবং `mail_accounts` টেবিলে ম্যানেজড।
 
 ---

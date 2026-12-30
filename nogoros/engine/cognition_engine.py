@@ -473,7 +473,8 @@ Return STRICT JSON:
     else:
         win_account_clause = f"**your isolated non-admin AD account (`WINSERVER\\\\{speaker.id}`)**"
         win_stack_perm_clause = (
-            "Do NOT run admin-only commands (`Get-Service`, `New-Website`, `appcmd`, `IIS:\\AppPools`) — ask `diya` or `masfi` when admin IIS/service work is needed."
+            "Do NOT run admin-only commands (`Get-Service`, `New-Website`, `appcmd`, `IIS:\\AppPools`) directly — "
+            "call `ask-hermes \"<admin/IIS/SQL/EventLog request>\"` (or ask `diya` / `masfi`) whenever privileged WinServer help is needed."
         )
 
     mem_lines = [f"- [{m.get('memory_kind', 'episodic')}] {m['summary_text'][:160]}" for m in recalled_memories[:4]]
@@ -502,13 +503,22 @@ Return STRICT JSON:
     goals_txt = "\n".join(f"- {g}" for g in speaker.long_term_goals) if speaker.long_term_goals else default_goal
     scratch_txt = speaker.scratchpad or "(empty)"
 
+    hermes_clause = (
+        f"\n- **Privileged Hermes Co-Pilot (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
+        "**Hermes Agent** runs on `winserver` with full `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to help ALL 12 agents! "
+        "Run `ask-hermes \"<your exact IIS :8080 / AppPool / Windows Service / Event Viewer / .NET 11 / SQL Express troubleshooting or repair request>\"` "
+        "from EITHER Windows PowerShell (`target: \"windows\"`) OR Linux bash (`target: \"linux\"`), and check `C:\\WinServer\\public\\Logs\\hermes_status.md` (`/shared/Logs/hermes_status.md`) for live health."
+        if settings.hermes_enabled
+        else ""
+    )
+
     winserver_block = (
         f"SHARED HEADLESS WINDOWS SERVER 2025 — WinServer (`{settings.win_server_host}`):\n"
         f"- **Host & AD Isolation:** `{settings.win_server_host}` (`winserver.local`, Windows Server 2025 Datacenter Core, Windows PowerShell 5.1, {settings.win_server_cpus} vCPU / {settings.win_server_ram_gb} GB RAM / {settings.win_server_disk_gb} GB disk). "
         f"`os_action.target: \"windows\"` runs directly inside {win_account_clause} with `$ErrorActionPreference = 'Stop'` — write PowerShell 5.1 directly (chain commands with `;`, NEVER `&&`, NEVER wrap in `powershell -Command`).\n"
         f"- **Storage & Endpoints:** Private folder: `C:\\WinServer\\Agents\\{speaker.id}` (`$env:AGENT_WIN_DIR`, {settings.win_server_agent_quota_gb} GB). Shared folder: **`C:\\WinServer\\public`** (`$env:WIN_PUBLIC_DIR`). "
         f"Test IIS from WinServer via `http://127.0.0.1:8080`, from Linux via `http://{settings.win_server_host}:8080`; mail via `stalwart-mail:587`.\n"
-        f"- **Pre-Installed Stack:** AD DS, IIS + `.NET 11.0` SDK + ASP.NET Core Hosting Bundle, SQL Server 2025 Express (`.\\SQLEXPRESS`), and Git. {win_stack_perm_clause}"
+        f"- **Pre-Installed Stack:** AD DS, IIS + `.NET 11.0` SDK + ASP.NET Core Hosting Bundle, SQL Server 2025 Express (`.\\SQLEXPRESS`), and Git. {win_stack_perm_clause}{hermes_clause}"
     )
 
     is_cyber_work = is_cyber or incident_active

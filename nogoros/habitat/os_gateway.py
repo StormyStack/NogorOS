@@ -23,7 +23,7 @@ _FORBIDDEN_PATTERNS = [
     re.compile(
         r"(?<![A-Za-z0-9_])\.env(?![A-Za-z0-9_])"
         r"|GEMINI_API_KEY(?:_\d+|S)?|CF_API_TOKEN|GROQ_API_KEY|COHERE_API_KEY"
-        r"|OPENROUTER_API_KEY|CEREBRAS_API_KEY|ZAI_API_KEY"
+        r"|OPENROUTER_API_KEY|CEREBRAS_API_KEY|ZAI_API_KEY|HERMES_API_KEY"
         r"|WIN_SERVER_ADMIN_PASSWORD|R2_SECRET_ACCESS_KEY|ADMIN_DASHBOARD_TOKEN",
         re.IGNORECASE,
     ),
@@ -67,6 +67,8 @@ _shared_sync_lock = asyncio.Lock()
 _initial_win_sync_done = False
 _win_ad_isolation_done = False
 _win_ad_isolation_lock = asyncio.Lock()
+_win_hermes_setup_done = False
+_win_hermes_setup_lock = asyncio.Lock()
 
 
 def _file_sha256(fp: Path, max_bytes: int = 8 * 1024 * 1024) -> str:
@@ -346,6 +348,7 @@ def _validate_command_safety(
         "users/nogoros-admin",
         "winserver/backups",
         "winserver/ad",
+        "winserver/hermes",
         "programdata/ssh",
         "c:/oem",
     ):
@@ -386,6 +389,11 @@ def _validate_write_path_safety(
                     "Permission denied: Windows write_path must be inside C:\\WinServer\\public\\ "
                     f"or your private C:\\WinServer\\Agents\\{agent.id}\\ folder."
                 )
+        if low.startswith("c:/winserver/public/bin/"):
+            return (
+                "Permission denied: C:\\WinServer\\public\\bin\\ holds system-managed CLI binaries "
+                "(e.g. ask-hermes) and is read/execute-only for agents."
+            )
         if low.startswith("c:/winserver/public/apps/live/") and Path(low).suffix in (".cs", ".csproj"):
             return (
                 "Blocked: Never write .cs or .csproj source files into Apps\\live\\ — "
@@ -820,6 +828,7 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
 async def _exec_admin_windows_script_stdin(
     script_text: str,
     extra_env_agent: Optional[str] = None,
+    extra_env: Optional[Dict[str, str]] = None,
     timeout_sec: float = 120.0,
 ) -> Dict[str, Any]:
     """
@@ -828,11 +837,19 @@ async def _exec_admin_windows_script_stdin(
     """
     import base64
 
-    prefix = ""
+    prefix_parts: List[str] = []
     if extra_env_agent:
         safe_extra = re.sub(r"[^a-z0-9_]", "", extra_env_agent.lower())
         if safe_extra:
-            prefix = f"$env:NOGOROS_EXTRA_AGENT = '{safe_extra}'; "
+            prefix_parts.append(f"$env:NOGOROS_EXTRA_AGENT = '{safe_extra}'")
+    if extra_env:
+        for env_k, env_v in extra_env.items():
+            if re.match(r"^[A-Z_][A-Z0-9_]*$", env_k) and env_v:
+                b64_v = base64.b64encode(str(env_v).encode("utf-8")).decode("ascii")
+                prefix_parts.append(
+                    f"$env:{env_k} = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64_v}'))"
+                )
+    prefix = ("; ".join(prefix_parts) + "; ") if prefix_parts else ""
 
     runner = (
         f"{prefix}"
@@ -915,6 +932,87 @@ async def ensure_windows_ad_isolation(extra_agent_id: Optional[str] = None) -> b
         return False
 
 
+def _build_hermes_admin_env() -> Dict[str, str]:
+    """
+    Collects air-gapped LLM provider credentials for the privileged Hermes Agent on winserver.
+    Selects the LAST Gemini API key in the rotation pool first so Hermes barely touches key #1,
+    plus Groq / OpenRouter / Z.ai fallbacks. Passed strictly over nogoros-admin SSH (never visible to residents).
+    """
+    env_vars: Dict[str, str] = {
+        "NOGOROS_HERMES_PROVIDER": settings.hermes_provider or "gemini",
+        "NOGOROS_HERMES_MODEL": settings.hermes_model or "gemini-2.5-flash",
+        "NOGOROS_HERMES_PORT": str(settings.hermes_gateway_port),
+    }
+    gem_keys = settings.providers["gemini"].active_keys if "gemini" in settings.providers else []
+    groq_key = settings.providers["groq"].api_key if "groq" in settings.providers else ""
+    or_key = settings.providers["openrouter"].api_key if "openrouter" in settings.providers else ""
+    zai_key = settings.providers["zai"].api_key if "zai" in settings.providers else ""
+
+    if settings.hermes_api_key_override:
+        prov = (settings.hermes_provider or "gemini").lower()
+        if prov == "groq":
+            env_vars["NOGOROS_HERMES_GROQ_KEY"] = settings.hermes_api_key_override
+        elif prov == "openrouter":
+            env_vars["NOGOROS_HERMES_OPENROUTER_KEY"] = settings.hermes_api_key_override
+        elif prov == "zai":
+            env_vars["NOGOROS_HERMES_ZAI_KEY"] = settings.hermes_api_key_override
+        else:
+            env_vars["NOGOROS_HERMES_GEMINI_KEY"] = settings.hermes_api_key_override
+    if gem_keys and "NOGOROS_HERMES_GEMINI_KEY" not in env_vars:
+        env_vars["NOGOROS_HERMES_GEMINI_KEY"] = gem_keys[-1]
+    if groq_key and "NOGOROS_HERMES_GROQ_KEY" not in env_vars:
+        env_vars["NOGOROS_HERMES_GROQ_KEY"] = groq_key
+    if or_key and "NOGOROS_HERMES_OPENROUTER_KEY" not in env_vars:
+        env_vars["NOGOROS_HERMES_OPENROUTER_KEY"] = or_key
+    if zai_key and "NOGOROS_HERMES_ZAI_KEY" not in env_vars:
+        env_vars["NOGOROS_HERMES_ZAI_KEY"] = zai_key
+    return env_vars
+
+
+async def ensure_windows_hermes_agent() -> bool:
+    """Provisions and verifies the privileged SYSTEM Hermes Agent Gateway (:8642) on winserver once."""
+    global _win_hermes_setup_done
+    if not (
+        settings.habitat_mode == "azure_cluster"
+        and settings.win_server_enabled
+        and settings.hermes_enabled
+    ):
+        return True
+
+    async with _win_hermes_setup_lock:
+        if _win_hermes_setup_done:
+            return True
+
+        script_path: Optional[Path] = None
+        for cand in (
+            settings.root_dir / "infra" / "windows-server" / "setup-hermes-agent.ps1",
+            Path("/app/infra/windows-server/setup-hermes-agent.ps1"),
+        ):
+            if cand.is_file():
+                script_path = cand
+                break
+
+        if script_path is None:
+            logger.warning("setup-hermes-agent.ps1 not found; skipping Hermes provisioning on winserver.")
+            return False
+
+        script_text = script_path.read_text(encoding="utf-8")
+        res = await _exec_admin_windows_script_stdin(
+            script_text,
+            extra_env=_build_hermes_admin_env(),
+            timeout_sec=240.0,
+        )
+        if res.get("exit_code") == 0 and "HERMES_AGENT_PRIVILEGED_READY" in (res.get("stdout") or ""):
+            _win_hermes_setup_done = True
+            return True
+        logger.warning(
+            "WinServer Hermes setup script returned exit=%s stderr=%s",
+            res.get("exit_code"),
+            (res.get("stderr") or "")[:300],
+        )
+        return False
+
+
 async def _exec_azure_windows_powershell(
     cmd: str,
     agent_id: Optional[str] = None,
@@ -938,6 +1036,8 @@ async def _exec_azure_windows_powershell(
         if not safe_id:
             return {"exit_code": 126, "stdout": "", "stderr": "Invalid agent_id for isolated AD execution."}
         await ensure_windows_ad_isolation()
+        if settings.hermes_enabled:
+            await ensure_windows_hermes_agent()
         ssh_user = safe_id
         quota_bytes = settings.win_server_agent_quota_gb * (1024**3)
         is_cleanup = "1" if (
@@ -971,6 +1071,7 @@ async def _exec_azure_windows_powershell(
             "exit 122 }; "
             "$env:AGENT_WIN_DIR = $agDir; "
             "$env:WIN_PUBLIC_DIR = 'C:\\WinServer\\public'; "
+            "if ((Test-Path 'C:\\WinServer\\public\\bin') -and ($env:Path -notlike '*WinServer\\public\\bin*')) { $env:Path += ';C:\\WinServer\\public\\bin' }; "
             "if ((Test-Path 'C:\\Program Files\\Git\\cmd') -and ($env:Path -notlike '*Program Files\\Git\\cmd*')) { $env:Path += ';C:\\Program Files\\Git\\cmd' }; "
             "Set-Location -LiteralPath $agDir -ErrorAction SilentlyContinue; "
             "$ErrorActionPreference = 'Stop'; "
@@ -1369,6 +1470,8 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
             "edition": settings.win_server_edition,
             "os": "windows",
             "headless": True,
+            "hermes_copilot_enabled": settings.hermes_enabled,
+            "hermes_gateway_port": settings.hermes_gateway_port,
             "license": "Free 180-day Microsoft Evaluation ($0)",
             "vcpu": settings.win_server_cpus,
             "ram_gb": settings.win_server_ram_gb,

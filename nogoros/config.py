@@ -133,6 +133,13 @@ class AppConfig:
     )
     win_server_backup_enabled: bool = os.getenv("WIN_SERVER_BACKUP_ENABLED", "true").lower() != "false"
 
+    # Privileged Hermes Agent Co-Pilot on Windows Server 2025 Core (SYSTEM + SQL sysadmin, air-gapped keys)
+    hermes_enabled: bool = os.getenv("HERMES_ENABLED", "true").lower() != "false"
+    hermes_provider: str = os.getenv("HERMES_PROVIDER", "gemini").strip().lower()
+    hermes_model: str = os.getenv("HERMES_MODEL", "gemini-2.5-flash").strip()
+    hermes_gateway_port: int = int(os.getenv("HERMES_GATEWAY_PORT", "8642"))
+    hermes_api_key_override: str = os.getenv("HERMES_API_KEY", "").strip()
+
     @property
     def win_server_storage_dir(self) -> Path:
         return self.habitat_storage_root / "windows_server"

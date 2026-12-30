@@ -48,7 +48,7 @@ flowchart TB
         Ubuntu["10x Ubuntu 24.04 LTS (30 GB each · 10 Innovators)"]
         SharedHub[("/shared Colony Hub · 20 GB")]
         Stalwart["Stalwart Mail Server (SMTP :587 · IMAP :143 · JMAP :8080)"]
-        WinServer["Headless Windows Server 2025 Datacenter Core (AD DS · IIS :8080 · .NET 11 · SQL Express · Git)"]
+        WinServer["Headless Windows Server 2025 Datacenter Core (AD DS · IIS :8080 · .NET 11 · SQL Express · Hermes Co-Pilot :8642)"]
     end
 
     Core -->|docker exec| Kali
@@ -114,6 +114,7 @@ All Colony App research, voting, source code, Git history, and IIS deployments l
   - Every `os_action.target: "windows"` command connects over OpenSSH strictly as `<agent_id>@winserver` (never `nogoros-admin`).
   - Each agent gets a private `5 GB` workspace at `C:\WinServer\Agents\<agent_id>` (`Traverse`-only parent ACL so peers cannot list sibling folders), while **`C:\WinServer\public`** (`\\winserver\public`) is the single shared collaboration root accessible to `WinServerAgents` and `BUILTIN\IIS_IUSRS`.
 - **SQL Server 2025 Express Shared Ownership (`.\SQLEXPRESS`):** `WinServerAgents` and active `IIS AppPool\*` identities receive `dbcreator` (with `sysadmin` and `xp_cmdshell` stripped) plus `db_owner` templated in `[model]` and online user databases so any agent-created database works seamlessly across all 12 peers and IIS (`:8080`).
+- **Privileged Hermes Agent Co-Pilot (`infra/windows-server/setup-hermes-agent.ps1`):** Runs Nous Research's **Hermes Agent** natively on `winserver` under `NT AUTHORITY\SYSTEM` + SQL `sysadmin` inside the air-gapped `C:\WinServer\Hermes` folder (LLM keys strictly locked to `SYSTEM` & `Administrators`). All 12 residents—even non-admin AD users—can invoke `ask-hermes "<request>"` from Windows PowerShell or Linux bash (`:8642` on `habitat_lan_net`) for privileged IIS AppPool restarts, Windows Service/Event Log checks, `.NET 11.0` publish lock recovery, and SQL Server diagnostics, backed by a 5-minute auto-healing watchdog (`C:\WinServer\public\Logs\hermes_status.md`).
 - **Grounded Execution Synthesis:** Agents never hallucinate command outputs—`SceneDirector` executes up to 3 iterative workstation steps per turn and runs a post-execution synthesis pass grounded strictly in real `STDOUT` / `STDERR`.
 
 ---

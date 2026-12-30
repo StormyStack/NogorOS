@@ -14,6 +14,8 @@ $dirs = @(
     "C:\WinServer\public",
     "C:\WinServer\public\Apps",
     "C:\WinServer\public\Logs",
+    "C:\WinServer\public\bin",
+    "C:\WinServer\Hermes",
     "C:\WinServer\Logs",
     "C:\WinServer\Scripts",
     "C:\WinServer\Backups",
@@ -100,6 +102,9 @@ if (Get-Command choco -ErrorAction SilentlyContinue) {
 
 if (Test-Path "C:\OEM\isolate-ad-and-public.ps1") {
     & "C:\OEM\isolate-ad-and-public.ps1"
+}
+if (Test-Path "C:\OEM\setup-hermes-agent.ps1") {
+    & "C:\OEM\setup-hermes-agent.ps1"
 }
 
 Write-Output "READY: WinServer (Windows Server 2025 Datacenter Core — Headless Evaluation)"

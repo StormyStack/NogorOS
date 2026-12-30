@@ -1,0 +1,4 @@
+* text=auto
+infra/linux-habitat/ask-hermes text eol=lf
+infra/linux-habitat/Dockerfile.* text eol=lf
+infra/azure/*.sh text eol=lf

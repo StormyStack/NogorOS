@@ -155,13 +155,22 @@ if (Test-Path $sqlSrc) {
 
 Remove-Item -Path $StageDir -Recurse -Force -ErrorAction SilentlyContinue
 
-# Re-apply strict AD isolation and C:\WinServer\public permissions after restore
+# Re-apply strict AD isolation, C:\WinServer\public permissions, and privileged Hermes Agent co-pilot after restore
 foreach ($isoScript in @(
     (Join-Path $PSScriptRoot "isolate-ad-and-public.ps1"),
     "C:\OEM\isolate-ad-and-public.ps1"
 )) {
     if (Test-Path $isoScript) {
         & $isoScript
+        break
+    }
+}
+foreach ($hermesScript in @(
+    (Join-Path $PSScriptRoot "setup-hermes-agent.ps1"),
+    "C:\OEM\setup-hermes-agent.ps1"
+)) {
+    if (Test-Path $hermesScript) {
+        & $hermesScript
         break
     }
 }

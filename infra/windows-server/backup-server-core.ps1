@@ -126,11 +126,11 @@ foreach ($kv in $logMap.GetEnumerator()) {
     wevtutil epl $kv.Key $outFile /ow:true 2>$null
 }
 
-# 6. C:\WinServer Workspace Files (includes hidden Apps\.git history + .gitignore; skips build caches & installers)
+# 6. C:\WinServer Workspace Files (includes hidden Apps\.git history + Hermes learned skills/memories while excluding Hermes runtime binaries & raw .env secrets)
 if (Test-Path "C:\WinServer") {
     $skipExts = @(".msi", ".zip", ".iso", ".cab", ".tmp", ".img", ".vhdx", ".qcow2", ".nupkg", ".pdb")
     $skipBuildDirs = @("bin", "obj", "node_modules", ".vs", "__pycache__")
-    Get-ChildItem -Path "C:\WinServer" -Force -Exclude "Backups" | ForEach-Object {
+    Get-ChildItem -Path "C:\WinServer" -Force -Exclude @("Backups", "Hermes") | ForEach-Object {
         $srcRoot = $_.FullName
         $dstRoot = Join-Path (Join-Path $BackupRoot "06_WinServer_Workspace") $_.Name
         if ($_.PSIsContainer) {
@@ -163,6 +163,19 @@ if (Test-Path "C:\WinServer") {
             Copy-Item -Path $srcRoot -Destination $dstRoot -Force -ErrorAction SilentlyContinue
         }
     }
+
+    # 6B. Backup Hermes learned skills, memories, SOUL.md & config.yaml ONLY (strictly skip app\ runtime bloat & raw .env / token secrets)
+    $hermesStateSrc = "C:\WinServer\Hermes\.hermes"
+    if (Test-Path $hermesStateSrc) {
+        $hermesStateDst = Join-Path $BackupRoot "06_WinServer_Workspace\Hermes\.hermes"
+        New-Item -ItemType Directory -Path $hermesStateDst -Force -ErrorAction SilentlyContinue | Out-Null
+        foreach ($safeItem in @("SOUL.md", "MEMORY.md", "USER.md", "config.yaml", "memories", "skills")) {
+            $cand = Join-Path $hermesStateSrc $safeItem
+            if (Test-Path $cand) {
+                Copy-Item -Path $cand -Destination (Join-Path $hermesStateDst $safeItem) -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
 }
 
 $manifest = @{
@@ -171,6 +184,7 @@ $manifest = @{
     edition = "Windows Server 2025 Datacenter (Server Core — Headless Evaluation)"
     staging_path = $BackupRoot
     includes_apps_git = (Test-Path "C:\WinServer\public\Apps\.git")
+    includes_hermes_skills = (Test-Path "C:\WinServer\Hermes\.hermes")
 }
 $manifest | ConvertTo-Json -Depth 3 | Out-File (Join-Path $BackupRoot "export_manifest.json") -Encoding utf8
 if (Test-Path "C:\OEM\restore-server-core.ps1") {
@@ -178,6 +192,9 @@ if (Test-Path "C:\OEM\restore-server-core.ps1") {
 }
 if (Test-Path "C:\OEM\isolate-ad-and-public.ps1") {
     Copy-Item -Path "C:\OEM\isolate-ad-and-public.ps1" -Destination $BackupRoot -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path "C:\OEM\setup-hermes-agent.ps1") {
+    Copy-Item -Path "C:\OEM\setup-hermes-agent.ps1" -Destination $BackupRoot -Force -ErrorAction SilentlyContinue
 }
 $ZipOut = "C:\WinServer\Backups\win2025_staging.zip"
 if (Test-Path $ZipOut) { Remove-Item -Path $ZipOut -Force -ErrorAction SilentlyContinue }
