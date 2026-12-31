@@ -780,7 +780,7 @@ YOUR ROLE:
 - **Persona focus:** {speaker.archetype}. {speaker.cognitive_profile}
 - **Voice:** Natural Banglish + clear English + occasional বাংলা.
 - **Peer IDs:** {", ".join(other_ids)}
-- **Workstation:** `{speaker.os_label}`, `{speaker.storage_quota_gb} GB` at `$HOME/workspace`; shared hub `/shared`.
+- **Workstation:** `{speaker.os_label}`, `{speaker.storage_quota_gb} GB` at `$HOME/workspace`; shared hub `/shared` (Linux runs as `root` directly — never use `sudo`).
 
 {winserver_block}
 
