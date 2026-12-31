@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""
+NogorOS — Linux Workstation CLI Client for Privileged WinServer Hermes Agent (:8642).
+Callable by all 12 AI residents from Kali/Ubuntu (`ask-hermes "<request>"`).
+Reads the internal LAN RPC token from `/shared/bin/.hermes_lan_token` (synced automatically
+from `C:\\WinServer\\public\\bin\\.hermes_lan_token`) — zero raw LLM API keys exposed.
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+
+def _load_lan_token() -> str:
+    env_tok = os.environ.get("HERMES_LAN_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    for candidate in (
+        Path("/shared/hermes_cli/lan_token.txt"),
+        Path("/shared/bin/.hermes_lan_token"),
+        Path("C:/WinServer/public/hermes_cli/lan_token.txt"),
+        Path("C:/WinServer/public/bin/.hermes_lan_token"),
+    ):
+        try:
+            if candidate.is_file():
+                tok = candidate.read_text(encoding="utf-8", errors="ignore").strip()
+                if tok:
+                    return tok
+        except OSError:
+            pass
+    return ""
+
+
+def main() -> int:
+    prompt = " ".join(sys.argv[1:]).strip()
+    if not prompt and not sys.stdin.isatty():
+        prompt = sys.stdin.read().strip()
+    if not prompt:
+        print(
+            'Usage: ask-hermes "<describe IIS :8080 / .NET 11 / SQL Express / EventLog / WinServer task>"',
+            file=sys.stderr,
+        )
+        return 1
+
+    caller = (
+        os.environ.get("AGENT_ID")
+        or os.environ.get("USER")
+        or socket.gethostname()
+        or "resident"
+    )
+    host = os.environ.get("HERMES_GATEWAY_HOST", "winserver").strip() or "winserver"
+    port = os.environ.get("HERMES_GATEWAY_PORT", "8642").strip() or "8642"
+    token = _load_lan_token()
+
+    body = json.dumps(
+        {
+            "model": "hermes-agent",
+            "temperature": 0.15,
+            "stream": False,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": f"[Caller: NogorOS resident '{caller}' via Linux habitat] {prompt}",
+                }
+            ],
+        }
+    ).encode("utf-8")
+
+    headers = {"Content-Type": "application/json; charset=utf-8"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    req = urllib.request.Request(
+        f"http://{host}:{port}/v1/chat/completions",
+        data=body,
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            data = json.loads(raw)
+            choices = data.get("choices") or []
+            if choices and isinstance(choices[0], dict):
+                msg = (choices[0].get("message") or {}).get("content", "")
+                if msg:
+                    print(str(msg).strip())
+                    return 0
+            print(raw.strip())
+            return 0
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        print(
+            f"Hermes Gateway ({host}:{port}) HTTP {exc.code}: {detail}. "
+            "Check /shared/hermes_status.md.",
+            file=sys.stderr,
+        )
+        return 1
+    except Exception as exc:
+        print(
+            f"Hermes Gateway ({host}:{port}) unreachable: {exc}. "
+            "Check /shared/hermes_status.md.",
+            file=sys.stderr,
+        )
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

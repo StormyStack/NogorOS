@@ -420,7 +420,7 @@ def _validate_write_path_safety(
         if low.startswith(("c:/winserver/public/bin/", "c:/winserver/public/hermes_cli/")):
             return (
                 "Permission denied: C:\\WinServer\\public\\bin\\ and hermes_cli\\ hold system-managed CLI binaries "
-                "(e.g. hermes) and are read/execute-only for agents."
+                "(e.g. ask-hermes) and are read/execute-only for agents."
             )
         if low.startswith("c:/winserver/public/apps/live/") and Path(low).suffix in (".cs", ".csproj"):
             return (
@@ -1244,7 +1244,7 @@ async def _exec_azure_windows_powershell(
     """
     import base64
 
-    if "hermes" in cmd.lower() and timeout_sec < 180.0:
+    if "ask-hermes" in cmd.lower() and timeout_sec < 180.0:
         timeout_sec = 180.0
 
     stdin_bytes: Optional[bytes] = None

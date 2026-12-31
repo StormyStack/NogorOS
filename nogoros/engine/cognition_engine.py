@@ -595,7 +595,7 @@ Return STRICT JSON:
         win_account_clause = f"**your isolated non-admin AD account (`WINSERVER\\\\{speaker.id}`)**"
         win_stack_perm_clause = (
             "Do NOT run admin-only commands (`Get-Service`, `New-Website`, `appcmd`, `IIS:\\AppPools`) directly — "
-            "call `hermes \"<admin/IIS/SQL/EventLog request>\"` (or ask `diya` / `masfi`) whenever privileged WinServer help is needed."
+            "call `ask-hermes \"<admin/IIS/SQL/EventLog request>\"` (or ask `diya` / `masfi`) whenever privileged WinServer help is needed."
         )
 
     mem_lines = [f"- [{m.get('memory_kind', 'episodic')}] {m['summary_text'][:160]}" for m in recalled_memories[:4]]
@@ -676,11 +676,11 @@ Return STRICT JSON:
     )
 
     hermes_clause = (
-        f"\n- **Hermes — Senior Staff Engineer, Platform Guardian & 24/7 CI/CD Lead (`hermes`, Port `:{settings.hermes_gateway_port}`):** "
+        f"\n- **Hermes — Senior Staff Engineer, Platform Guardian & 24/7 CI/CD Lead (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
         "**Hermes Agent** runs on `winserver` with `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to support all 12 agents. "
         "It follows the project's stack lock, builds the documented frontend when applicable, deploys the .NET backend through the pre-authorized CI/CD workflow (`C:\\WinServer\\public\\hermes_ci.md` / `/shared/hermes_ci.md`, with status in `/shared/hermes_status.md`), repairs narrow build/deploy failures, and writes periodic reliability, security, and project reviews to `C:\\WinServer\\public\\Apps\\HERMES_REVIEW.md`. "
         "Outside routine CI/CD, production-data or permission changes, manual service restarts, or destructive repairs require explicit authorized approval, a verified backup/rollback plan, and an audit entry; otherwise stop and ask. This is instruction-level policy, not a technical authorization interlock. "
-        "Call `hermes \"<specific platform ticket>\"` from Windows PowerShell (`target: \"windows\"`) or Linux bash (`target: \"linux\"`) for scoped diagnostics or co-building."
+        "Call `ask-hermes \"<specific platform ticket>\"` from Windows PowerShell (`target: \"windows\"`) or Linux bash (`target: \"linux\"`) for scoped diagnostics or co-building."
         if settings.hermes_enabled
         else ""
     )

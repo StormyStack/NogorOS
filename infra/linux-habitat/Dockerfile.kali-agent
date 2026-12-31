@@ -27,6 +27,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && pip3 install --no-cache-dir beautifulsoup4 lxml requests httpx feedparser duckdb \
     && rm -rf /var/lib/apt/lists/*
 
+COPY ask-hermes /usr/local/bin/ask-hermes
+RUN chmod 755 /usr/local/bin/ask-hermes
 
 WORKDIR /root
 CMD ["sleep", "infinity"]

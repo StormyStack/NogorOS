@@ -882,28 +882,90 @@ if (Test-Path (Join-Path $PublicApps ".git")) {
 }
 
 # ----------------------------------------------------------------------------
-# 6. Remove legacy `ask-hermes` shims & install official `hermes-agent` CLI
+# 6. Publish Universal `ask-hermes` CLI for All 12 Agents (Windows PATH + public\bin)
 # ----------------------------------------------------------------------------
-Write-Output "[6/7] Removing legacy ask-hermes shims and installing hermes-agent (hermesagent.com)..."
+Write-Output "[6/7] Installing universal ask-hermes CLI helper into C:\WinServer\public\bin & Windows PATH..."
 
-foreach ($legacyShim in @(
-    (Join-Path $PublicBinDir "ask-hermes.ps1"),
-    (Join-Path $PublicBinDir "ask-hermes.cmd"),
-    (Join-Path $env:SystemRoot "System32\ask-hermes.cmd")
+$askHermesPs1 = Join-Path $PublicBinDir "ask-hermes.ps1"
+$askHermesCmd = Join-Path $PublicBinDir "ask-hermes.cmd"
+$sysShimCmd   = Join-Path $env:SystemRoot "System32\ask-hermes.cmd"
+
+$askHermesBody = @'
+param(
+    [Parameter(ValueFromRemainingArguments=$true)]
+    [string[]]$PromptParts
+)
+$ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$prompt = ($PromptParts -join " ").Trim()
+if (-not $prompt -and [Console]::IsInputRedirected) {
+    $prompt = ([Console]::In.ReadToEnd()).Trim()
+}
+if (-not $prompt) {
+    Write-Output "Usage: ask-hermes `"<describe IIS / .NET 11 / SQL Express / EventLog / WinServer admin task>`""
+    exit 1
+}
+
+$caller = $env:USERNAME
+if ($env:AGENT_ID) { $caller = $env:AGENT_ID }
+$port = if ($env:HERMES_GATEWAY_PORT -match "^\d+$") { [int]$env:HERMES_GATEWAY_PORT } else { 8642 }
+$hostAddr = if ($env:HERMES_GATEWAY_HOST) { $env:HERMES_GATEWAY_HOST } else { "127.0.0.1" }
+
+$token = ""
+foreach ($tp in @(
+    "C:\WinServer\public\hermes_cli\lan_token.txt",
+    "C:\WinServer\public\bin\.hermes_lan_token",
+    "/shared/hermes_cli/lan_token.txt",
+    "/shared/bin/.hermes_lan_token"
 )) {
-    if (Test-Path -LiteralPath $legacyShim) {
-        Remove-Item -LiteralPath $legacyShim -Force -ErrorAction SilentlyContinue
+    if (Test-Path $tp) {
+        $token = (Get-Content -Path $tp -Raw -ErrorAction SilentlyContinue).Trim()
+        if ($token) { break }
     }
 }
 
-if (-not (Get-Command hermes -ErrorAction SilentlyContinue)) {
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-Expression (Invoke-RestMethod -Uri "https://hermesagent.com/install.ps1" -UseBasicParsing)
-    } catch {
-        Write-Output "hermes-agent install warning: $($_.Exception.Message)"
+$payload = @{
+    model = "hermes-agent"
+    temperature = 0.15
+    stream = $false
+    messages = @(
+        @{
+            role = "user"
+            content = "[Caller: NogorOS resident '$caller' on winserver] $prompt"
+        }
+    )
+} | ConvertTo-Json -Depth 5 -Compress
+
+$headers = @{ "Content-Type" = "application/json; charset=utf-8" }
+if ($token) { $headers["Authorization"] = "Bearer $token" }
+
+try {
+    $resp = Invoke-RestMethod `
+        -Uri "http://${hostAddr}:${port}/v1/chat/completions" `
+        -Method Post `
+        -Headers $headers `
+        -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) `
+        -TimeoutSec 60
+    $answer = ""
+    if ($resp -and $resp.choices -and $resp.choices.Count -gt 0) {
+        $answer = [string]$resp.choices[0].message.content
+    } elseif ($resp -and $resp.output) {
+        $answer = [string]$resp.output
+    } else {
+        $answer = ($resp | ConvertTo-Json -Depth 4)
     }
+    Write-Output $answer.Trim()
+} catch {
+    Write-Error "Hermes Gateway (:8642) request failed: $($_.Exception.Message). Check C:\WinServer\public\Logs\hermes_status.md."
+    exit 1
 }
+'@
+[System.IO.File]::WriteAllText($askHermesPs1, $askHermesBody, $Utf8NoBom)
+
+$cmdWrapper = "@echo off`r`npowershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"C:\WinServer\public\bin\ask-hermes.ps1`" %*`r`n"
+[System.IO.File]::WriteAllText($askHermesCmd, $cmdWrapper, $AsciiNoBom)
+[System.IO.File]::WriteAllText($sysShimCmd, $cmdWrapper, $AsciiNoBom)
 
 # Ensure C:\WinServer\public\bin is in Machine PATH for all SSH sessions
 $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")

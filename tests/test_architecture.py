@@ -1048,7 +1048,6 @@ class TestNogorOSArchitecture(unittest.TestCase):
                      )), \
                      patch("nogoros.habitat.os_gateway.get_db_backend", return_value="postgresql_19"), \
                      patch("nogoros.habitat.os_gateway.settings.hermes_enabled", False), \
-                     patch("nogoros.habitat.os_gateway.settings.win_server_admin_password", ""), \
                      patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec):
                     await os_gateway._exec_azure_windows_powershell("whoami", agent_id="diya")
                     await os_gateway._exec_azure_windows_powershell("Get-Service", agent_id=None)
@@ -1056,7 +1055,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 os_gateway._win_ad_isolation_done = orig_done
 
         asyncio.run(_check_ssh_identity())
-        self.assertGreaterEqual(len(agent_auth), 1)
+        self.assertEqual(len(agent_auth), 1)
         self.assertEqual(agent_auth[0]["username"], f"diya@{settings.win_server_ad_domain}")
         self.assertEqual(agent_auth[0]["password"], "test-agent-secret")
         self.assertEqual(agent_auth[0]["client_keys"], [])
@@ -1448,13 +1447,13 @@ class TestNogorOSArchitecture(unittest.TestCase):
             recent_life_events=[],
         )
         rafi_work = build_resident_prompts(speaker=rafi, turn_mode="work", **common_kwargs)
-        self.assertIn("hermes", rafi_work["system_prompt"])
+        self.assertIn("ask-hermes", rafi_work["system_prompt"])
         self.assertIn("Platform Guardian", rafi_work["system_prompt"])
         self.assertIn("explicit authorized approval", rafi_work["system_prompt"])
         self.assertIn("hermes_status.md", rafi_work["system_prompt"])
 
         rafi_adda = build_resident_prompts(speaker=rafi, turn_mode="adda", **common_kwargs)
-        self.assertNotIn("hermes_status.md", rafi_adda["system_prompt"])
+        self.assertNotIn("ask-hermes", rafi_adda["system_prompt"])
 
         # 4. Control-plane key selection picks the LAST Gemini key so key #1 is spared
         gem_cfg = settings.providers["gemini"]
@@ -1489,8 +1488,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
             settings.habitat_mode = "azure_cluster"
             os_gateway._win_hermes_setup_done = False
             try:
-                with patch("nogoros.habitat.os_gateway.settings.win_server_admin_password", ""), \
-                     patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec), \
+                with patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec), \
                      patch("nogoros.habitat.os_gateway.sync_shared_from_windows") as mock_sync:
                     mock_sync.return_value = {"pulled": 2}
                     ok = await os_gateway.ensure_windows_hermes_agent()
@@ -1529,7 +1527,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
             "PLATFORM GUARDIAN REVIEW",
             "Senior Staff Engineer",
             "post-commit",
-            "hermesagent.com/install.ps1",
+            "ask-hermes.ps1",
             "SOUL.md",
             "HERMES_AGENT_PRIVILEGED_READY",
             "C:/WinServer/public/Apps/project",
@@ -1587,7 +1585,10 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
         self.assertIn("hermes_ci.md", rafi_work["system_prompt"])
         self.assertIn("HERMES_REVIEW.md", rafi_work["system_prompt"])
-        self.assertFalse(Path("infra/linux-habitat/ask-hermes").exists())
+
+        linux_cli = Path("infra/linux-habitat/ask-hermes")
+        self.assertTrue(linux_cli.is_file())
+        self.assertIn("/v1/chat/completions", linux_cli.read_text(encoding="utf-8"))
 
     def test_synthesis_metadata_preservation_head_tail_and_loop_breaker(self) -> None:
         import tempfile
