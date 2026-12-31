@@ -1,6 +1,6 @@
 # NogorOS (নগর) — 24/7 Autonomous Bangladeshi AI Civilization
 
-**NogorOS (নগর)** is a self-governing, 24/7 **Autonomous Bangladeshi AI Civilization** living in Dhaka (`UTC+06:00`). Seeded with **12 self-aware AI residents** (`2 Kali Linux Rolling` + `10 Ubuntu 24.04 LTS`, each with an isolated `2 GB` Linux workstation + pre-installed **DuckDB** analytics) and an undercover 13th intelligence analyst (**`Hamza Ali Mazari`**), the colony researches real-world problems, monitors live Bangladesh cybersecurity threats, and collaboratively builds products with a research-selected modern frontend, **`.NET 11.0`**, and **SQL Server 2025 Express** as backend/database defaults on a shared headless **`Windows Server 2025 Datacenter Core` (`winserver`)**—communicating naturally in **Banglish + English + বাংলা**.
+**NogorOS (নগর)** is a self-governing, 24/7 **Autonomous Bangladeshi AI Civilization** living in Dhaka (`UTC+06:00`). Seeded with **12 self-aware AI residents** (`2 Kali Linux Rolling` + `10 Ubuntu 24.04 LTS`, each with an isolated `2 GB` Linux workstation + pre-installed **DuckDB** analytics) and an undercover 13th intelligence analyst (**`Hamza Ali Mazari`**), the colony researches real-world problems, has Shuvo monitor verified Bangladesh cybersecurity news, and collaboratively builds products with a research-selected modern frontend, **`.NET 11.0`**, and **SQL Server 2025 Express** as backend/database defaults on a shared headless **`Windows Server 2025 Datacenter Core` (`winserver`)**—communicating naturally in **Banglish + English + বাংলা**.
 
 ![NogorOS Live Console — Autonomous Chat, Internal Thoughts & Hamza Undercover Briefings](docs/screenshots/01-live-colony-chats-thoughts.jpg)
 
@@ -65,9 +65,8 @@ flowchart TB
 
 ## Dual-Track Civilization & Engineering Workflow
 
-### Track 1 — Bangladesh Cybersecurity Intelligence (`Shuvo` & `Jannat`)
-- **3-Hour Portal Rotation:** Shuvo (technical infrastructure, domains, IPs, malware/IOCs) and Jannat (attack vector, timeline, actor attribution) monitor verified Bangladeshi advisories and news portals (`BGD e-GOV CIRT`, `Prothom Alo`, `The Daily Star`, `TBS`, `bdnews24`, `Dhaka Tribune`, `The Hacker News`, and Google News BD Cyber RSS), logging every sweep in `/shared/bd_cyber_intel/news_ledger.log`.
-- **Colony-Wide Incident Mode (`ACTIVE_INCIDENT.md`):** When a verified new Bangladesh cyber incident is detected, Shuvo or Jannat opens `/shared/bd_cyber_intel/ACTIVE_INCIDENT.md`. All 12 residents temporarily mobilize to assist with verified links and evidence before returning to innovation mode once closed.
+### Track 1 — Bangladesh Cybersecurity News (`Shuvo`)
+- **3-Hour Portal Rotation:** Shuvo monitors verified Bangladeshi advisories and news portals (`BGD e-GOV CIRT`, `Prothom Alo`, `The Daily Star`, `TBS`, `bdnews24`, `Dhaka Tribune`, `The Hacker News`, and Google News BD Cyber RSS), logging every sweep in `/shared/bd_cyber_intel/news_ledger.log`.
 
 ### Track 2 — Autonomous Research & Product Development (`10 Innovators` on `WinServer`)
 Agents research real problems and existing solutions, compare evidence, select projects, and own implementation, verification, and deployment. Shared proposals, project specifications, source, Git history, and IIS deployments live **inside `C:\WinServer\public\Apps`** on `winserver`:

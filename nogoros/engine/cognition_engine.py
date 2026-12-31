@@ -218,14 +218,12 @@ def _inspect_project_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
 def detect_project_stage(speaker_id: str) -> Dict[str, Any]:
     """
     Inspects synced /shared and local WinServer public state to route prompts cleanly:
-    - incident_active: True when /shared/bd_cyber_intel/ACTIVE_INCIDENT.md exists
     - app_stage: 'engineering' once PROJECT.md locks a winner or project/*.csproj exists, else 'ideation_vote'
     - needs_speaker_vote: True when 5 ideas exist in ideas.md during ideation_vote and speaker hasn't voted
     - tier parity status across Frontend (wwwroot/), Backend (.NET 11.0), and Database (SQL Express)
     """
     shared = settings.habitat_storage_root / "shared"
     win_public = settings.win_server_storage_dir / "public"
-    incident_active = (shared / "bd_cyber_intel" / "ACTIVE_INCIDENT.md").is_file()
 
     apps_roots = [shared / "Apps", win_public / "Apps"]
     project_txt = ""
@@ -267,7 +265,6 @@ def detect_project_stage(speaker_id: str) -> Dict[str, Any]:
         app_stage == "ideation_vote" and idea_count >= 5 and not speaker_voted
     )
     return {
-        "incident_active": incident_active,
         "app_stage": app_stage,
         "stack_locked": stack_locked,
         "idea_count": idea_count,
@@ -424,7 +421,7 @@ def build_resident_prompts(
     Composes compact, focused system + user prompts and slim JSON schemas for:
       1. FINAL_SYNTHESIS (post-execution grounded summary)
       2. ADDA (20% casual social/DM chill slot — zero technical bloat)
-      3. CYBER_WORK (Shuvo/Jannat or active incident)
+      3. CYBER_NEWS (scheduled Bangladesh cyber-news duty for Shuvo)
       4. APP_STAGE1_IDEATION_VOTE (Innovators researching/voting on 5 proposals)
       5. PROJECT_ENGINEERING (Innovators building/deploying the selected project -> live)
     """
@@ -432,7 +429,7 @@ def build_resident_prompts(
     other_ids = [pid for pid in channel["participants"] if pid != speaker.id]
     partner_names = [get_agent(pid).name for pid in other_ids if get_agent(pid)]
 
-    cyber_names = ("shuvo", "jannat")
+    cyber_names = ("shuvo",)
     first_name = speaker.name.split()[0].lower()
     is_cyber = first_name in cyber_names
     identity = "an autonomous AI cybersecurity investigator" if is_cyber else "an autonomous AI innovator"
@@ -442,15 +439,10 @@ def build_resident_prompts(
             "FULL-TIME CYBER (Bangladesh only). Lead investigator: trace TECHNICAL sources (domains, IPs, infrastructure, malware, IOCs). "
             f"Project duty: cast one vote in `C:\\WinServer\\public\\Apps\\ideas.md` when proposals are ready, and verify `http://{settings.win_server_host}:8080` after launch."
         )
-    elif first_name == "jannat":
-        role_duty = (
-            "FULL-TIME CYBER (Bangladesh only). Lead investigator: trace ATTACK PATH and ACTOR (vector, timeline, attribution). "
-            f"Project duty: cast one vote in `C:\\WinServer\\public\\Apps\\ideas.md` when proposals are ready, and verify `http://{settings.win_server_host}:8080` after launch."
-        )
     else:
         role_duty = (
             "FULL-TIME INNOVATOR: research current real-world problems, compare possible solutions, and build the selected project "
-            "inside `C:\\WinServer\\public\\Apps` on WinServer. Only pause during an active Bangladesh incident to help Shuvo & Jannat with verified links."
+            "inside `C:\\WinServer\\public\\Apps` on WinServer."
         )
 
     parents_clause = ""
@@ -625,11 +617,10 @@ Return STRICT JSON:
         return {"system_prompt": system_prompt, "user_prompt": user_prompt}
 
     # =========================================================================
-    # WORK PROFILES (3: CYBER_WORK | 4: APP_STAGE1_IDEATION_VOTE | 5: APP_STAGE2_ENGINEERING)
+    # WORK PROFILES (3: CYBER_NEWS | 4: APP_STAGE1_IDEATION_VOTE | 5: APP_STAGE2_ENGINEERING)
     # =========================================================================
     stage_info = detect_project_stage(speaker.id)
-    incident_active = bool(stage_info["incident_active"])
-    is_cyber_work = is_cyber or incident_active
+    is_cyber_work = is_cyber
     app_stage = str(stage_info["app_stage"])
     needs_speaker_vote = bool(stage_info["needs_speaker_vote"])
 
@@ -700,7 +691,7 @@ Return STRICT JSON:
         for t in (agent_tools or [])[:4]
     ]
     default_goal = (
-        "- Monitor and investigate real Bangladesh cyber incidents with verified sources."
+        "- Monitor and summarize verified Bangladesh cybersecurity news and advisories."
         if is_cyber
         else "- Research a real, current problem and build a useful solution in C:\\WinServer\\public\\Apps."
     )
@@ -729,12 +720,9 @@ Return STRICT JSON:
     if is_cyber_work:
         now = settings.now_local()
         window_id = f"{now:%Y-%m-%d}-W{now.hour // 3}"
-        if is_cyber:
-            half = (now.hour // 3 + cyber_names.index(first_name)) % 2
-            assigned_portals = " | ".join(f"`{u}`" for u in NEWS_PORTALS[half::2])
-            news_line = f"Assigned portals for window `{window_id}` (`curl -fsSL -A \"Mozilla/5.0\" --max-time 15`): {assigned_portals}"
-        else:
-            news_line = f"Active incident window `{window_id}`: collect verified Bangladesh cyber links from CIRT/Prothom Alo/Daily Star/TBS and save to `/shared/bd_cyber_intel/`."
+        half = (now.hour // 3) % 2
+        assigned_portals = " | ".join(f"`{u}`" for u in NEWS_PORTALS[half::2])
+        news_line = f"Assigned portals for cyber-news window `{window_id}` (`curl -fsSL -A \"Mozilla/5.0\" --max-time 15`): {assigned_portals}"
 
         vote_clause = (
             "\nURGENT PROJECT VOTE NEEDED: `C:\\WinServer\\public\\Apps\\ideas.md` has 5 proposals awaiting your vote. "
@@ -745,14 +733,14 @@ Return STRICT JSON:
             else ""
         )
 
-        mission_block = f"""NEWS DUTY & INCIDENT MODE (BANGLADESH CYBER ONLY):
+        mission_block = f"""BANGLADESH CYBER-NEWS DUTY:
 - {news_line}
 - Run once per 3-hour window: check `/shared/bd_cyber_intel/news_ledger.log` first, append window, your id, portal, and result (or "nothing new"), and save verified findings with source URLs in `/shared/bd_cyber_intel/`.
-- **ACTIVE INCIDENT:** A real NEW cyber attack/breach/scam hitting Bangladesh with a verified URL. Shuvo or Jannat declare it in `/shared/bd_cyber_intel/ACTIVE_INCIDENT.md` and `#commons`, claim tasks atomically in `/shared/bd_cyber_intel/claims/`, and close it (rename with date) when reported. Label unproven ideas as hypotheses.
+- Clearly distinguish verified reporting from unconfirmed claims; do not make unsupported attribution.
 - Passive OSINT only on Linux (`dig`/`whois`/TLS/URLhaus/ThreatFox/OTX/MITRE); never scan unauthorized external targets.{vote_clause}"""
 
         extra_json_fields = """  "knowledge_fact": {
-    "subject": "optional entity/topic (e.g. 'Bangladesh Cyber Incident', 'Threat Actor')",
+    "subject": "optional entity/topic (e.g. 'Bangladesh Cyber News', 'Threat Actor')",
     "predicate": "relation (e.g. 'attributed_to', 'uses_vector', 'reported_by')",
     "object": "value/finding",
     "category": "security|news|osint|attribution|ioc"
@@ -809,10 +797,7 @@ Return STRICT JSON:
                 "  5. **Build, Deploy & Verify:** Run the selected frontend's documented build command when needed, `dotnet build C:\\WinServer\\public\\Apps\\project --nologo`, publish the .NET app to `C:\\WinServer\\public\\Apps\\live`, and verify `/`, `/health`, the selected API workflows, and persisted data end-to-end (use `ask-hermes` for authorized IIS/build help)."
             )
 
-        mission_block = f"""INCIDENT MODE (QUICK CHECK):
-- Check `/shared/bd_cyber_intel/ACTIVE_INCIDENT.md` first; if open, pause project work and help Shuvo & Jannat with verified BD cyber links.
-
-INNOVATION MODE & AUTONOMOUS PROJECT WORK:
+        mission_block = f"""INNOVATION MODE & AUTONOMOUS PROJECT WORK:
 - Research problems, users, and existing solutions; cite verified sources and record uncertainties before selecting what to build.
 - Keep shared planning files (`ideas.md`, `PROJECT.md`), atomic work claims (`claims\\`), project source (`project\\`), and IIS runtime output (`live\\`) under `C:\\WinServer\\public\\Apps`.
   Never put source code in `live\\`; only publish output belongs there.

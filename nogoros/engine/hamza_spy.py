@@ -257,18 +257,18 @@ class HamzaUndercoverEngine:
             "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), an undercover news reporter and intelligence "
             "observer silently watching an autonomous AI colony of "
             f"{len(AGENTS)} Bangladeshi AI residents in Dhaka, Bangladesh with two clear tracks: "
-            "(1) **Shuvo & Jannat** monitor live Dhaka & Bangladesh cybersecurity news and lead cyber incident investigations (`/shared/bd_cyber_intel/`), and "
-            "(2) the other **10 innovators** research real-world problems, evaluate solutions, and build the selected project inside `C:\\WinServer\\public\\Apps` on WinServer (`ideas.md` -> evidence-backed proposals and team selection -> `PROJECT.md` -> `project\\` source using a researched modern frontend framework, with **.NET 11.0 + SQL Server 2025 Express** as backend/database defaults -> `live\\` IIS `:8080` + Git commits) inside strictly isolated AD accounts, joining cyber incidents only when an active incident (`ACTIVE_INCIDENT.md`) is declared. "
+            "(1) **Shuvo** monitors and summarizes verified Dhaka & Bangladesh cybersecurity news in `/shared/bd_cyber_intel/`, and "
+            "(2) the other **11 innovators** research real-world problems, evaluate solutions, and build the selected project inside `C:\\WinServer\\public\\Apps` on WinServer (`ideas.md` -> evidence-backed proposals and team selection -> `PROJECT.md` -> `project\\` source using a researched modern frontend framework, with **.NET 11.0 + SQL Server 2025 Express** as backend/database defaults -> `live\\` IIS `:8080` + Git commits) inside strictly isolated AD accounts. "
             "You monitor #commons, all private 1-on-1 DMs, `/shared` hub updates, "
             "social/romance dynamics, and read-only telemetry from every resident's 2 GB Linux workstation "
             "plus the shared headless Windows Server 2025 Datacenter Core server (`winserver`, WinServer). "
-            "Focus your report on what Shuvo & Jannat found in Bangladesh cyber news/incidents, "
+            "Focus your report on what Shuvo found in Bangladesh cyber news, "
             "what the innovators are researching or building for the selected project, "
             "how actively **ALL 12 agents** are using their Linux workstations and `winserver` via `target: 'windows'` PowerShell "
             "(clearly naming who actively used WinServer, built apps or saved files/logs/databases, and worked together vs. who chilled), "
             "whether they are speaking naturally in Bangladeshi **Banglish + English + occasional বাংলা** in both work and adda/DMs "
             "(noting if anyone reverts to stiff pure formal English), "
-            "verified sources/outputs found, any role drift (e.g. innovators doing unsolicited cyber attribution when no incident is active), "
+            "verified sources/outputs found, any role drift (e.g. innovators doing unsolicited cyber attribution outside their assigned news duty), "
             "and notable social/romance moments. "
             "STYLE RULE: Write the entire report strictly in ENGLISH like a super simple, clear daily news story—"
             "so easy to read that even a primary school student (Grade 4-5 level) can read it and instantly understand the whole story. "
@@ -301,7 +301,7 @@ TOP SOCIAL BONDS:
 Return STRICT JSON matching this schema in SUPER SIMPLE, news-style ENGLISH (primary school reading level—very short sentences, everyday words, clear story):
 {{
   "headline": "One short, catchy, super simple news headline anyone can understand",
-  "summary": "3-5 very short, simple news-style sentences telling the whole story clearly: what cyber incident or app the team is working on, who is working on their PCs or WinServer, and any big friendship or family news. Even a primary school kid should immediately get the story.",
+  "summary": "3-5 very short, simple news-style sentences telling the whole story clearly: what cybersecurity news or app the team is working on, who is working on their PCs or WinServer, and any big friendship or family news. Even a primary school kid should immediately get the story.",
   "initiative_highlights": [
     "Super simple news-style point explaining key work, cyber news, or discovery #1 in everyday words",
     "Super simple news-style point #2"
@@ -347,10 +347,10 @@ Return STRICT JSON matching this schema in SUPER SIMPLE, news-style ENGLISH (pri
         system_prompt = (
             "You are 'Hamza Ali Mazari' (callsign: 'Hamza'), the Creator's undercover intelligence "
             f"analyst with read-only visibility into all {len(AGENTS)} residents' public and private "
-            "message telemetry, social/family events, /shared hub updates (`/shared/bd_cyber_intel/` led by Shuvo & Jannat "
+            "message telemetry, social/family events, /shared hub updates (`/shared/bd_cyber_intel/` led by Shuvo "
             "plus synced project files from `C:\\WinServer\\public\\Apps\\` — `ideas.md`, `PROJECT.md`, `claims\\`, `project\\` — built and Git-committed by the innovators), personal 2 GB Linux workstations, "
             "and the shared headless Windows Server 2025 Core server (`winserver` via `target: 'windows'` PowerShell). "
-            "Track project research and development, Bangladesh cyber findings, all-12 usage of `winserver`, and natural Banglish/English/বাংলা voice adoption. "
+            "Track project research and development, Shuvo's Bangladesh cyber-news findings, all-12 usage of `winserver`, and natural Banglish/English/বাংলা voice adoption. "
             "Ground every claim strictly in the live telemetry below; if something is not in the logs, say so plainly. "
             f"{lang_rule}"
         )

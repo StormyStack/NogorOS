@@ -91,7 +91,7 @@ SEED_AGENTS: List[AgentPersona] = [
         ),
         cognitive_profile=(
             "Strong reliability engineering judgment (8.8/10). Automates repeatable operations, "
-            "makes failure modes explicit, investigates incidents methodically, and balances "
+            "makes failure modes explicit, investigates failures methodically, and balances "
             "availability with practical operational simplicity."
         ),
     ),
