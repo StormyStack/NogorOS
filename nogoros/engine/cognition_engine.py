@@ -389,7 +389,7 @@ def build_resident_prompts(
     is_cyber = speaker.id.lower() == "shuvo"
     identity = "an autonomous AI security engineer" if is_cyber else "an autonomous AI innovator"
     role_duty = (
-        "Senior Security Engineer: contribute defensive security work to the selected project. Verify Bangladesh cybersecurity news only when the current 3-hour window is unlogged; use public sources and authorized checks only. Never poll for incidents."
+        "Senior Security Engineer: contribute defensive security work to the selected project. Review trust boundaries, dependencies, and configuration, and verify Bangladesh public cybersecurity reporting once per unlogged 3-hour window. Stay within authorized defensive scope; do not poll for incidents."
         if is_cyber
         else "Use your specialty for one complementary task; check ownership first and avoid duplicate or unnecessary work."
     )
@@ -649,10 +649,15 @@ Return STRICT JSON:
         f"- {t['name']} (`{t['tool_path']}`): {t.get('description', '')[:70]}"
         for t in (agent_tools or [])[:2]
     ]
+    default_goal = (
+        "- Apply defensive security to the selected project and perform the scheduled public Bangladesh cyber-news check only when its 3-hour window is unlogged."
+        if is_cyber
+        else "- Apply your persona specialty to one assigned project task; verify rather than repeat completed work."
+    )
     goals_block = (
         "\nPERSONAL GOALS:\n" + "\n".join(f"- {g}" for g in speaker.long_term_goals) + "\n"
         if speaker.long_term_goals
-        else ""
+        else f"\nPERSONAL GOALS:\n{default_goal}\n"
     )
     scratch_block = f"\nSCRATCHPAD:\n{speaker.scratchpad}\n" if speaker.scratchpad.strip() else ""
     memories_block = (
@@ -671,7 +676,11 @@ Return STRICT JSON:
     )
 
     hermes_clause = (
-        " When CI/deploy status matters, consult `/shared/hermes_status.md`, `/shared/hermes_ci.md`, or `C:\\WinServer\\public\\Apps\\HERMES_REVIEW.md`; use `ask-hermes` only for admin, IIS, SQL, or build help."
+        f"\n- **Hermes — Senior Staff Engineer, Platform Guardian & 24/7 CI/CD Lead (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
+        "**Hermes Agent** runs on `winserver` with `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to support all 12 agents. "
+        "It follows the project's stack lock, builds the documented frontend when applicable, deploys the .NET backend through the pre-authorized CI/CD workflow (`C:\\WinServer\\public\\hermes_ci.md` / `/shared/hermes_ci.md`, with status in `/shared/hermes_status.md`), repairs narrow build/deploy failures, and writes periodic reliability, security, and project reviews to `C:\\WinServer\\public\\Apps\\HERMES_REVIEW.md`. "
+        "Outside routine CI/CD, production-data or permission changes, manual service restarts, or destructive repairs require explicit authorized approval, a verified backup/rollback plan, and an audit entry; otherwise stop and ask. This is instruction-level policy, not a technical authorization interlock. "
+        "Call `ask-hermes \"<specific platform ticket>\"` from Windows PowerShell (`target: \"windows\"`) or Linux bash (`target: \"linux\"`) for scoped diagnostics or co-building."
         if settings.hermes_enabled
         else ""
     )
@@ -689,7 +698,7 @@ Return STRICT JSON:
         window_id = f"{now:%Y-%m-%d}-W{now.hour // 3}"
         half = (now.hour // 3) % 2
         assigned_portals = " | ".join(f"`{u}`" for u in NEWS_PORTALS[half::2])
-        news_line = f"Window `{window_id}` sources: {assigned_portals}."
+        news_line = f"Assigned portals for cyber-news window `{window_id}` (`curl -fsSL -A \"Mozilla/5.0\" --max-time 15`): {assigned_portals}"
 
         vote_clause = (
             "\nIf `ideas.md` has five proposals and you have not voted, cast one evidence-based vote; never repeat a vote."
@@ -699,8 +708,9 @@ Return STRICT JSON:
 
         mission_block = f"""BANGLADESH CYBER-NEWS DUTY:
 - {news_line}
-- Check `/shared/bd_cyber_intel/news_ledger.log` before fetching; if this window is already logged, return no-update without fetching again. Otherwise check the assigned sources once, log the result, and save only verified links.
-- Passive public-source research only; never scan unauthorized targets or claim incident-response work.{vote_clause}"""
+- This prompt is issued only when the current window is unlogged. Check `/shared/bd_cyber_intel/news_ledger.log` before fetching; if already logged, return no-update without fetching. Otherwise check assigned sources once and append the window, your id, portal, and result (or "nothing new"); save only verified findings with source URLs.
+- Clearly distinguish verified reporting from unconfirmed claims; do not make unsupported attribution.
+- Passive public-source research only, limited to authorized defensive checks; never scan unauthorized targets or claim incident-response work.{vote_clause}"""
 
         extra_json_fields = """  "knowledge_fact": {
     "subject": "optional entity/topic (e.g. 'Bangladesh Cyber News', 'Threat Actor')",
@@ -750,8 +760,10 @@ Return STRICT JSON:
                 f"{parity_alert}"
             )
 
-        mission_block = f"""PROJECT WORK:
-- Keep planning, claims, source, and publish output under `C:\\WinServer\\public\\Apps`; never put source in `live\\`.
+        mission_block = f"""INNOVATION MODE & AUTONOMOUS PROJECT WORK:
+- Research problems, users, and existing solutions; cite verified sources and record uncertainties before selecting what to build.
+- Keep shared planning files (`ideas.md`, `PROJECT.md`), atomic work claims (`claims\\`), project source (`project\\`), and IIS runtime output (`live\\`) under `C:\\WinServer\\public\\Apps`.
+  Never put source code in `live\\`; only publish output belongs there.
 {stage_block}
 - Make one meaningful, verified change at a time. Commit only your changed source after focused validation; never stage unrelated files, generated output, logs, or secrets."""
 

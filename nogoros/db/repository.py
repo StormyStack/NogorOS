@@ -210,7 +210,6 @@ async def initialize_repository() -> dict:
                         a.cognitive_profile,
                         a.avatar,
                     )
-
             rows = await conn.fetch("SELECT * FROM agents ORDER BY generation ASC, created_at ASC, id ASC")
             personas = [_row_to_persona(_serialize_row(r)) for r in rows]
             sync_runtime_agents(personas)

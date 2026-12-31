@@ -268,7 +268,7 @@ class HamzaUndercoverEngine:
             "(clearly naming who actively used WinServer, built apps or saved files/logs/databases, and worked together vs. who chilled), "
             "whether they are speaking naturally in Bangladeshi **Banglish + English + occasional বাংলা** in both work and adda/DMs "
             "(noting if anyone reverts to stiff pure formal English), "
-            "verified sources/outputs found, and whether each agent contributed within their persona without duplicate work, "
+            "verified sources/outputs found, and whether each agent contributed within their persona without duplicate work or unauthorized activity, "
             "and notable social/romance moments. "
             "STYLE RULE: Write the entire report strictly in ENGLISH like a super simple, clear daily news story—"
             "so easy to read that even a primary school student (Grade 4-5 level) can read it and instantly understand the whole story. "
@@ -301,7 +301,7 @@ TOP SOCIAL BONDS:
 Return STRICT JSON matching this schema in SUPER SIMPLE, news-style ENGLISH (primary school reading level—very short sentences, everyday words, clear story):
 {{
   "headline": "One short, catchy, super simple news headline anyone can understand",
-  "summary": "3-5 very short, simple news-style sentences telling the whole story clearly: what cyber incident or app the team is working on, who is working on their PCs or WinServer, and any big friendship or family news. Even a primary school kid should immediately get the story.",
+  "summary": "3-5 very short, simple news-style sentences telling the whole story clearly: what cybersecurity news or app the team is working on, who is working on their PCs or WinServer, and any big friendship or family news. Even a primary school kid should immediately get the story.",
   "initiative_highlights": [
     "Super simple news-style point explaining key work, cyber news, or discovery #1 in everyday words",
     "Super simple news-style point #2"
