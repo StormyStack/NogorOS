@@ -1097,7 +1097,7 @@ async def ensure_windows_ad_isolation(extra_agent_id: Optional[str] = None) -> b
                 "NOGOROS_AGENT_CREDENTIALS_JSON": json.dumps(password_map, separators=(",", ":")),
                 "NOGOROS_REQUIRE_AD": "true",
             },
-            timeout_sec=120.0,
+            timeout_sec=300.0,
         )
         if res.get("exit_code") == 0 and "AD_ISOLATION_AND_PUBLIC_READY" in (res.get("stdout") or ""):
             _win_ad_isolation_done = True
