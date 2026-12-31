@@ -733,6 +733,41 @@ def _is_syncable_shared_file(rel_posix: str, size_bytes: int) -> bool:
 
 
 async def _run_scp(args: List[str], timeout: float = 20.0) -> bool:
+    if settings.win_server_admin_password and len(args) >= 2:
+        import asyncssh
+
+        src, dst = args[-2], args[-1]
+        prefix = f"{settings.win_server_host}:"
+        try:
+            async with asyncssh.connect(
+                settings.win_server_host,
+                port=settings.win_server_ssh_port,
+                username=_windows_admin_upn(),
+                password=settings.win_server_admin_password,
+                client_keys=[],
+                known_hosts=None,
+                login_timeout=8,
+            ) as conn:
+                if src.startswith(prefix):
+                    await asyncio.wait_for(
+                        asyncssh.scp((conn, src[len(prefix):]), dst),
+                        timeout=timeout,
+                    )
+                elif dst.startswith(prefix):
+                    await asyncio.wait_for(
+                        asyncssh.scp(src, (conn, dst[len(prefix):])),
+                        timeout=timeout,
+                    )
+                else:
+                    return False
+            return True
+        except asyncio.TimeoutError:
+            logger.warning("SCP sync timed out after %.1fs", timeout)
+            return False
+        except Exception as exc:
+            logger.warning("SCP sync failed: %s", exc)
+            return False
+
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,
