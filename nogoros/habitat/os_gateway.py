@@ -1178,7 +1178,7 @@ async def ensure_windows_hermes_agent() -> bool:
         res = await _exec_admin_windows_script_stdin(
             script_text,
             extra_env=_build_hermes_admin_env(),
-            timeout_sec=240.0,
+            timeout_sec=900.0,
         )
         if res.get("exit_code") == 0 and "HERMES_AGENT_PRIVILEGED_READY" in (res.get("stdout") or ""):
             _win_hermes_setup_done = True
