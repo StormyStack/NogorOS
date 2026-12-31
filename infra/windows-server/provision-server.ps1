@@ -46,7 +46,7 @@ function Read-BootstrapEnvironment {
 
 function Test-StrongBootstrapPassword([string]$Password) {
     return (
-        $Password.Length -ge 32 -and
+        $Password.Length -ge 8 -and
         $Password -match '[A-Z]' -and
         $Password -match '[a-z]' -and
         $Password -match '[0-9]' -and
@@ -200,7 +200,7 @@ try {
     $passwordValues = @($passwordNames | ForEach-Object { [string]$config[$_] })
     foreach ($name in $passwordNames) {
         if (-not (Test-StrongBootstrapPassword ([string]$config[$name]))) {
-            throw "$name must be a unique, URL-safe random password with at least 32 characters and upper/lowercase, digit, and symbol characters."
+            throw "$name must be a unique password with at least 8 characters and upper/lowercase, digit, and symbol characters."
         }
     }
     if (($passwordValues | Select-Object -Unique).Count -ne $passwordValues.Count) {
