@@ -126,7 +126,7 @@ if ! mountpoint -q "${SHARED_MNT}"; then
   fi
 fi
 
-echo "[5/7] Provisioning 80 GB thin-provisioned storage for headless Windows Server 2025 Datacenter Core lab..."
+echo "[5/7] Provisioning 80 GB thin-provisioned storage for Windows Server 2025 Datacenter Desktop Experience lab..."
 WIN_IMG="${SPARSE_IMAGES_DIR}/windows_server_80g.img"
 OLD_WIN_IMG="${SPARSE_IMAGES_DIR}/windows_server_140g.img"
 WIN_MNT="${HABITAT_ROOT}/windows_server"

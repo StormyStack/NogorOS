@@ -115,7 +115,7 @@ class AppConfig:
     shared_storage_quota_gb: int = int(os.getenv("SHARED_STORAGE_QUOTA_GB", "5"))
     linux_gateway_mode: str = os.getenv("LINUX_GATEWAY_MODE", "docker_exec")
 
-    # Shared Headless Windows Server 2025 Datacenter (Server Core — No GUI, Free 180-day Eval)
+    # Shared Windows Server 2025 Datacenter Desktop Experience (Free 180-day Eval)
     win_server_enabled: bool = os.getenv("WIN_SERVER_ENABLED", "true").lower() != "false"
     win_server_host: str = os.getenv("WIN_SERVER_HOST", "winserver").strip()
     win_server_ssh_port: int = int(os.getenv("WIN_SERVER_SSH_PORT", "22"))
@@ -129,11 +129,11 @@ class AppConfig:
     win_server_agent_quota_gb: int = int(os.getenv("WIN_SERVER_AGENT_QUOTA_GB", "2"))
     win_server_edition: str = os.getenv(
         "WIN_SERVER_EDITION",
-        "Windows Server 2025 Datacenter (Server Core — Headless Evaluation)",
+        "Windows Server 2025 Datacenter Desktop Experience (Evaluation)",
     )
     win_server_backup_enabled: bool = os.getenv("WIN_SERVER_BACKUP_ENABLED", "true").lower() != "false"
 
-    # Privileged Hermes Agent Co-Pilot on Windows Server 2025 Core (SYSTEM + SQL sysadmin, air-gapped keys)
+    # Privileged Hermes Agent Co-Pilot on Windows Server 2025 (SYSTEM + SQL sysadmin, air-gapped keys)
     hermes_enabled: bool = os.getenv("HERMES_ENABLED", "true").lower() != "false"
     hermes_provider: str = os.getenv("HERMES_PROVIDER", "gemini").strip().lower()
     hermes_model: str = os.getenv("HERMES_MODEL", "gemini-2.5-flash").strip()

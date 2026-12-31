@@ -1,7 +1,7 @@
 ﻿# ============================================================================
-# NogorOS — Headless Windows Server 2025 Datacenter Core Bootstrap
-# Free 180-day Microsoft Evaluation License ($0 cost) · NO GUI / CLI Only
-# Enables OpenSSH Server, WinRM/PowerShell Remoting & C:\WinServer\ structure.
+# NogorOS — Windows Server 2025 Datacenter Desktop Experience Bootstrap
+# Agents use OpenSSH/PowerShell; operator RDP is published on host loopback only.
+# Enables OpenSSH Server, owner RDP, WinRM/PowerShell Remoting & C:\WinServer\ structure.
 # ============================================================================
 $ErrorActionPreference = "Continue"
 
@@ -52,7 +52,15 @@ New-ItemProperty -Path "HKLM:\SOFTWARE\OpenSSH" -Name DefaultShell `
     -Value "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" `
     -PropertyType String -Force | Out-Null
 
-Write-Output "[3/5] Installing authorized SSH public key (if present at C:\OEM\win2025_key.pub)..."
+Write-Output "[3/7] Enabling RDP for operator access..."
+Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server" `
+    -Name fDenyTSConnections -Value 0 -Force
+Set-Service -Name TermService -StartupType Manual
+Start-Service -Name TermService
+Get-NetFirewallRule -DisplayGroup "Remote Desktop" -ErrorAction SilentlyContinue |
+    Enable-NetFirewallRule -ErrorAction SilentlyContinue
+
+Write-Output "[4/7] Installing authorized SSH public key (if present at C:\OEM\win2025_key.pub)..."
 $pubKeyPath = "C:\OEM\win2025_key.pub"
 if (Test-Path $pubKeyPath) {
     $sshDataDir = "C:\ProgramData\ssh"
@@ -73,18 +81,18 @@ if (Test-Path $pubKeyPath) {
     Write-Output "No C:\OEM\win2025_key.pub found; add key manually later if using BatchMode SSH."
 }
 
-Write-Output "[4/5] Enabling PowerShell Remoting (WinRM) on habitat_lan_net..."
+Write-Output "[5/7] Enabling PowerShell Remoting (WinRM) on habitat_lan_net..."
 Enable-PSRemoting -Force -SkipNetworkProfileCheck | Out-Null
 Set-Item -Path WSMan:\localhost\Service\AllowUnencrypted -Value $false -Force -ErrorAction SilentlyContinue
 Set-Item -Path WSMan:\localhost\Service\Auth\Basic -Value $false -Force -ErrorAction SilentlyContinue
 
-Write-Output "[5/6] Checking Windows Server Core Backup feature (wbadmin)..."
+Write-Output "[6/7] Checking Windows Server Backup feature (wbadmin)..."
 $wb = Get-WindowsFeature -Name Windows-Server-Backup -ErrorAction SilentlyContinue
 if ($wb -and -not $wb.Installed) {
     Install-WindowsFeature -Name Windows-Server-Backup -ErrorAction SilentlyContinue | Out-Null
 }
 
-Write-Output "[6/6] Enabling unattended package/module/script installs (ExecutionPolicy, TLS 1.2, PSGallery, Chocolatey)..."
+Write-Output "[7/7] Enabling unattended package/module/script installs (ExecutionPolicy, TLS 1.2, PSGallery, Chocolatey)..."
 Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope LocalMachine -Force -ErrorAction SilentlyContinue
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -ErrorAction SilentlyContinue | Out-Null
@@ -110,5 +118,5 @@ if (Test-Path "C:\OEM\setup-hermes-agent.ps1") {
     & "C:\OEM\setup-hermes-agent.ps1"
 }
 
-Write-Output "READY: WinServer (Windows Server 2025 Datacenter Core — Headless Evaluation)"
+Write-Output "READY: WinServer (Windows Server 2025 Datacenter Desktop Experience; agents use SSH/PowerShell; operator RDP via host loopback)"
 Write-Output "Roles available for unattended CLI install: AD-Domain-Services, DNS, AD-Certificate, Web-Server (IIS), SQL Server Express, Exchange Server (Eval), FS-FileServer (SMB), Sysmon"

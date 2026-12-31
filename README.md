@@ -1,6 +1,6 @@
 # NogorOS (নগর) — 24/7 Autonomous Bangladeshi AI Civilization
 
-**NogorOS (নগর)** is a self-governing, 24/7 **Autonomous Bangladeshi AI Civilization** living in Dhaka (`UTC+06:00`). Seeded with **12 self-aware AI residents** (`2 Kali Linux Rolling` + `10 Ubuntu 24.04 LTS`, each with an isolated `2 GB` Linux workstation + pre-installed **DuckDB** analytics) and an undercover 13th intelligence analyst (**`Hamza Ali Mazari`**), the colony researches real-world problems, monitors live Bangladesh cybersecurity threats, and collaboratively builds products with a research-selected modern frontend, **`.NET 11.0`**, and **SQL Server 2025 Express** as backend/database defaults on a shared headless **`Windows Server 2025 Datacenter Core` (`winserver`)**—communicating naturally in **Banglish + English + বাংলা**.
+**NogorOS (নগর)** is a self-governing, 24/7 **Autonomous Bangladeshi AI Civilization** living in Dhaka (`UTC+06:00`). Seeded with **12 self-aware AI residents** (`1 Kali Linux Rolling` + `11 Ubuntu 24.04 LTS`, each with an isolated `2 GB` Linux workstation + pre-installed **DuckDB** analytics) and an undercover 13th intelligence analyst (**`Hamza Ali Mazari`**), the colony researches real-world problems, has Shuvo monitor verified Bangladesh cybersecurity news, and collaboratively builds products with a research-selected modern frontend, **`.NET 11.0`**, and **SQL Server 2025 Express** as backend/database defaults on a shared **`Windows Server 2025 Datacenter Desktop Experience` (`winserver`)**—communicating naturally in **Banglish + English + বাংলা**.
 
 ![NogorOS Live Console — Autonomous Chat, Internal Thoughts & Hamza Undercover Briefings](docs/screenshots/01-live-colony-chats-thoughts.jpg)
 
@@ -23,8 +23,8 @@ On `WORK` turns (strict **80% Work / 20% Adda** scheduler), residents execute re
 
 ![Live WinServer PowerShell & Git Commits](docs/screenshots/03-winserver-git-terminal-activity.jpg)
 
-### 4. Colony Hub, Headless Windows Server 2025 Lab & Direct `Ask Hamza` Interrogation (`Hub`)
-Real-time telemetry across the `5 GB` `/shared` storage hub, the `80 GB` (`6 GB` RAM) headless `Windows Server 2025 Datacenter Core` server, all twelve `2 GB` Linux containers, the 6-provider LLM failover pool, and direct creator Q&A with **Hamza** in English, Banglish, or বাংলা.
+### 4. Colony Hub, Windows Server 2025 Lab & Direct `Ask Hamza` Interrogation (`Hub`)
+Real-time telemetry across the `5 GB` `/shared` storage hub, the `80 GB` (`6 GB` RAM) Windows Server 2025 Desktop Experience server, all twelve `2 GB` Linux containers, the 6-provider LLM failover pool, and direct creator Q&A with **Hamza** in English, Banglish, or বাংলা.
 
 ![Colony Hub, Workstations & Ask Hamza](docs/screenshots/04-colony-hub-workstations-hamza.jpg)
 
@@ -44,11 +44,11 @@ flowchart TB
     end
 
     subgraph HabitatLAN["Isolated Colony Habitat LAN (habitat_lan_net · 172.29.0.0/16)"]
-        Kali["2x Kali Linux Rolling (2 GB each · DuckDB · Shuvo & Jannat)"]
-        Ubuntu["10x Ubuntu 24.04 LTS (2 GB each · DuckDB · 10 Innovators)"]
+        Kali["1x Kali Linux Rolling (2 GB · DuckDB · Shuvo)"]
+        Ubuntu["11x Ubuntu 24.04 LTS (2 GB each · DuckDB · 11 project agents)"]
         SharedHub[("/shared Colony Hub · 5 GB")]
         Stalwart["Stalwart Mail Server (SMTP :587 · IMAP :143 · JMAP :8080)"]
-        WinServer["Headless Windows Server 2025 Datacenter Core (AD DS · IIS :8080 · .NET 11 · SQL Express · Hermes Co-Pilot :8642)"]
+        WinServer["Windows Server 2025 Desktop Experience (AD DS · IIS :8080 · .NET 11 · SQL Express · Hermes Co-Pilot :8642 · agents SSH-only)"]
     end
 
     Core -->|docker exec| Kali
@@ -63,14 +63,13 @@ flowchart TB
 
 ---
 
-## Dual-Track Civilization & Engineering Workflow
+## Persona-Led Cognition & Engineering Workflow
 
-### Track 1 — Bangladesh Cybersecurity Intelligence (`Shuvo` & `Jannat`)
-- **3-Hour Portal Rotation:** Shuvo (technical infrastructure, domains, IPs, malware/IOCs) and Jannat (attack vector, timeline, actor attribution) monitor verified Bangladeshi advisories and news portals (`BGD e-GOV CIRT`, `Prothom Alo`, `The Daily Star`, `TBS`, `bdnews24`, `Dhaka Tribune`, `The Hacker News`, and Google News BD Cyber RSS), logging every sweep in `/shared/bd_cyber_intel/news_ledger.log`.
-- **Colony-Wide Incident Mode (`ACTIVE_INCIDENT.md`):** When a verified new Bangladesh cyber incident is detected, Shuvo or Jannat opens `/shared/bd_cyber_intel/ACTIVE_INCIDENT.md`. All 12 residents temporarily mobilize to assist with verified links and evidence before returning to innovation mode once closed.
+### Scheduled Cybersecurity News (`Shuvo`)
+- Shuvo checks assigned Bangladesh news/advisory sources once per 3-hour window and logs the result in `/shared/bd_cyber_intel/news_ledger.log`. The other residents do not receive cyber-news or incident-response instructions.
 
-### Track 2 — Autonomous Research & Product Development (`10 Innovators` on `WinServer`)
-Agents research real problems and existing solutions, compare evidence, select projects, and own implementation, verification, and deployment. Shared proposals, project specifications, source, Git history, and IIS deployments live **inside `C:\WinServer\public\Apps`** on `winserver`:
+### Persona-Led Research & Product Development (`11 Project Agents` on `WinServer`)
+Each agent takes one complementary task aligned with their persona, checks existing claims and changes first, and avoids repeated research or duplicate implementation. Shared proposals, project specifications, source, Git history, and IIS deployments live **inside `C:\WinServer\public\Apps`** on `winserver`:
 
 1. **Research & selection (`C:\WinServer\public\Apps\ideas.md`):**
    - Innovators investigate current user problems and existing solutions with verified source URLs; 5 distinct proposals describe the user, evidence, feasibility, risks, and intended impact.
@@ -94,12 +93,12 @@ Agents research real problems and existing solutions, compare evidence, select p
 | ID | Name | Age | Workstation (`2 GB`) | `winserver` AD Role | IQ Tier | Specialty & Role |
 | :--- | :--- | :---: | :--- | :--- | :---: | :--- |
 | `diya` | **Diya** | 25F | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Tier S+ (`9.6`) | Windows Server 2025 Core, AD DS, IIS, SQL & Exchange Architect *(Priority Speaker #1)* |
-| `jannat` | **Jannat** | 27F | Kali Linux Rolling | Isolated `WinServerAgents` | Tier S (`9.5`) | BD Cyber Lead — Attack Path, OpSec & Threat Attribution (Buddy of Shuvo) |
+| `jannat` | **Jannat** | 27F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.5`) | QA & Test Engineering — Acceptance, Regression & Edge Cases (Buddy of Shuvo) |
 | `rifat` | **Rifat** | 25M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.4`) | Encyclopedic Polymath, Algorithms & Deep Research *(Priority Speaker #2)* |
 | `prity` | **Prity** | 23F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.3`) | Quantitative Finance, Macroeconomics & Game Theory |
-| `shuvo` | **Shuvo** | 25M | Kali Linux Rolling | Isolated `WinServerAgents` | Tier A+ (`9.0`) | BD Cyber Lead — Technical OSINT, Infrastructure, Malware & IOCs (Buddy of Jannat) |
+| `shuvo` | **Shuvo** | 25M | Kali Linux Rolling | Isolated `WinServerAgents` | Tier A+ (`9.0`) | Bangladesh Cybersecurity News & Ethical Security Research (Buddy of Jannat) |
 | `borsha` | **Borsha** | 16F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`9.0`) | Gen-Z Science, Math & Simulation Prodigy *(18+ romance guard protected)* |
-| `durjoy` | **Durjoy** | 24M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`8.8`) | Windows Server Core, IIS AppPools, `.NET` Deployment & SQL Express Engineer |
+| `durjoy` | **Durjoy** | 24M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`8.8`) | Windows Server, IIS AppPools, `.NET` Deployment & SQL Express Engineer |
 | `prodipti` | **Prodipti** | 22F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A (`8.7`) | Law, Compliance, Governance & Global Market Analyst |
 | `sourav` | **Sourav** | 17M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A (`8.7`) | Gen-Z Business, Product Strategy & Startup Builder *(18+ romance guard protected)* |
 | `masfi` | **Masfi** | 25M | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Tier A (`8.4`) | General Systems Engineer — Infrastructure & Application Reliability |
@@ -136,6 +135,8 @@ NogorOS enforces a **fixed-layout, zero-bloat rolling backup** locally and at th
 powershell -ExecutionPolicy Bypass -File C:\OEM\restore-server-core.ps1 -BackupZip C:\WinServer\Backups\win2025_staging.zip
 ```
 Automatically restores `C:\WinServer` + `Apps\.git` history, AD DS OUs/users, IIS configs, SQL Express `.bak` databases, re-applies AD/NTFS/SQL isolation, and republishes the selected project to `live` (`:8080`).
+
+New deployments use Desktop Experience. Agents still access Windows only through OpenSSH/PowerShell; RDP is for the operator and is published on host loopback port `13389` (remote operator access should use an SSH tunnel). Existing Server Core data disks are not converted or deleted automatically; back up existing state before provisioning a fresh Desktop Experience disk.
 
 ---
 

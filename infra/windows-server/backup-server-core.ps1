@@ -1,6 +1,6 @@
 ﻿# ============================================================================
-# NogorOS — Windows Server 2025 Core Application- & VSS-Consistent Backup
-# Runs headless via OpenSSH / WinRM pre-backup hook before tar/R2 sync.
+# NogorOS — Windows Server 2025 Application- & VSS-Consistent Backup
+# Runs via OpenSSH / WinRM pre-backup hook before tar/R2 sync.
 # Captures: AD DS/GPO, IIS config, SQL Express .bak, Windows service inventory,
 #           Security/Sysmon .evtx logs, and C:\WinServer\ workspace files.
 #           (Mailpit/Exchange removed — Stalwart Mail is backed up separately in root/stalwart_backup/)
@@ -181,7 +181,7 @@ if (Test-Path "C:\WinServer") {
 $manifest = @{
     hostname = $env:COMPUTERNAME
     exported_at = $Timestamp
-    edition = "Windows Server 2025 Datacenter (Server Core — Headless Evaluation)"
+    edition = "Windows Server 2025 Datacenter Desktop Experience (Evaluation)"
     staging_path = $BackupRoot
     includes_apps_git = (Test-Path "C:\WinServer\public\Apps\.git")
     includes_hermes_skills = (Test-Path "C:\WinServer\Hermes\.hermes")

@@ -143,10 +143,10 @@ def ensure_windows_lab_directories() -> Path:
     readme = win_dir / "README_WIN2025_LAB.txt"
     if not readme.exists():
         readme.write_text(
-            "=== SHARED HEADLESS WINDOWS SERVER 2025 DATACENTER CORE LAB ===\n"
+            "=== SHARED WINDOWS SERVER 2025 DATACENTER DESKTOP EXPERIENCE LAB ===\n"
             f"Hostname: {settings.win_server_host}\n"
             f"Edition: {settings.win_server_edition}\n"
-            "Mode: Strictly headless CLI/PowerShell (NO Desktop Experience / NO GUI)\n"
+            "Agent access: OpenSSH/PowerShell only; Desktop Experience/RDP is for the operator.\n"
             "License: Free 180-day Microsoft Evaluation ($0 cost)\n"
             f"Resources: {settings.win_server_cpus} vCPU | {settings.win_server_ram_gb} GB RAM | "
             f"{settings.win_server_disk_gb} GB thin-provisioned storage ({settings.win_server_agent_quota_gb} GB per agent)\n"
@@ -556,7 +556,7 @@ async def execute_agent_os_command(
             res = {
                 "exit_code": 127,
                 "stdout": "",
-                "stderr": "Windows Server 2025 Core (winserver) is disabled by configuration.",
+                "stderr": "Windows Server 2025 (winserver) is disabled by configuration.",
             }
         elif settings.habitat_mode == "azure_cluster":
             if not _initial_win_sync_done:
@@ -1103,7 +1103,7 @@ async def _exec_azure_windows_powershell(
     write_content: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Executes non-interactive PowerShell over OpenSSH on headless WinServer.
+    Executes non-interactive PowerShell over OpenSSH on WinServer.
     - When agent_id is set: connects STRICTLY as the isolated AD user `<agent_id>@winserver`
       (NEVER as nogoros-admin), enforces the 5 GB personal folder quota, enables fail-fast
       `$ErrorActionPreference = 'Stop'`, and optionally streams `write_content` over stdin
@@ -1537,7 +1537,9 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
             "hostname": settings.win_server_host,
             "edition": settings.win_server_edition,
             "os": "windows",
-            "headless": True,
+            "headless": False,
+            "desktop_experience": True,
+            "agent_access": "ssh",
             "hermes_copilot_enabled": settings.hermes_enabled,
             "hermes_gateway_port": settings.hermes_gateway_port,
             "license": "Free 180-day Microsoft Evaluation ($0)",

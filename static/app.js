@@ -579,7 +579,7 @@ function renderDrivesAndOs() {
         : '';
       wCard.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <span><strong>${esc(wl.hostname)}</strong> <span class="os-tag os-windows" style="margin-top:0">WIN2025 CORE · NO GUI</span>${hermesBadge}</span>
+          <span><strong>${esc(wl.hostname)}</strong> <span class="os-tag os-windows" style="margin-top:0">WIN2025 DESKTOP · SSH ONLY</span>${hermesBadge}</span>
           <span class="muted-meta">${wl.vcpu} vCPU · ${wl.ram_gb} GB RAM · ${wl.used_mb} MB / ${wl.quota_gb} GB</span>
         </div>
         <div style="color:#a1a1aa;font-size:11.5px;margin-top:5px">${esc(wl.edition)} · ${esc(wl.license)}</div>

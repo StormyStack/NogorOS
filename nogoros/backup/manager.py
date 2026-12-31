@@ -140,7 +140,7 @@ def _build_scripts_archive_bytes() -> Tuple[bytes, int]:
 
 
 def _collect_windows_server_files() -> List[Tuple[str, Path]]:
-    """Collects Windows Server 2025 Core lab state, exports, scripts, and logs."""
+    """Collects Windows Server 2025 lab state, exports, scripts, and logs."""
     ensure_habitat_directories()
     win_root = settings.win_server_storage_dir
     collected: List[Tuple[str, Path]] = []
@@ -289,7 +289,7 @@ async def _scp_pull_windows_zip(local_zip: Path) -> Tuple[bool, str]:
 
 async def _run_windows_prebackup_hook() -> Dict[str, Any]:
     """
-    Runs the headless Windows Server 2025 Core application- & VSS-consistent
+    Runs the Windows Server 2025 application- & VSS-consistent
     pre-backup export script on WinServer (when running in azure_cluster).
     Captures AD DS/GPO, IIS config, SQL Express .bak, service configs,
     Security/Sysmon .evtx logs, and C:\\WinServer\\ workspace files.
@@ -1111,7 +1111,9 @@ class FixedLayoutBackupManager:
                 win_manifest = {
                     "hostname": settings.win_server_host,
                     "edition": settings.win_server_edition,
-                    "headless": True,
+                    "headless": False,
+                    "desktop_experience": True,
+                    "agent_access": "ssh",
                     "updated_at": now.isoformat(),
                     "backup_strategy": "3-2-1 rolling retention + application/VSS-consistent pre-backup PowerShell hook",
                     "captured_scopes": [

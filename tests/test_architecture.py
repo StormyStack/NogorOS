@@ -54,7 +54,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIsNotNone(shuvo)
         self.assertIsNotNone(jannat)
         self.assertIn("Kali Linux", shuvo.os_label)
-        self.assertIn("Kali Linux", jannat.os_label)
+        self.assertIn("Ubuntu 24.04", jannat.os_label)
         self.assertIn("Ubuntu 24.04", diya.os_label)
         # All founding agents start uncoupled (no romantic partner_id); Shuvo & Jannat are pre-existing AI agent buddies
         self.assertTrue(all(a.partner_id is None for a in SEED_AGENTS))
@@ -97,24 +97,28 @@ class TestNogorOSArchitecture(unittest.TestCase):
         )
         combined = (prompts["system_prompt"] + "\n" + prompts["user_prompt"]).lower()
 
-        # Strict AI identity, dual-track roles (innovators + cyber leads), Banglish voice, WinServer & unforced social
+        # Strict AI identity, persona-led work, Banglish voice, and WinServer access
         self.assertIn("never biological humans", combined)
         self.assertIn("autonomous ai innovator", combined)
-        self.assertIn("innovation mode", combined)
-        self.assertIn("autonomous project work", combined)
-        self.assertIn("incident mode", combined)
+        self.assertIn("persona focus", combined)
+        self.assertIn("one complementary task", combined)
+        self.assertNotIn("incident mode", combined)
+        self.assertNotIn("active_incident.md", combined)
         self.assertIn("banglish", combined)
         self.assertIn("বাংলা", combined)
-        self.assertIn("both work/cyber-investigation discussions and casual adda/dms", combined)
-        self.assertIn("100% optional background capabilities", combined)
+        self.assertNotIn("other ai agents (12 total)", combined)
         self.assertIn("prothom alo", combined)
         self.assertIn("news_fetcher.py", combined)
         self.assertIn("winserver", combined)
         self.assertIn("windows server 2025 datacenter", combined)
+        self.assertIn("desktop experience", combined)
+        self.assertIn("operator rdp only", combined)
+        self.assertIn("always use openssh/powershell", combined)
+        self.assertIn("never rdp or the gui", combined)
         self.assertIn("c:\\winserver\\agents\\", combined)
         self.assertIn('"target": "linux | windows', combined)
 
-        # Cyber lead role check (Shuvo) + final_synthesis mode
+        # Shuvo's scheduled cybersecurity-news role + final_synthesis mode
         shuvo = get_agent("shuvo")
         assert shuvo is not None
         shuvo_prompts = build_resident_prompts(
@@ -140,9 +144,31 @@ class TestNogorOSArchitecture(unittest.TestCase):
             final_synthesis=True,
         )
         shuvo_combined = (shuvo_prompts["system_prompt"] + "\n" + shuvo_prompts["user_prompt"]).lower()
-        self.assertIn("autonomous ai cybersecurity investigator", shuvo_combined)
-        self.assertIn("full-time cyber", shuvo_combined)
+        self.assertIn("autonomous ai cybersecurity researcher", shuvo_combined)
+        self.assertIn("scheduled bangladesh cybersecurity-news monitor", shuvo_combined)
         self.assertIn("final synthesis for this turn", shuvo_combined)
+
+        jannat = get_agent("jannat")
+        assert jannat is not None
+        jannat_prompts = build_resident_prompts(
+            speaker=jannat,
+            channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
+            scene_spark="Review a project workflow",
+            recent_messages=[],
+            commons_digest=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[],
+            shared_updates=[],
+            recent_life_events=[],
+        )
+        jannat_combined = (
+            jannat_prompts["system_prompt"] + "\n" + jannat_prompts["user_prompt"]
+        ).lower()
+        self.assertIn("quality assurance & test engineering specialist", jannat_combined)
+        self.assertIn("acceptance and regression checks", jannat_combined)
+        self.assertNotIn("cyber-news duty", jannat_combined)
+        self.assertNotIn("cybersecurity researcher", jannat_combined)
 
         # Strict observer air-gap
         self.assertNotIn("hamza", combined)
@@ -156,7 +182,32 @@ class TestNogorOSArchitecture(unittest.TestCase):
         # Deep cognitive loop present
         self.assertIn("perceive", combined)
         self.assertIn("reason", combined)
-        self.assertIn("execute & verify", combined)
+        self.assertIn("execute only what is needed", combined)
+        self.assertIn("verify", combined)
+
+    def test_work_prompts_use_persona_focus_without_incident_or_roster_bloat(self) -> None:
+        common_kwargs = dict(
+            channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
+            scene_spark="Review a project task",
+            recent_messages=[],
+            commons_digest=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[],
+            shared_updates=[],
+            recent_life_events=[],
+        )
+        for agent in SEED_AGENTS:
+            with self.subTest(agent=agent.id):
+                prompts = build_resident_prompts(speaker=agent, turn_mode="work", **common_kwargs)
+                system_prompt = prompts["system_prompt"]
+                self.assertIn(agent.archetype, system_prompt)
+                self.assertIn(agent.cognitive_profile, system_prompt)
+                self.assertNotIn(agent.personality, system_prompt)
+                self.assertNotIn("OTHER AI AGENTS", system_prompt)
+                self.assertNotIn("ACTIVE_INCIDENT.md", system_prompt)
+                if agent.id != "shuvo":
+                    self.assertNotIn("BANGLADESH CYBER-NEWS DUTY", system_prompt)
 
     def test_dynamic_next_gen_child_agent_registration(self) -> None:
         async def _spawn() -> None:
@@ -566,8 +617,8 @@ class TestNogorOSArchitecture(unittest.TestCase):
         res = asyncio.run(
             execute_agent_os_command(
                 "diya",
-                "Set-Content -Path 'win_lab_probe.txt' -Value 'core2025_ok'; Write-Output 'win2025_ps_ok'",
-                "verify headless Windows Server 2025 lab target",
+                "Set-Content -Path 'win_lab_probe.txt' -Value 'desktop2025_ok'; Write-Output 'win2025_ps_ok'",
+                "verify Windows Server 2025 over SSH/PowerShell",
                 target="windows",
             )
         )
@@ -581,12 +632,25 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIn("windows_server_lab", drives)
         wl = drives["windows_server_lab"]
         self.assertEqual(wl["hostname"], "winserver")
-        self.assertTrue(wl["headless"])
+        self.assertFalse(wl["headless"])
+        self.assertTrue(wl["desktop_experience"])
+        self.assertEqual(wl["agent_access"], "ssh")
         self.assertGreaterEqual(wl["vcpu"], 3)
         self.assertEqual(wl["ram_gb"], 6)
         self.assertEqual(wl["per_agent_quota_gb"], 2)
         self.assertEqual(wl["quota_gb"], 80)
         self.assertEqual(drives["shared_lan"]["quota_gb"], 5)
+
+    def test_windows_desktop_rdp_is_loopback_only_and_agents_remain_ssh_only(self) -> None:
+        compose = (settings.root_dir / "compose.yml").read_text(encoding="utf-8")
+        bootstrap = (
+            settings.root_dir / "infra" / "windows-server" / "bootstrap-server-core.ps1"
+        ).read_text(encoding="utf-8")
+        self.assertIn('EDITION: "Datacenter Evaluation"', compose)
+        self.assertNotIn("WINDOWS_CORE", compose)
+        self.assertIn('"127.0.0.1:13389:3389/tcp"', compose)
+        self.assertIn("-Name fDenyTSConnections -Value 0", bootstrap)
+        self.assertIn('Get-NetFirewallRule -DisplayGroup "Remote Desktop"', bootstrap)
 
     def test_windows_server_dedicated_backup_whitelist_and_restore(self) -> None:
         from nogoros.backup.manager import (
@@ -620,11 +684,13 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 for fname in ALLOWED_WIN_BACKUP_FILES:
                     self.assertTrue((win_bdir / fname).exists(), f"Missing {fname}")
 
-                # Confirm manifest records SHA-256 & headless Server Core metadata
+                # Confirm manifest records SHA-256 & Desktop Experience metadata
                 import json
 
                 manifest = json.loads((win_bdir / WIN_MANIFEST_NAME).read_text(encoding="utf-8"))
-                self.assertTrue(manifest["headless"])
+                self.assertFalse(manifest["headless"])
+                self.assertTrue(manifest["desktop_experience"])
+                self.assertEqual(manifest["agent_access"], "ssh")
                 self.assertEqual(manifest["latest_archive"]["file_name"], WIN_ARCHIVE_NAME)
                 self.assertTrue(manifest["latest_archive"]["sha256"])
 
@@ -1022,8 +1088,8 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 prompts_gap = build_resident_prompts(speaker=sourav, turn_mode="work", **common_kwargs)
                 sys_gap = prompts_gap["system_prompt"]
                 self.assertIn("STACK LOCK REQUIRED", sys_gap)
-                self.assertIn("NO PRODUCT FEATURE CODING YET", sys_gap)
-                self.assertIn("suitable modern framework", sys_gap)
+                self.assertIn("Before feature coding", sys_gap)
+                self.assertIn("frameworks relevant to requirements", sys_gap)
                 self.assertIn("STACK STATUS: LOCKED", sys_gap)
 
                 project_spec = hab_root / "shared" / "Apps" / "PROJECT.md"
@@ -1044,7 +1110,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
                     speaker=sourav, turn_mode="work", **common_kwargs
                 )
                 self.assertIn("LOCKED STACK", prompts_locked_gap["system_prompt"])
-                self.assertIn("URGENT 3-TIER PARITY GAP", prompts_locked_gap["system_prompt"])
+                self.assertIn("Verified gaps", prompts_locked_gap["system_prompt"])
                 self.assertNotIn("STACK LOCK REQUIRED", prompts_locked_gap["system_prompt"])
 
                 # Build output without matching frontend source is still incomplete.
