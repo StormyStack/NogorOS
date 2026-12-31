@@ -174,7 +174,7 @@ foreach ($hermesScript in @(
     }
 }
 
-# Ensure Node.js LTS (Vite React), Git safe.directory, shared .git ACL inheritance, and live IIS publish from ColonyApp source
+# Ensure Node.js LTS, Git safe.directory, shared .git ACL inheritance, and live IIS publish from project source
 if ((-not (Get-Command node -ErrorAction SilentlyContinue)) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
     choco install nodejs-lts -y --no-progress | Out-Null
 }
@@ -193,25 +193,19 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 if (Test-Path "C:\WinServer\public\Apps\.git") {
     icacls "C:\WinServer\public\Apps\.git" /reset /T /Q | Out-Null
 }
-# Purge any restored legacy BankWeb folders before rebuilding
-Get-ChildItem -Path "C:\WinServer", "C:\inetpub\wwwroot" -Recurse -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match "(?i)bankweb" } |
-    Sort-Object { $_.FullName.Length } -Descending |
-    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-
-$vitePkg = "C:\WinServer\public\Apps\ColonyApp\frontend\package.json"
-if ((Test-Path $vitePkg) -and (Get-Command npm -ErrorAction SilentlyContinue)) {
-    Write-Output "Building Vite (React) frontend into ColonyApp\wwwroot..."
-    npm --prefix "C:\WinServer\public\Apps\ColonyApp\frontend" install --no-audit --no-fund 2>$null | Out-Null
-    npm --prefix "C:\WinServer\public\Apps\ColonyApp\frontend" run build 2>$null | Out-Null
+$frontendPackage = "C:\WinServer\public\Apps\project\frontend\package.json"
+if ((Test-Path $frontendPackage) -and (Get-Command npm -ErrorAction SilentlyContinue)) {
+    Write-Output "Building selected frontend framework..."
+    npm --prefix "C:\WinServer\public\Apps\project\frontend" install --no-audit --no-fund 2>$null | Out-Null
+    npm --prefix "C:\WinServer\public\Apps\project\frontend" run build 2>$null | Out-Null
 }
-$colonyCsproj = Get-ChildItem -Path "C:\WinServer\public\Apps\ColonyApp" -Filter "*.csproj" -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($colonyCsproj -and (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    Write-Output "Rebuilding IIS live output from restored ColonyApp source..."
+$projectCsproj = Get-ChildItem -Path "C:\WinServer\public\Apps\project" -Filter "*.csproj" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($projectCsproj -and (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+    Write-Output "Rebuilding IIS live output from restored project source..."
     New-Item -ItemType Directory -Path "C:\WinServer\public\Apps\live" -Force -ErrorAction SilentlyContinue | Out-Null
     'Restoring...' | Set-Content "C:\WinServer\public\Apps\live\app_offline.htm" -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
-    dotnet publish $colonyCsproj.FullName -c Release -o "C:\WinServer\public\Apps\live" -p:ErrorOnDuplicatePublishOutputFiles=false | Out-Null
+    dotnet publish $projectCsproj.FullName -c Release -o "C:\WinServer\public\Apps\live" -p:ErrorOnDuplicatePublishOutputFiles=false | Out-Null
     Remove-Item "C:\WinServer\public\Apps\live\app_offline.htm" -Force -ErrorAction SilentlyContinue
 }
 

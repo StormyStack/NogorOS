@@ -39,7 +39,6 @@ _INTERNAL_LAB_TARGETS = re.compile(
     r"|172\.29\.\d{1,3}\.\d{1,3}|[a-z0-9_-]+-(?:ubuntu|kali)-box)\b",
     re.IGNORECASE,
 )
-_BANNED_BANKWEB_RE = re.compile(r"\bbankweb\b", re.IGNORECASE)
 _FOUNDING_AGENT_IDS = {a.id for a in SEED_AGENTS}
 
 # In-memory baseline snapshot of /shared for automatic change detection
@@ -164,35 +163,11 @@ def get_windows_agent_drive_path(agent_id: str) -> Path:
     return agent_win_dir
 
 
-def purge_local_bankweb_artifacts() -> int:
-    """Deletes any legacy BankWeb/bankweb directories or files from local /shared and windows_server storage."""
-    removed = 0
-    for base in (settings.habitat_storage_root / "shared", settings.win_server_storage_dir):
-        if not base.exists():
-            continue
-        matches = [
-            p for p in base.rglob("*") if "bankweb" in p.name.lower()
-        ]
-        # Delete deepest paths first so directories remove cleanly
-        for target in sorted(matches, key=lambda p: len(str(p)), reverse=True):
-            try:
-                if target.is_dir():
-                    shutil.rmtree(target, ignore_errors=True)
-                elif target.exists():
-                    target.unlink(missing_ok=True)
-                removed += 1
-            except OSError:
-                pass
-    return removed
-
-
 def ensure_habitat_directories() -> None:
     root = settings.habitat_storage_root
     shared = root / "shared"
     shared.mkdir(parents=True, exist_ok=True)
     (shared / "bd_cyber_intel").mkdir(parents=True, exist_ok=True)
-    purge_local_bankweb_artifacts()
-
     readme = shared / "README_SHARED_HUB.txt"
     if not readme.exists():
         readme.write_text(
@@ -379,20 +354,6 @@ def _validate_command_safety(
         if pat.search(command):
             return "Blocked by Habitat Air-Gap / Safety boundary (no host secrets, IMDS, DB internals, or mass external scans)."
 
-    if _BANNED_BANKWEB_RE.search(command):
-        is_cleanup = bool(
-            re.search(
-                r"\b(Remove-Item|rm|rmdir|del|erase|DROP\s+DATABASE|delete\s+site|delete\s+apppool)\b",
-                command,
-                re.IGNORECASE,
-            )
-        )
-        if not is_cleanup:
-            return (
-                "Blocked: 'BankWeb' is permanently banned! Build only the elected Colony App inside "
-                "C:\\WinServer\\public\\Apps\\ColonyApp using Vite (React) + .NET 11.0 + SQL Server Express."
-            )
-
     if _LAB_RESTRICTED_TOOLS.search(command):
         if (target or "linux").strip().lower() != "windows" and not _INTERNAL_LAB_TARGETS.search(command):
             return (
@@ -436,12 +397,6 @@ def _validate_write_path_safety(
     if ".." in Path(norm).parts:
         return "Permission denied: path traversal ('..') is not allowed in write_path."
 
-    if _BANNED_BANKWEB_RE.search(norm):
-        return (
-            "Blocked: 'BankWeb' is permanently banned! Write all project files strictly inside "
-            "C:\\WinServer\\public\\Apps\\ColonyApp (Vite React frontend\\ + .NET 11.0 + SQL Express)."
-        )
-
     cmd_violation = _validate_command_safety(agent, wpath, target=target)
     if cmd_violation:
         return cmd_violation
@@ -468,7 +423,7 @@ def _validate_write_path_safety(
         if low.startswith("c:/winserver/public/apps/live/") and Path(low).suffix in (".cs", ".csproj"):
             return (
                 "Blocked: Never write .cs or .csproj source files into Apps\\live\\ — "
-                "keep all source code in C:\\WinServer\\public\\Apps\\ColonyApp\\ and deploy via dotnet publish."
+                "keep source under C:\\WinServer\\public\\Apps\\project\\ and deploy via dotnet publish."
             )
         return None
 
@@ -1130,7 +1085,6 @@ async def ensure_windows_hermes_agent() -> bool:
         )
         if res.get("exit_code") == 0 and "HERMES_AGENT_PRIVILEGED_READY" in (res.get("stdout") or ""):
             _win_hermes_setup_done = True
-            purge_local_bankweb_artifacts()
             await sync_shared_from_windows()
             return True
         logger.warning(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import time
 from pathlib import Path
@@ -10,11 +11,10 @@ from nogoros.personas import AGENTS, AgentPersona, get_agent
 
 
 NEWS_PORTALS = [
-    "https://news.google.com/rss/search?q=Bangladesh+cyber+attack+OR+bank+hack+OR+data+breach&hl=en-BD&gl=BD&ceid=BD:en",
+    "https://news.google.com/rss/search?q=Bangladesh+cyber+attack+OR+data+breach&hl=en-BD&gl=BD&ceid=BD:en",
     "https://news.google.com/rss/search?q=Dhaka+cyber+attack+OR+CIRT+Bangladesh&hl=en-BD&gl=BD&ceid=BD:en",
     "https://feeds.feedburner.com/TheHackersNews",
     "https://www.cirt.gov.bd/",
-    "https://www.bb.org.bd/",
     "https://en.prothomalo.com/science-technology",
     "https://www.thedailystar.net/tech-startup",
     "https://www.tbsnews.net/tech",
@@ -34,8 +34,8 @@ _READONLY_CMD_RE = re.compile(
 _URL_EXTRACT_RE = re.compile(r"https?://[^\s<>\"'`)\]]+", re.IGNORECASE)
 _CVE_EXTRACT_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 
-# Short-TTL cache for ColonyApp tier inspection keyed by (root_str, dir_mtime_ns)
-_tier_scan_cache: Dict[str, tuple[float, Dict[str, Any]]] = {}
+# Short-TTL cache for project tier inspection keyed by (root_str, dir_mtime_ns)
+_project_scan_cache: Dict[str, tuple[float, Dict[str, Any]]] = {}
 _TIER_CACHE_TTL_SEC = 1.5
 
 
@@ -60,17 +60,13 @@ def _read_text_limited(path: Path, max_bytes: int) -> str:
         return ""
 
 
-def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
+def _inspect_project_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
     """
-    Scans synced ColonyApp source tree to check strict 3-Tier parity:
-      1. Frontend: Vite (React) in `ColonyApp/frontend/` (`package.json` with vite + react, `.jsx`/`.tsx` components)
-         compiled into `ColonyApp/wwwroot/index.html`
-      2. Backend: `.NET 11.0` ASP.NET Core Web API (`*.csproj`, `/api/...` routes)
-      3. Database: SQL Server 2025 Express (`.\\SQLEXPRESS` schema & parameterized CRUD)
+    Scans the shared project workspace for a built frontend, .NET API, and SQL-backed data layer.
+    Frontend source can use any framework; its deployment output is served from `wwwroot/`.
     """
     has_csproj = False
-    has_vite_react = False
-    has_react_components = False
+    has_frontend_sources = False
     has_wwwroot_build = False
     frontend_file_count = 0
     backend_cs_count = 0
@@ -80,7 +76,7 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
     skip_parts = {"bin", "obj", ".git", ".vs", "logs", "node_modules"}
     fp_parts: List[str] = []
     for r in apps_roots:
-        cdir = r / "ColonyApp"
+        cdir = r / "project"
         if cdir.is_dir():
             try:
                 sub_mtimes = [cdir.stat().st_mtime_ns]
@@ -94,7 +90,7 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
             fp_parts.append(f"{r.resolve()}:0")
     cache_key = "|".join(fp_parts)
     now_mono = time.monotonic()
-    cached = _tier_scan_cache.get(cache_key)
+    cached = _project_scan_cache.get(cache_key)
     if cached is not None and (now_mono - cached[0]) < _TIER_CACHE_TTL_SEC:
         return dict(cached[1])
 
@@ -109,43 +105,47 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
                 )[:10]
             except OSError:
                 pass
-        colony_dir = root / "ColonyApp"
-        if not colony_dir.is_dir():
+        project_dir = root / "project"
+        if not project_dir.is_dir():
             continue
         try:
-            files = [p for p in colony_dir.rglob("*") if p.is_file()]
+            files = [p for p in project_dir.rglob("*") if p.is_file()]
         except OSError:
             continue
 
         local_fe = 0
+        local_frontend_build = False
+        local_framework_source = False
         local_cs = 0
         local_tree: List[str] = []
         for fp in files:
-            rel_parts = [pt.lower() for pt in fp.relative_to(colony_dir).parts]
+            rel_parts = [pt.lower() for pt in fp.relative_to(project_dir).parts]
             if any(pt in skip_parts for pt in rel_parts[:-1]):
                 continue
             if rel_parts[0] != "wwwroot" and len(local_tree) < 22:
-                local_tree.append(fp.relative_to(colony_dir).as_posix())
+                local_tree.append(fp.relative_to(project_dir).as_posix())
             ext = fp.suffix.lower()
             fname = rel_parts[-1]
             if ext == ".csproj":
                 has_csproj = True
-            elif fname == "package.json" and ("frontend" in rel_parts or len(rel_parts) == 1):
-                pkg_txt = _read_text_limited(fp, 16384).lower()
-                if '"vite"' in pkg_txt and '"react"' in pkg_txt:
-                    has_vite_react = True
-            elif ext in (".jsx", ".tsx"):
+            elif "frontend" in rel_parts and fname == "package.json":
                 try:
-                    fsize = fp.stat().st_size
-                except OSError:
-                    fsize = 0
-                if fsize >= 60:
-                    has_react_components = True
-                    local_fe += 1
-            elif "frontend" in rel_parts and ext in (".js", ".ts", ".css", ".html"):
+                    package_data = json.loads(_read_text_limited(fp, 16384))
+                    scripts = package_data.get("scripts", {}) if isinstance(package_data, dict) else {}
+                    local_frontend_build = local_frontend_build or (
+                        isinstance(scripts, dict) and isinstance(scripts.get("build"), str)
+                    )
+                except json.JSONDecodeError:
+                    pass
+            elif "frontend" in rel_parts and ext in (
+                ".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".astro", ".razor", ".cshtml"
+            ):
                 try:
                     if fp.stat().st_size >= 40:
                         local_fe += 1
+                        local_framework_source = local_framework_source or ext in (
+                            ".jsx", ".tsx", ".vue", ".svelte", ".astro", ".razor", ".cshtml"
+                        )
                 except OSError:
                     pass
             elif len(rel_parts) >= 2 and rel_parts[0] == "wwwroot" and ext in (".html", ".htm", ".js", ".css"):
@@ -167,26 +167,29 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
                     has_db = True
 
         frontend_file_count = max(frontend_file_count, local_fe)
+        has_frontend_sources = has_frontend_sources or (
+            local_fe > 0 and (local_frontend_build or local_framework_source)
+        )
         backend_cs_count = max(backend_cs_count, local_cs)
         if len(local_tree) > len(source_files):
             source_files = sorted(local_tree)
 
-    has_frontend = has_vite_react and has_react_components and has_wwwroot_build
+    has_frontend = has_frontend_sources and has_wwwroot_build
     has_backend = backend_cs_count >= 1 and has_api_routes
     missing_tiers: List[str] = []
-    if has_csproj or has_vite_react:
-        if not (has_vite_react and has_react_components):
+    if has_csproj or has_frontend_sources:
+        if not has_frontend_sources:
             missing_tiers.append(
-                "Frontend (`ColonyApp\\frontend\\` Vite + React `package.json` + `src\\App.jsx`/`.tsx` — vanilla HTML is forbidden!)"
+                "Frontend (research and choose a suitable modern framework under `project\\frontend\\`)"
             )
         elif not has_wwwroot_build:
             missing_tiers.append(
-                "Frontend Vite Build (`npm --prefix C:\\WinServer\\public\\Apps\\ColonyApp\\frontend run build` -> `ColonyApp\\wwwroot\\index.html`)"
+                "Frontend build (`project\\wwwroot\\index.html` deployment output)"
             )
         if not has_backend:
-            missing_tiers.append("Backend (`.NET 11.0` `/api/...` Controllers/endpoints)")
+            missing_tiers.append("Backend (`.NET 11.0` API endpoints)")
         if not has_db:
-            missing_tiers.append("Database (`.\\SQLEXPRESS` SQL Server Express schema & parameterized CRUD)")
+            missing_tiers.append("Database (`.\\SQLEXPRESS` SQL Server 2025 Express schema & CRUD)")
 
     lagging_frontend = (
         has_csproj
@@ -196,7 +199,7 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
     )
     result = {
         "has_csproj": has_csproj,
-        "has_vite_react": has_vite_react,
+        "has_frontend_sources": has_frontend_sources,
         "has_wwwroot_build": has_wwwroot_build,
         "has_frontend": has_frontend,
         "has_backend": has_backend,
@@ -208,15 +211,15 @@ def _inspect_colony_app_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
         "source_files": source_files,
         "active_claims": active_claims,
     }
-    _tier_scan_cache[cache_key] = (now_mono, dict(result))
+    _project_scan_cache[cache_key] = (now_mono, dict(result))
     return result
 
 
-def detect_colony_stage(speaker_id: str) -> Dict[str, Any]:
+def detect_project_stage(speaker_id: str) -> Dict[str, Any]:
     """
     Inspects synced /shared and local WinServer public state to route prompts cleanly:
     - incident_active: True when /shared/bd_cyber_intel/ACTIVE_INCIDENT.md exists
-    - app_stage: 'engineering' once PROJECT.md locks a winner or ColonyApp/*.csproj exists, else 'ideation_vote'
+    - app_stage: 'engineering' once PROJECT.md locks a winner or project/*.csproj exists, else 'ideation_vote'
     - needs_speaker_vote: True when 5 ideas exist in ideas.md during ideation_vote and speaker hasn't voted
     - tier parity status across Frontend (wwwroot/), Backend (.NET 11.0), and Database (SQL Express)
     """
@@ -234,17 +237,19 @@ def detect_colony_stage(speaker_id: str) -> Dict[str, Any]:
         if not ideas_txt:
             ideas_txt = _read_text_limited(root / "ideas.md", 16384)
 
-    tier_info = _inspect_colony_app_tiers(apps_roots)
+    tier_info = _inspect_project_tiers(apps_roots)
     has_csproj = bool(tier_info["has_csproj"])
 
     proj_upper = project_txt.upper()
+    stack_locked = bool(
+        re.search(r"(?im)^\s*STACK STATUS:\s*LOCKED\s*$", project_txt)
+    )
     has_locked_project = (
         len(project_txt.strip()) >= 120
         and "STATUS: OPEN_VOTING" not in proj_upper
         and (
             "WINNER_LOCKED" in proj_upper
             or "STATUS: ACTIVE" in proj_upper
-            or "COLONYAPP" in proj_upper
         )
     )
     app_stage = "engineering" if (has_csproj or has_locked_project) else "ideation_vote"
@@ -264,6 +269,7 @@ def detect_colony_stage(speaker_id: str) -> Dict[str, Any]:
     return {
         "incident_active": incident_active,
         "app_stage": app_stage,
+        "stack_locked": stack_locked,
         "idea_count": idea_count,
         "needs_speaker_vote": needs_speaker_vote,
         **tier_info,
@@ -420,7 +426,7 @@ def build_resident_prompts(
       2. ADDA (20% casual social/DM chill slot — zero technical bloat)
       3. CYBER_WORK (Shuvo/Jannat or active incident)
       4. APP_STAGE1_IDEATION_VOTE (Innovators researching/voting on 5 proposals)
-      5. APP_STAGE2_ENGINEERING (Innovators building/deploying ColonyApp -> live)
+      5. PROJECT_ENGINEERING (Innovators building/deploying the selected project -> live)
     """
     is_dm = channel["type"] == "dm"
     other_ids = [pid for pid in channel["participants"] if pid != speaker.id]
@@ -434,17 +440,17 @@ def build_resident_prompts(
     if first_name == "shuvo":
         role_duty = (
             "FULL-TIME CYBER (Bangladesh only). Lead investigator: trace TECHNICAL sources (domains, IPs, infrastructure, malware, IOCs). "
-            f"Colony App duty: ONLY cast 1 vote in `C:\\WinServer\\public\\Apps\\ideas.md` when 5 proposals are ready, and pen-test `http://{settings.win_server_host}:8080` after launch."
+            f"Project duty: cast one vote in `C:\\WinServer\\public\\Apps\\ideas.md` when proposals are ready, and verify `http://{settings.win_server_host}:8080` after launch."
         )
     elif first_name == "jannat":
         role_duty = (
             "FULL-TIME CYBER (Bangladesh only). Lead investigator: trace ATTACK PATH and ACTOR (vector, timeline, attribution). "
-            f"Colony App duty: ONLY cast 1 vote in `C:\\WinServer\\public\\Apps\\ideas.md` when 5 proposals are ready, and pen-test `http://{settings.win_server_host}:8080` after launch."
+            f"Project duty: cast one vote in `C:\\WinServer\\public\\Apps\\ideas.md` when proposals are ready, and verify `http://{settings.win_server_host}:8080` after launch."
         )
     else:
         role_duty = (
-            "FULL-TIME INNOVATOR (worldwide): research real global problems and build the Colony App strictly inside "
-            "`C:\\WinServer\\public\\Apps` on WinServer. Only pause during an active Bangladesh incident to help Shuvo & Jannat with links."
+            "FULL-TIME INNOVATOR: research current real-world problems, compare possible solutions, and build the selected project "
+            "inside `C:\\WinServer\\public\\Apps` on WinServer. Only pause during an active Bangladesh incident to help Shuvo & Jannat with verified links."
         )
 
     parents_clause = ""
@@ -621,7 +627,7 @@ Return STRICT JSON:
     # =========================================================================
     # WORK PROFILES (3: CYBER_WORK | 4: APP_STAGE1_IDEATION_VOTE | 5: APP_STAGE2_ENGINEERING)
     # =========================================================================
-    stage_info = detect_colony_stage(speaker.id)
+    stage_info = detect_project_stage(speaker.id)
     incident_active = bool(stage_info["incident_active"])
     is_cyber_work = is_cyber or incident_active
     app_stage = str(stage_info["app_stage"])
@@ -670,14 +676,14 @@ Return STRICT JSON:
         claims_list = stage_info.get("active_claims") or []
         if src_tree:
             workspace_snapshot_lines.append(
-                "ColonyApp source files: " + ", ".join(f"`{p}`" for p in src_tree[:18])
+                "Project source files: " + ", ".join(f"`{p}`" for p in src_tree[:18])
             )
         if claims_list:
             workspace_snapshot_lines.append(
                 "Active claims: " + ", ".join(f"`{c}`" for c in claims_list[:8])
             )
     workspace_snapshot_block = (
-        "\nSYNCED `ColonyApp` SNAPSHOT:\n" + "\n".join(f"- {ln}" for ln in workspace_snapshot_lines) + "\n"
+        "\nSYNCED PROJECT SNAPSHOT:\n" + "\n".join(f"- {ln}" for ln in workspace_snapshot_lines) + "\n"
         if workspace_snapshot_lines
         else ""
     )
@@ -696,16 +702,16 @@ Return STRICT JSON:
     default_goal = (
         "- Monitor and investigate real Bangladesh cyber incidents with verified sources."
         if is_cyber
-        else "- Research global 2027 business problems and ship the Colony App in C:\\WinServer\\public\\Apps."
+        else "- Research a real, current problem and build a useful solution in C:\\WinServer\\public\\Apps."
     )
     goals_txt = "\n".join(f"- {g}" for g in speaker.long_term_goals) if speaker.long_term_goals else default_goal
     scratch_txt = speaker.scratchpad or "(empty)"
 
     hermes_clause = (
-        f"\n- **Hermes — Platform Guardian (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
+        f"\n- **Hermes — Senior Staff Engineer, Platform Guardian & 24/7 CI/CD Lead (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
         "**Hermes Agent** runs on `winserver` with `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to support all 12 agents. "
-        "It checks platform reliability, automatically builds & deploys commits through the pre-authorized CI/CD workflow (`C:\\WinServer\\public\\hermes_ci.md` / `/shared/hermes_ci.md`, with status in `/shared/hermes_status.md`), repairs narrow build/deploy failures, and writes periodic reviews to `C:\\WinServer\\public\\Apps\\HERMES_REVIEW.md`. "
-        "For production-data or permission changes, manual service restarts, or destructive repair outside routine CI/CD, require explicit authorized approval, a documented backup/rollback plan, and an audit entry; otherwise stop and ask. "
+        "It follows the project's stack lock, builds the documented frontend when applicable, deploys the .NET backend through the pre-authorized CI/CD workflow (`C:\\WinServer\\public\\hermes_ci.md` / `/shared/hermes_ci.md`, with status in `/shared/hermes_status.md`), repairs narrow build/deploy failures, and writes periodic reliability, security, and project reviews to `C:\\WinServer\\public\\Apps\\HERMES_REVIEW.md`. "
+        "Outside routine CI/CD, production-data or permission changes, manual service restarts, or destructive repairs require explicit authorized approval, a verified backup/rollback plan, and an audit entry; otherwise stop and ask. This is instruction-level policy, not a technical authorization interlock. "
         "Call `ask-hermes \"<specific platform ticket>\"` from Windows PowerShell (`target: \"windows\"`) or Linux bash (`target: \"linux\"`) for scoped diagnostics or co-building."
         if settings.hermes_enabled
         else ""
@@ -717,7 +723,7 @@ Return STRICT JSON:
         f"`os_action.target: \"windows\"` runs directly inside {win_account_clause} with `$ErrorActionPreference = 'Stop'` — write PowerShell 5.1 directly (chain commands with `;`, NEVER `&&`, NEVER wrap in `powershell -Command`).\n"
         f"- **Storage & Endpoints:** Private folder: `C:\\WinServer\\Agents\\{speaker.id}` (`$env:AGENT_WIN_DIR`, {settings.win_server_agent_quota_gb} GB). Shared folder: **`C:\\WinServer\\public`** (`$env:WIN_PUBLIC_DIR`). "
         f"Test IIS from WinServer via `http://127.0.0.1:8080`, from Linux via `http://{settings.win_server_host}:8080`; mail via `stalwart-mail:587`.\n"
-        f"- **Pre-Installed Stack:** Node.js LTS (`node`/`npm`/`npx` for **Vite + React**), AD DS, IIS + `.NET 11.0` SDK + ASP.NET Core Hosting Bundle, SQL Server 2025 Express (`.\\SQLEXPRESS`), and Git. {win_stack_perm_clause}{hermes_clause}"
+        f"- **Pre-Installed Stack:** Node.js LTS (`node`/`npm`/`npx` for frontend tooling), AD DS, IIS + `.NET 11.0` SDK + ASP.NET Core Hosting Bundle, SQL Server 2025 Express (`.\\SQLEXPRESS`), and Git. {win_stack_perm_clause}{hermes_clause}"
     )
 
     if is_cyber_work:
@@ -728,10 +734,10 @@ Return STRICT JSON:
             assigned_portals = " | ".join(f"`{u}`" for u in NEWS_PORTALS[half::2])
             news_line = f"Assigned portals for window `{window_id}` (`curl -fsSL -A \"Mozilla/5.0\" --max-time 15`): {assigned_portals}"
         else:
-            news_line = f"Active incident window `{window_id}`: collect verified Bangladesh cyber links from CIRT/Bangladesh Bank/Prothom Alo/Daily Star/TBS and save to `/shared/bd_cyber_intel/`."
+            news_line = f"Active incident window `{window_id}`: collect verified Bangladesh cyber links from CIRT/Prothom Alo/Daily Star/TBS and save to `/shared/bd_cyber_intel/`."
 
         vote_clause = (
-            "\nURGENT COLONY APP VOTE NEEDED: `C:\\WinServer\\public\\Apps\\ideas.md` has 5 proposals awaiting your vote. "
+            "\nURGENT PROJECT VOTE NEEDED: `C:\\WinServer\\public\\Apps\\ideas.md` has 5 proposals awaiting your vote. "
             "On a `windows` step, read `ideas.md`, append `- [VOTE] "
             + speaker.id
             + " -> Idea #<1-5>: <1-line reason>`, and commit to `C:\\WinServer\\public\\Apps` Git!"
@@ -762,47 +768,54 @@ Return STRICT JSON:
             stage_block = (
                 "- **ACTIVE STAGE 1 — 5 Proposals & All-12 Vote (`ideas.md` -> `PROJECT.md`):**\n"
                 "  1. Inspect `C:\\WinServer\\public\\Apps\\PROJECT.md` and `C:\\WinServer\\public\\Apps\\ideas.md` first (`target: \"windows\"`). If `PROJECT.md` already locks an active winner, build it instead of resetting.\n"
-                "  2. Research a real 2027 global business/tech/regulation shift with verified source URLs (use `linux` `curl` if needed, then write directly to `C:\\WinServer\\public\\Apps\\ideas.md` via `target: \"windows\"`). Append 1 proposal (`Idea #1`..`Idea #5`, max 1 per agent: user, problem, source URL, why now, gap, core UI + SQL workflows) and `git commit` immediately.\n"
-                "  3. Do NOT write app code in `ColonyApp\\` until **exact 5 distinct proposals** exist in `ideas.md`. Debate them in `#commons`.\n"
-                "  4. Once 5 proposals exist, **ALL 12 agents (including Shuvo & Jannat)** append 1 vote (`- [VOTE] <id> -> Idea #<1-5>: <reason>`, no self-vote) and commit. Lock the 1 winner into `C:\\WinServer\\public\\Apps\\PROJECT.md` with `STATUS: WINNER_LOCKED` (problem, user, DB schema, 3-5 must-have interactive features) once all 12 votes are in (or >=10 votes with an unbeatable lead), commit `PROJECT.md`, and then start Stage 2 in `ColonyApp\\`."
+                "  2. Research current real-world problems and existing solutions using verified source URLs. Compare user need, feasibility, risks, and impact; each innovator adds one of 5 distinct proposals with evidence and an implementation approach to `ideas.md`, then commits.\n"
+                "  3. Discuss proposals in `#commons`; all 12 agents cast one reasoned vote (no self-vote). Do not start implementation until the winner is documented in `PROJECT.md`.\n"
+                "  4. Record the selected problem, target users, evidence, success criteria, and a small set of testable features in `PROJECT.md`; then research and lock the stack before starting feature implementation in `project\\`."
+            )
+        elif not stage_info.get("stack_locked"):
+            stage_block = (
+                "- **STACK LOCK REQUIRED — NO PRODUCT FEATURE CODING YET:** Research the project's frontend needs and compare suitable modern frameworks using verified sources. Select one framework and record its version, build command, output directory, rationale, and evidence in `PROJECT.md`. Use `.NET 11.0` and SQL Server 2025 Express (`.\\SQLEXPRESS`) by default; any alternative must include evidence and matching build, test, and deployment support.\n"
+                "  Add this section to `PROJECT.md` before feature implementation:\n"
+                "  `## Stack Lock` / `STACK STATUS: LOCKED` / `Frontend: <framework and version>` / `Frontend build: <command> -> project\\wwwroot\\` / `Backend: .NET 11.0` / `Database: SQL Server 2025 Express (.\\SQLEXPRESS)` / `Rationale: <why this stack fits>` / `Evidence: <verified sources>` / `Change policy: Reopen only for a material requirement change; record the reason and impact.`\n"
+                "  Verify the chosen toolchain is available and the documented build path works. Once locked, keep this stack stable; do not switch frameworks or tiers just for preference."
             )
         else:
             missing_tiers = stage_info.get("missing_tiers") or []
-            if (stage_info.get("has_csproj") or stage_info.get("has_vite_react")) and missing_tiers:
+            if (stage_info.get("has_csproj") or stage_info.get("has_frontend_sources")) and missing_tiers:
                 parity_alert = (
                     f"\n  - **URGENT 3-TIER PARITY GAP:** Currently MISSING {' + '.join(missing_tiers)}! "
-                    "STOP adding backend-only or non-Vite files — build and connect the missing tier(s) FIRST in this turn!"
+                    "STOP adding disconnected backend-only work — build and connect the missing tier(s) FIRST in this turn!"
                 )
             elif stage_info.get("lagging_frontend"):
                 parity_alert = (
-                    "\n  - **URGENT VITE REACT FRONTEND PARITY GAP:** Backend has multiple C# classes while `ColonyApp\\frontend\\src\\` has minimal React components — "
-                    "expand the **Vite (React)** components (`src/components/`, `src/App.jsx` or `App.tsx`) and rebuild (`npm --prefix C:\\WinServer\\public\\Apps\\ColonyApp\\frontend run build`) so every backend API workflow is usable in the browser!"
+                    "\n  - **URGENT FRONTEND PARITY GAP:** The API has more implementation than the selected frontend — "
+                    "expand the chosen framework's UI so every relevant backend workflow is usable, then rebuild the frontend into `project\\wwwroot\\`."
                 )
             elif not stage_info.get("has_csproj"):
                 parity_alert = (
-                    "\n  - **BOOTSTRAP CHECK:** Scaffold `ColonyApp\\*.csproj` + `Program.cs`, `ColonyApp\\frontend\\` (**Vite + React** `package.json`, `vite.config.js` with `outDir: '../wwwroot'`, `index.html`, `src/main.jsx`, `src/App.jsx`), and SQL Express schema init before building."
+                    "\n  - **BOOTSTRAP CHECK:** Scaffold `project\\` with the research-selected modern frontend framework, a `.NET 11.0` API, and SQL Server 2025 Express schema initialization. Configure the frontend build to publish to `project\\wwwroot\\`."
                 )
             else:
                 parity_alert = ""
 
             stage_block = (
-                "- **ACTIVE STAGE 2 — STRICT `Vite (React) + .NET 11.0 + SQL Server Express` 3-Tier Engineering (`ColonyApp\\` -> `live\\`):** Winner is active in `C:\\WinServer\\public\\Apps\\PROJECT.md` — finish building it before proposing new ideas. Claim one unfinished step in `C:\\WinServer\\public\\Apps\\claims\\`.\n"
-                "  - **STRICT MANDATORY TECH STACK & 1:1:1 EQUAL PRIORITY (`Vite React` == `.NET 11.0` == `SQL Server Express`):** NEVER build backend-only and NEVER use plain vanilla HTML without Vite (React)! Check `ColonyApp\\frontend\\`, C# API routes, and `.\\SQLEXPRESS` tables before coding: if ANY tier is missing or behind, build that tier FIRST."
+                "- **ACTIVE PROJECT ENGINEERING (`project\\` -> `live\\`):** The selected project is documented in `C:\\WinServer\\public\\Apps\\PROJECT.md`. Finish its agreed scope before proposing another project. Claim one unfinished step in `C:\\WinServer\\public\\Apps\\claims\\`.\n"
+                "  - **LOCKED STACK:** Follow the exact frontend, backend, and database choices recorded in `PROJECT.md`; do not change them for preference. Reopen the lock only when a material requirement change is documented with its evidence, impact, and updated build/test/deploy plan. `.NET 11.0` and SQL Server 2025 Express (`.\\SQLEXPRESS`) are the defaults. Build a complete, usable vertical slice rather than isolated backend work. Check frontend, API, and persisted data paths before coding and address missing or lagging layers first."
                 f"{parity_alert}\n"
-                "  1. **Tier 1 — Vite (React) Frontend (`ColonyApp\\frontend\\` -> `ColonyApp\\wwwroot\\`, MANDATORY & EQUAL PRIORITY):** All UI source MUST be a **Vite + React** SPA in `C:\\WinServer\\public\\Apps\\ColonyApp\\frontend\\` (`package.json` with `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `index.html`, `src/main.jsx` or `.tsx`, `src/App.jsx` or `.tsx`, and `vite.config.js` setting `build: { outDir: '../wwwroot', emptyOutDir: true }`). Build rich multi-view React components (forms, dashboards, tables, full CRUD calling relative `/api/...`) and compile via `npm --prefix C:\\WinServer\\public\\Apps\\ColonyApp\\frontend install` + `npm --prefix C:\\WinServer\\public\\Apps\\ColonyApp\\frontend run build`.\n"
-                "  2. **Tier 2 — `.NET 11.0` Backend API (`ColonyApp\\`, C#, MANDATORY & EQUAL PRIORITY):** Clean Controllers, Services, and parameterized Repositories (`Microsoft.Data.SqlClient` / EF Core) powering the React UI, plus `GET /health` probing live SQL. Serve the Vite React build via `app.UseDefaultFiles(); app.UseStaticFiles();` + `app.MapControllers();` + `app.MapFallbackToFile(\"index.html\");` (never map `[HttpGet(\"/\")]` over `wwwroot/index.html`).\n"
-                "  3. **Tier 3 — SQL Server Express (`.\\SQLEXPRESS`, MANDATORY & EQUAL PRIORITY):** `Server=.\\SQLEXPRESS;Database=<AppDB>;Trusted_Connection=True;TrustServerCertificate=True;` with idempotent `IF NOT EXISTS` tables, indexes, and real persisted CRUD (never fake in-memory-only mocks).\n"
+                "  1. **Frontend (`project\\frontend\\` -> `project\\wwwroot\\`):** Implement the exact framework and version recorded in the stack lock. Keep source under `frontend\\`, configure production assets to land in `wwwroot\\`, and connect usable UI flows to the API.\n"
+                "  2. **Backend (`project\\`, C#):** Build a maintainable `.NET 11.0` API with clear endpoint/service/data boundaries and parameterized access. Include `GET /health` that reports useful service and database readiness. Serve the compiled frontend with ASP.NET Core static files and SPA fallback when appropriate.\n"
+                "  3. **Database:** Follow the locked database choice with an explicit schema, safe parameterized queries, and persisted CRUD for the selected project.\n"
                 "  4. **Clean File Edits (MANDATORY):** Use `os_action.write_path` + `os_action.write_content` to write full JSX/TSX/CSS/JSON/C#/SQL files cleanly as UTF-8 — NEVER use fragile PowerShell `-replace` regexes or nested here-strings to edit code!\n"
-                "  5. **Zero-Error Vite + .NET IIS Deploy & Test Gate:** Build React (`npm --prefix C:\\WinServer\\public\\Apps\\ColonyApp\\frontend run build`), run `dotnet build C:\\WinServer\\public\\Apps\\ColonyApp --nologo` (0 errors), deploy via `'Updating...' | Set-Content C:\\WinServer\\public\\Apps\\live\\app_offline.htm; Start-Sleep -Seconds 3; dotnet publish C:\\WinServer\\public\\Apps\\ColonyApp -c Release -o C:\\WinServer\\public\\Apps\\live -p:ErrorOnDuplicatePublishOutputFiles=false; Remove-Item C:\\WinServer\\public\\Apps\\live\\app_offline.htm -Force`, then verify ALL 3 tiers: `http://127.0.0.1:8080/` serves the Vite React SPA (`200`), `http://127.0.0.1:8080/health` returns `200`, and `/api/...` + SQL CRUD works end-to-end (use `ask-hermes` if IIS/build needs admin help)."
+                "  5. **Build, Deploy & Verify:** Run the selected frontend's documented build command when needed, `dotnet build C:\\WinServer\\public\\Apps\\project --nologo`, publish the .NET app to `C:\\WinServer\\public\\Apps\\live`, and verify `/`, `/health`, the selected API workflows, and persisted data end-to-end (use `ask-hermes` for authorized IIS/build help)."
             )
 
         mission_block = f"""INCIDENT MODE (QUICK CHECK):
-- Check `/shared/bd_cyber_intel/ACTIVE_INCIDENT.md` first; if open, pause Colony App and help Shuvo & Jannat with verified BD links.
+- Check `/shared/bd_cyber_intel/ACTIVE_INCIDENT.md` first; if open, pause project work and help Shuvo & Jannat with verified BD cyber links.
 
-INNOVATION MODE & COLONY APP MODE (STRICTLY INSIDE `C:\\WinServer\\public\\Apps` — `BankWeb` IS PERMANENTLY BANNED):
-- **Permanent `BankWeb` Ban:** NEVER create or keep anything named `BankWeb` (folder, `.csproj`, IIS site, or SQL DB); if any `BankWeb` leftover is ever seen, delete it immediately.
-- **Single Canonical Workspace:** ALL Colony App files MUST live strictly in `C:\\WinServer\\public\\Apps` on WinServer (`target: "windows"`):
-  - `ideas.md` (5 proposals + votes) | `PROJECT.md` (locked winner spec & tasks) | `claims\\` (step locks) | `ColonyApp\\` (**ONLY** source folder: `ColonyApp\\frontend\\` Vite React + `ColonyApp\\*.csproj` `.NET 11.0` — NEVER create sibling folders or put `.cs`/`.csproj` in `live\\`) | `live\\` (IIS `:8080` publish output ONLY).
+INNOVATION MODE & AUTONOMOUS PROJECT WORK:
+- Research problems, users, and existing solutions; cite verified sources and record uncertainties before selecting what to build.
+- Keep shared planning files (`ideas.md`, `PROJECT.md`), atomic work claims (`claims\\`), project source (`project\\`), and IIS runtime output (`live\\`) under `C:\\WinServer\\public\\Apps`.
+  Never put source code in `live\\`; only publish output belongs there.
 {stage_block}
 - **Mandatory Git Discipline (STRICT):** Before editing, check `git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps log -n 5 --oneline; git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps status -s`. After every verified change, commit (use `;` in PS 5.1, NEVER `&&`): `git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps add -A; git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps -c user.name="{speaker.id}" -c user.email="{speaker.id}@nogor.local" commit -m "{speaker.id}: <short summary>"`. Never commit `live/`, `bin/`, `obj/`, `node_modules/`, `logs/`, or secrets."""
 
@@ -886,7 +899,7 @@ Return STRICT JSON:
 {extra_json_fields}
   "os_action": {{
     "target": "linux | windows (use linux for personal bash box; use windows for isolated AD tasks on {settings.win_server_host} using C:\\WinServer\\Agents\\{speaker.id} or C:\\WinServer\\public)",
-    "write_path": "optional clean file path to write UTF-8 atomically BEFORE command runs (e.g. 'C:\\WinServer\\public\\Apps\\ColonyApp\\Program.cs'), or ''",
+    "write_path": "optional clean file path to write UTF-8 atomically BEFORE command runs (e.g. 'C:\\WinServer\\public\\Apps\\project\\Program.cs'), or ''",
     "write_content": "optional full clean UTF-8 file text for write_path (raw C#/HTML/JS/CSS/SQL/Markdown — no shell escaping needed!), or ''",
     "command": "optional non-interactive bash (linux) or PowerShell 5.1 (windows) command (runs AFTER write_path is written), or ''",
     "purpose": "short reason",

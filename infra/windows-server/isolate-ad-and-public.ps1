@@ -474,19 +474,13 @@ foreach ($roPub in @("C:\WinServer\public\bin", "C:\WinServer\public\hermes_cli"
     }
 }
 
-# Purge any legacy BankWeb directories/files/IIS sites on WinServer
-Get-ChildItem -Path "C:\WinServer", "C:\inetpub\wwwroot" -Recurse -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match "(?i)bankweb" } |
-    Sort-Object { $_.FullName.Length } -Descending |
-    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-
-# Install Git pre-commit build gate in C:\WinServer\public\Apps\.git so broken C# or Vite React never commits
+# Install a generic .NET pre-commit build gate in C:\WinServer\public\Apps\.git
 $appsGitDir = "C:\WinServer\public\Apps\.git"
 if (Test-Path $appsGitDir) {
     $hooksDir = Join-Path $appsGitDir "hooks"
     New-Item -ItemType Directory -Path $hooksDir -Force -ErrorAction SilentlyContinue | Out-Null
     $preCommitPath = Join-Path $hooksDir "pre-commit"
-    $preCommitBody = "#!/bin/sh`nif git diff --cached --name-only --diff-filter=ACMR | grep -qi 'bankweb'; then`n  echo 'BLOCKED: BankWeb is permanently banned.' >&2`n  exit 1`nfi`nif ls C:/WinServer/public/Apps/ColonyApp/*.csproj >/dev/null 2>&1; then`n  dotnet build C:/WinServer/public/Apps/ColonyApp --nologo -v q || exit 1`nfi`nexit 0`n"
+    $preCommitBody = "#!/bin/sh`nif ls C:/WinServer/public/Apps/project/*.csproj >/dev/null 2>&1; then`n  dotnet build C:/WinServer/public/Apps/project --nologo -v q || exit 1`nfi`nexit 0`n"
     $asciiNoBomHook = New-Object System.Text.ASCIIEncoding
     [System.IO.File]::WriteAllText($preCommitPath, $preCommitBody, $asciiNoBomHook)
     $postCommitPath = Join-Path $hooksDir "post-commit"
@@ -514,13 +508,13 @@ if (Get-Command Get-SmbShare -ErrorAction SilentlyContinue) {
 # ----------------------------------------------------------------------------
 # 5. Least-Privilege SQL Express (WinServerAgents + IIS AppPools -> dbcreator & db_owner on user DBs, NO sysadmin)
 # ----------------------------------------------------------------------------
-Write-Output "[5/6] Configuring SQL Express permissions (WinServerAgents + IIS AppPools) & Colony App ports 5000-5099..."
+Write-Output "[5/6] Configuring SQL Express permissions (WinServerAgents + IIS AppPools) & project ports 5000-5099..."
 try {
     $sqlLogins = [System.Collections.Generic.List[string]]::new()
     [void]$sqlLogins.Add("$acctPrefix\WinServerAgents")
 
     $appPoolNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($defaultPool in @("ColonyApp", "ColonyAppPool", "DefaultAppPool")) {
+    foreach ($defaultPool in @("Project", "ProjectPool", "DefaultAppPool")) {
         [void]$appPoolNames.Add($defaultPool)
     }
     $appcmdExe = Join-Path $env:SystemRoot "System32\inetsrv\appcmd.exe"
@@ -545,7 +539,7 @@ try {
         [void]$cmdCfg.ExecuteNonQuery()
     } catch {}
 
-    # Provision Windows logins with dbcreator (and strip sysadmin) so any agent or IIS AppPool can create/connect to Colony App DBs
+    # Provision Windows logins with dbcreator (and strip sysadmin) for project databases
     $activeSqlLogins = [System.Collections.Generic.List[string]]::new()
     foreach ($lg in $sqlLogins) {
         try {
@@ -610,10 +604,10 @@ END
     Write-Output "SQL Express permission sync note: $($_.Exception.Message)"
 }
 
-if (-not (Get-NetFirewallRule -Name "NogorOS-ColonyApps-In-TCP" -ErrorAction SilentlyContinue)) {
+if (-not (Get-NetFirewallRule -Name "NogorOS-ProjectApps-In-TCP" -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule `
-        -Name "NogorOS-ColonyApps-In-TCP" `
-        -DisplayName "NogorOS Colony Apps (Kestrel TCP 5000-5099)" `
+        -Name "NogorOS-ProjectApps-In-TCP" `
+        -DisplayName "NogorOS Project Apps (Kestrel TCP 5000-5099)" `
         -Enabled True -Direction Inbound -Protocol TCP -Action Allow `
         -LocalPort 5000-5099 -RemoteAddress 172.29.0.0/16 | Out-Null
 }
