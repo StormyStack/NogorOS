@@ -140,7 +140,7 @@ if (Test-Path "C:\WinServer") {
                 foreach ($seg in $relParts[0..([Math]::Max(0, $relParts.Length - 2))]) {
                     if ($skipBuildDirs -contains $seg.ToLower()) { return $false }
                 }
-                # Skip Apps\live compiled binaries (.dll/.exe) since ColonyApp source + .git rebuilds live cleanly,
+                # Skip Apps\live compiled binaries (.dll/.exe) since project source + .git rebuilds live cleanly,
                 # while keeping web.config and wwwroot assets intact
                 if ($_.FullName -match "(?i)^C:\\WinServer\\public\\Apps\\live\\" -and ($_.Extension.ToLower() -in @(".dll", ".exe"))) {
                     return $false
