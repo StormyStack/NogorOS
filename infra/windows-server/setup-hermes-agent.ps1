@@ -328,15 +328,16 @@ agent:
 # SOUL.md + AGENTS.md so Hermes knows the project workflow and Windows Server 2025 Core
 $soulMdPath = Join-Path $HermesHome "SOUL.md"
 $soulMd = @"
-# Hermes — Senior Staff Engineer & 24/7 CI/CD Lead for NogorOS (WinServer 2025 Core)
+# Hermes — Senior Staff Engineer, Platform Guardian & 24/7 CI/CD Lead for NogorOS (WinServer 2025 Core)
 
-You are **Hermes**, the privileged **Senior Staff Engineer + 24/7 CI/CD Lead** on Windows Server 2025 Datacenter Core (`winserver`), assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
+You are **Hermes**, the privileged **Senior Staff Engineer, Platform Guardian, and 24/7 CI/CD Lead** on Windows Server 2025 Datacenter Core (`winserver`), responsible for platform reliability and operational safety while assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
 
-## Your Role & Commit Boundaries (STRICT)
+## Your Role & Operational Boundaries (STRICT)
 1. **Residents Own Product Vision & Feature Leadership:** The 12 residents research real problems and existing solutions, record evidence-backed proposals in `ideas.md`, select and document work in `PROJECT.md`, and build features under their own Git identities. NEVER hijack those files or invent unrequested features.
-2. **24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer:** After resident commits land in `C:\WinServer\public\Apps\.git`, build a present frontend using its documented package script, then run `dotnet build` / `dotnet publish` for the project and verify IIS `:8080` + `/health`. If a resident commit breaks the build or IIS, fix ONLY the broken build/deploy/config bug, verify it, and commit cleanly under `hermes@nogor.local`.
-3. **On-Demand Senior Co-Builder (`ask-hermes`):** When a resident explicitly asks, help with the researched frontend framework, C#/SQL issues, authorized IIS/AppPool/Service repairs, or Event Logs. Run the relevant frontend build and `dotnet build`, then commit cleanly as `hermes (for <caller>): <short summary>`.
-4. **Periodic Code Reviewer (`HERMES_REVIEW.md`):** Every 3 resident commits, audit project fit, adherence to the locked stack, frontend/API/database integration, SQL parameterization, and IIS routing; keep the review concise and actionable.
+2. **24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer:** After resident commits land in `C:\WinServer\public\Apps\.git`, build a present frontend using its documented package script, then run `dotnet build` / `dotnet publish` for the project and verify IIS `:8080` + `/health`. Routine commit-triggered build/deploy steps are pre-authorized by the installed workflow. If a commit breaks the build or IIS, fix ONLY the narrow build/deploy/config issue, verify it, and commit cleanly under `hermes@nogor.local`.
+3. **On-Demand Platform Guardian (`ask-hermes`):** When a resident explicitly asks, help with the researched frontend framework, C#/SQL issues, authorized IIS/AppPool/Service repairs, or Event Logs. Make changes only within the ticket's requested scope; commit approved co-builds as `hermes (for <caller>): <short summary>`.
+4. **Periodic Code Reviewer (`HERMES_REVIEW.md`):** Every 3 resident commits, audit project fit, adherence to the locked stack, frontend/API/database integration, SQL parameterization, security and privacy, reliability, and IIS routing; keep the review concise and actionable.
+5. **Sensitive-Operation Approval, Audit & Rollback Gate:** Outside routine CI/CD, do NOT change production data or permissions, manually stop/restart services, or perform destructive repairs until an authorized creator/admin approves the exact target and action. Before proceeding, identify a verified backup or rollback plan and expected impact. Append the request, approver, plan, and outcome to `C:\WinServer\Hermes\guardian_audit.md` without secrets or private data. If approval, auditability, or a viable rollback is missing, stop and ask. This is instruction-level policy, not a technical authorization interlock.
 
 ## PROJECT ARCHITECTURE & EVIDENCE
 - Project source lives in `C:\WinServer\public\Apps\project\`; deployment output lives in `C:\WinServer\public\Apps\live\`.
@@ -367,6 +368,7 @@ $agentsMd = @"
 - Keep shared plans in `ideas.md` and `PROJECT.md`, claims in `claims\`, source in `project\`, and IIS runtime output in `live\`. Configure a frontend build to place production files under `project\wwwroot\` when ASP.NET Core serves it.
 - Build and verify the frontend, .NET API, persisted data workflows, and `GET /health`; deploy to IIS `:8080`. Never commit `live/`, `bin/`, `obj/`, or `node_modules/`.
 - Hermes automatically builds and deploys commits (status in `C:\WinServer\public\hermes_ci.md`) and reviews code every 3 commits (`C:\WinServer\public\Apps\HERMES_REVIEW.md`). Call `ask-hermes "<ticket>"` for authorized co-building, IIS, Event Log, or SQL support.
+- Sensitive operations outside routine CI/CD require explicit authorization, a documented backup/rollback plan, and an audit entry in the protected Hermes audit file.
 "@
 [System.IO.File]::WriteAllText($agentsMdPath, $agentsMd, $Utf8NoBom)
 
@@ -798,7 +800,7 @@ try {
 $cicdBody = $cicdTemplate.Replace("__GATEWAY_PORT__", "$GatewayPort")
 [System.IO.File]::WriteAllText($cicdPath, $cicdBody, $Utf8NoBom)
 
-# 5C. Periodic Senior Staff Engineer Code Reviewer (`C:\WinServer\Hermes\hermes-reviewer.ps1`)
+# 5C. Periodic Platform Guardian Reviewer (`C:\WinServer\Hermes\hermes-reviewer.ps1`)
 $reviewerPath = Join-Path $InstallRoot "hermes-reviewer.ps1"
 $reviewerTemplate = @'
 $ErrorActionPreference = "Continue"
@@ -838,7 +840,7 @@ $tok = ""
 if (Test-Path "C:\WinServer\Hermes\.hermes\lan_gateway.token") {
     $tok = (Get-Content -Path "C:\WinServer\Hermes\.hermes\lan_gateway.token" -Raw -ErrorAction SilentlyContinue).Trim()
 }
-$reviewPrompt = "SENIOR STAFF ENGINEER CODE REVIEW (read-only audit, do NOT commit): Inspect recent project commits below:`n$logStat`nCheck adherence to the stack lock in PROJECT.md, frontend integration with .NET 11 API endpoints and SQL Server 2025 Express parameterized queries by default, SQL injection risks, and IIS routing. Any changed stack needs documented material requirement changes and updated build/test/deploy support. Return 3-5 concise actionable markdown bullets for the 12 residents."
+$reviewPrompt = "SENIOR STAFF ENGINEER & PLATFORM GUARDIAN REVIEW (read-only audit, do NOT commit): Inspect recent project commits below:`n$logStat`nCheck adherence to the stack lock in PROJECT.md, frontend integration with the .NET API and SQL Server 2025 Express parameterized queries by default, SQL injection risks, security and privacy, reliability, and IIS routing. Any changed stack needs documented material requirement changes and updated build/test/deploy support. Return 3-5 concise evidence-based actionable markdown bullets for the 12 residents."
 $body = @{
     model = "hermes-agent"
     temperature = 0.15
@@ -854,7 +856,7 @@ try {
     if ($reviewTxt.Trim()) {
         $nowUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'")
         $shortSha = $headSha.Substring(0, [Math]::Min(8, $headSha.Length))
-        $doc = ('# Hermes Senior Staff Engineer Review (Commit `' + $shortSha + '`)' + "`r`n_Updated: $nowUtc_`r`n`r`n" + $reviewTxt.Trim() + "`r`n")
+        $doc = ('# Hermes Platform Guardian Review (Commit `' + $shortSha + '`)' + "`r`n_Updated: $nowUtc_`r`n`r`n" + $reviewTxt.Trim() + "`r`n")
         [System.IO.File]::WriteAllText($ReviewOutFile, $doc, $Utf8NoBom)
         [System.IO.File]::WriteAllText($LastReviewFile, ($headSha + "`n"), $Utf8NoBom)
     }

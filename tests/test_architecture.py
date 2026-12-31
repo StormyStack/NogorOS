@@ -44,7 +44,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
         self.assertEqual(len(males), 6)
         self.assertEqual(len(females), 6)
-        self.assertEqual({t.id for t in teens}, {"borsha", "sourav"})
+        self.assertEqual({t.id for t in teens}, set())
         self.assertTrue(all(a.os == "linux" for a in SEED_AGENTS))
         self.assertTrue(all(a.storage_quota_gb == 2 for a in SEED_AGENTS))
 
@@ -515,33 +515,105 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
         asyncio.run(_check())
 
-    def test_windows_server_personas_and_db_sync(self) -> None:
-        from nogoros.db.repository import _mem, initialize_repository
+    def test_founding_personas_and_db_sync(self) -> None:
+        from nogoros.db.repository import _mem, get_db_backend, initialize_repository
 
         async def _check() -> None:
             await reset_repository_state()
+            expected_roles = {
+                "rifat": "Frontend Developer",
+                "riya": "Full-Stack Prototyper",
+                "rafi": "Software Architect",
+                "borsha": "Backend Developer",
+                "sourav": "User Researcher",
+                "prodipti": "Product Manager",
+                "durjoy": "Senior DevOps Engineer",
+                "prity": "AI/ML Engineer",
+                "shuvo": "Senior Security Engineer",
+                "jannat": "QA Engineer",
+                "masfi": "General Systems Engineer",
+                "diya": "Database Administrator",
+            }
+            expected_persona_markers = {
+                "prodipti": "who needs this, and why now?",
+                "masfi": "researches each project's operational context",
+                "sourav": "trusts real complaints",
+                "rafi": "simplest design that can grow",
+                "rifat": "cares about speed",
+                "riya": "rough full-stack demo",
+                "borsha": "errors and edge cases first",
+                "prity": "does this need ai at all?",
+                "diya": "protects data quality",
+                "durjoy": "plans for failure",
+                "shuvo": "checks privacy risks",
+                "jannat": "tries to break both ideas and code",
+            }
+            expected_ages = {
+                "prodipti": 36,
+                "masfi": 31,
+                "sourav": 33,
+                "rafi": 38,
+                "rifat": 27,
+                "riya": 26,
+                "borsha": 28,
+                "prity": 30,
+                "diya": 37,
+                "durjoy": 35,
+                "shuvo": 34,
+                "jannat": 29,
+            }
             diya = get_agent("diya")
             durjoy = get_agent("durjoy")
             masfi = get_agent("masfi")
             assert diya is not None and durjoy is not None and masfi is not None
+            self.assertEqual(set(expected_roles), {agent.id for agent in SEED_AGENTS})
+            for agent in SEED_AGENTS:
+                self.assertIn(expected_roles[agent.id], agent.archetype)
+                self.assertIn(expected_persona_markers[agent.id], agent.personality.lower())
+                self.assertEqual(agent.age, expected_ages[agent.id])
+                self.assertFalse(agent.is_teen)
 
+            child = None
+            if get_db_backend() != "postgresql_19":
+                child = create_child_persona(SEED_AGENTS[0], SEED_AGENTS[1], "Persona Sync Child")
+                _mem.agents[child.id] = child.to_dict()
             self.assertIn("Ubuntu 24.04", diya.os_label)
             self.assertIn("Ubuntu 24.04", durjoy.os_label)
             self.assertIn("Ubuntu 24.04", masfi.os_label)
-            self.assertIn("Windows Server 2025", diya.archetype)
-            self.assertIn("Exchange", diya.archetype)
-            self.assertIn("IIS", durjoy.archetype)
-            self.assertIn("SQL Server Express", durjoy.archetype)
             self.assertIn("General Systems Engineer", masfi.archetype)
 
-            # Simulate stale DB rows and confirm initialize_repository() auto-syncs updated roles
-            _mem.agents["diya"]["archetype"] = "OLD_ARCHETYPE"
-            _mem.agents["durjoy"]["archetype"] = "OLD_ARCHETYPE"
-            _mem.agents["masfi"]["archetype"] = "OLD_ARCHETYPE"
+            # Simulate stale founding rows and confirm initialization restores every role field.
+            for agent in SEED_AGENTS:
+                _mem.agents[agent.id].update(
+                    {
+                        "archetype": "OLD_ARCHETYPE",
+                        "iq_tier": "OLD_TIER",
+                        "personality": "OLD_PERSONALITY",
+                        "cognitive_profile": "OLD_PROFILE",
+                        "age": 1,
+                        "is_teen": True,
+                    }
+                )
             await initialize_repository()
-            self.assertIn("Windows Server 2025", get_agent("diya").archetype)
-            self.assertIn("IIS", get_agent("durjoy").archetype)
-            self.assertIn("General Systems Engineer", get_agent("masfi").archetype)
+            for seed in SEED_AGENTS:
+                synced = get_agent(seed.id)
+                self.assertIsNotNone(synced)
+                assert synced is not None
+                self.assertEqual(synced.age, seed.age)
+                self.assertEqual(synced.is_teen, seed.is_teen)
+                self.assertEqual(synced.archetype, seed.archetype)
+                self.assertEqual(synced.iq_tier, seed.iq_tier)
+                self.assertEqual(synced.personality, seed.personality)
+                self.assertEqual(synced.cognitive_profile, seed.cognitive_profile)
+                self.assertEqual(synced.smartness_score, seed.smartness_score)
+            if child is not None:
+                synced_child = get_agent(child.id)
+                self.assertIsNotNone(synced_child)
+                assert synced_child is not None
+                self.assertEqual(synced_child.age, child.age)
+                self.assertEqual(synced_child.is_teen, child.is_teen)
+                self.assertEqual(synced_child.archetype, child.archetype)
+                self.assertEqual(synced_child.personality, child.personality)
 
         asyncio.run(_check())
 
@@ -682,7 +754,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIn("banglish", hamza_src)
         self.assertIn("winserver", hamza_src)
 
-    def test_grounded_post_execution_synthesis_and_teen_romance_guard(self) -> None:
+    def test_grounded_post_execution_synthesis_and_child_romance_guard(self) -> None:
         from unittest.mock import AsyncMock, patch
         from nogoros.engine.scene_director import SceneDirector, _is_romance_eligible
 
@@ -692,9 +764,9 @@ class TestNogorOSArchitecture(unittest.TestCase):
         diya = get_agent("diya")
         rifat = get_agent("rifat")
         assert borsha is not None and sourav is not None and diya is not None and rifat is not None
-        self.assertFalse(_is_romance_eligible(borsha, diya))
-        self.assertFalse(_is_romance_eligible(sourav, rifat))
-        self.assertFalse(_is_romance_eligible(borsha, sourav))
+        self.assertTrue(_is_romance_eligible(borsha, diya))
+        self.assertTrue(_is_romance_eligible(sourav, rifat))
+        self.assertTrue(_is_romance_eligible(borsha, sourav))
         self.assertTrue(_is_romance_eligible(diya, rifat))
 
         child = create_child_persona(diya, rifat, "Nabil", gender="male")
@@ -1147,6 +1219,8 @@ class TestNogorOSArchitecture(unittest.TestCase):
         )
         rafi_work = build_resident_prompts(speaker=rafi, turn_mode="work", **common_kwargs)
         self.assertIn("ask-hermes", rafi_work["system_prompt"])
+        self.assertIn("Platform Guardian", rafi_work["system_prompt"])
+        self.assertIn("explicit authorized approval", rafi_work["system_prompt"])
         self.assertIn("hermes_status.md", rafi_work["system_prompt"])
 
         rafi_adda = build_resident_prompts(speaker=rafi, turn_mode="adda", **common_kwargs)
@@ -1214,6 +1288,13 @@ class TestNogorOSArchitecture(unittest.TestCase):
             "hermes-reviewer.ps1",
             "hermes_ci.md",
             "HERMES_REVIEW.md",
+            "Platform Guardian",
+            "Sensitive-Operation Approval",
+            "guardian_audit.md",
+            "Routine commit-triggered build/deploy steps",
+            "approves the exact target and action",
+            "instruction-level policy",
+            "PLATFORM GUARDIAN REVIEW",
             "Senior Staff Engineer",
             "post-commit",
             "ask-hermes.ps1",

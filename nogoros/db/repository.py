@@ -172,8 +172,7 @@ async def initialize_repository() -> dict:
                     await _insert_agent_pg(conn, a)
             else:
                 # Ensure founding agents use their unique /static/avatars/<id>.svg portraits
-                # and sync updated role definitions for diya, durjoy, and masfi even when rows exist.
-                sync_persona_ids = {"diya", "durjoy", "masfi"}
+                # and sync updated role definitions without touching generated children.
                 for a in SEED_AGENTS:
                     await conn.execute(
                         """
@@ -190,25 +189,28 @@ async def initialize_repository() -> dict:
                         int(settings.agent_storage_quota_gb),
                         a.avatar,
                     )
-                    if a.id in sync_persona_ids:
-                        await conn.execute(
-                            """
-                            UPDATE agents
-                            SET archetype = $2,
-                                iq_tier = $3,
-                                smartness_score = $4,
-                                personality = $5,
-                                cognitive_profile = $6,
-                                updated_at = NOW()
-                            WHERE id = $1
-                            """,
-                            a.id,
-                            a.archetype,
-                            a.iq_tier,
-                            float(a.smartness_score),
-                            a.personality,
-                            a.cognitive_profile,
-                        )
+                    await conn.execute(
+                        """
+                        UPDATE agents
+                        SET age = $2,
+                            is_teen = $3,
+                            archetype = $4,
+                            iq_tier = $5,
+                            smartness_score = $6,
+                            personality = $7,
+                            cognitive_profile = $8,
+                            updated_at = NOW()
+                        WHERE id = $1
+                        """,
+                        a.id,
+                        int(a.age),
+                        bool(a.is_teen),
+                        a.archetype,
+                        a.iq_tier,
+                        float(a.smartness_score),
+                        a.personality,
+                        a.cognitive_profile,
+                    )
 
             rows = await conn.fetch("SELECT * FROM agents ORDER BY generation ASC, created_at ASC, id ASC")
             personas = [_row_to_persona(_serialize_row(r)) for r in rows]
@@ -252,13 +254,13 @@ async def initialize_repository() -> dict:
                 d["updated_at"] = _now_iso()
                 _mem.agents[a.id] = d
         else:
-            sync_persona_ids = {"diya", "durjoy", "masfi"}
             for a in SEED_AGENTS:
                 if a.id in _mem.agents:
                     _mem.agents[a.id]["storage_quota_gb"] = int(settings.agent_storage_quota_gb)
-                if a.id in sync_persona_ids and a.id in _mem.agents:
                     _mem.agents[a.id].update(
                         {
+                            "age": int(a.age),
+                            "is_teen": bool(a.is_teen),
                             "archetype": a.archetype,
                             "iq_tier": a.iq_tier,
                             "smartness_score": float(a.smartness_score),

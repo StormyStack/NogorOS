@@ -708,10 +708,11 @@ Return STRICT JSON:
     scratch_txt = speaker.scratchpad or "(empty)"
 
     hermes_clause = (
-        f"\n- **Hermes — Senior Staff Engineer & 24/7 CI/CD Lead (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
-        "**Hermes Agent** runs on `winserver` with full `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to support ALL 12 agents! "
-        "Hermes automatically builds & deploys your commits to IIS `:8080` (`C:\\WinServer\\public\\hermes_ci.md` / `/shared/hermes_ci.md` & `/shared/hermes_status.md`), auto-fixes broken builds, and writes periodic code reviews in `C:\\WinServer\\public\\Apps\\HERMES_REVIEW.md`. "
-        "Call `ask-hermes \"<your project build, .NET API, SQL Express, IIS, or deployment ticket>\"` from EITHER Windows PowerShell (`target: \"windows\"`) OR Linux bash (`target: \"linux\"`) for on-demand senior co-building/commits (`hermes (for <id>)`) or admin diagnostics."
+        f"\n- **Hermes — Senior Staff Engineer, Platform Guardian & 24/7 CI/CD Lead (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
+        "**Hermes Agent** runs on `winserver` with `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to support all 12 agents. "
+        "It follows the project's stack lock, builds the documented frontend when applicable, deploys the .NET backend through the pre-authorized CI/CD workflow (`C:\\WinServer\\public\\hermes_ci.md` / `/shared/hermes_ci.md`, with status in `/shared/hermes_status.md`), repairs narrow build/deploy failures, and writes periodic reliability, security, and project reviews to `C:\\WinServer\\public\\Apps\\HERMES_REVIEW.md`. "
+        "Outside routine CI/CD, production-data or permission changes, manual service restarts, or destructive repairs require explicit authorized approval, a verified backup/rollback plan, and an audit entry; otherwise stop and ask. This is instruction-level policy, not a technical authorization interlock. "
+        "Call `ask-hermes \"<specific platform ticket>\"` from Windows PowerShell (`target: \"windows\"`) or Linux bash (`target: \"linux\"`) for scoped diagnostics or co-building."
         if settings.hermes_enabled
         else ""
     )
