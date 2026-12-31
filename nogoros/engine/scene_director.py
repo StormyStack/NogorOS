@@ -164,15 +164,11 @@ def _deterministic_execution_fallback(
     return f"`{target}`-e `{cmd_preview}` fail koreche (exit={exit_code}).{detail} Next turn-e error ta fix korbo."
 
 
-def _turn_max_tokens(
-    speaker: AgentPersona, turn_mode: str, *, final_synthesis: bool = False
-) -> int:
+def _turn_max_tokens(turn_mode: str, *, final_synthesis: bool = False) -> int:
     if final_synthesis:
         return 900
     if turn_mode == "adda":
         return 1000
-    if speaker.id == "diya":
-        return 3600
     return 3200
 
 
@@ -424,27 +420,7 @@ class SceneDirector:
                 return target
 
         candidates = [p for p in valid if p.id != self.last_speaker_id] or valid
-        weights = []
-        is_winserver_spark = any(
-            kw in self.current_spark.lower()
-            for kw in ("winserver", "win2025", "windows server", "ad ds", "iis", "stalwart", "sql")
-        )
-        for c in candidates:
-            if c.id == "diya":
-                weights.append(2.25 if is_winserver_spark else 2.0)
-            elif c.id == "rifat":
-                weights.append(2.0 if is_winserver_spark else 1.75)
-            elif c.id in ("durjoy", "masfi"):
-                weights.append(2.2 if is_winserver_spark else 1.35)
-            elif c.id in ("shuvo", "jannat") and is_winserver_spark:
-                weights.append(1.5)
-            elif c.id in ("prodipti", "sourav"):
-                weights.append(1.3)
-            elif c.id == "riya":
-                weights.append(0.7)
-            else:
-                weights.append(1.0)
-        return random.choices(candidates, weights=weights, k=1)[0]
+        return random.choice(candidates)
 
     async def _build_turn_context(
         self, channel: Dict[str, Any], speaker: AgentPersona, turn_mode: str = "work"
@@ -524,7 +500,7 @@ class SceneDirector:
         llm_res = await llm_router.generate_json(
             system_prompt=prompts["system_prompt"],
             user_prompt=prompts["user_prompt"],
-            max_tokens=_turn_max_tokens(speaker, turn_mode),
+            max_tokens=_turn_max_tokens(turn_mode),
             temperature=_turn_temperature(turn_mode),
         )
         return {
@@ -759,7 +735,7 @@ class SceneDirector:
             llm_res = await llm_router.generate_json(
                 system_prompt=followup_prompts["system_prompt"],
                 user_prompt=followup_prompts["user_prompt"],
-                max_tokens=_turn_max_tokens(speaker, turn_mode),
+                max_tokens=_turn_max_tokens(turn_mode),
                 temperature=_turn_temperature(turn_mode),
             )
             data = llm_res["data"]
@@ -789,9 +765,7 @@ class SceneDirector:
                 synth_res = await llm_router.generate_json(
                     system_prompt=synth_prompts["system_prompt"],
                     user_prompt=synth_prompts["user_prompt"],
-                    max_tokens=_turn_max_tokens(
-                        speaker, turn_mode, final_synthesis=True
-                    ),
+                    max_tokens=_turn_max_tokens(turn_mode, final_synthesis=True),
                     temperature=_turn_temperature(turn_mode, final_synthesis=True),
                 )
                 llm_res = synth_res

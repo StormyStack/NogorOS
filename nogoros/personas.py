@@ -53,7 +53,7 @@ SEED_AGENTS: List[AgentPersona] = [
         storage_quota_gb=2,
         iq_tier="",
         smartness_score=9.4,
-        archetype="Frontend Developer (Priority Speaker #2)",
+        archetype="Frontend Developer",
         partner_id=None,
         personality=(
             "Product-minded frontend developer who turns user needs and the locked project stack into "
@@ -329,7 +329,7 @@ SEED_AGENTS: List[AgentPersona] = [
         storage_quota_gb=2,
         iq_tier="",
         smartness_score=9.6,
-        archetype="Database Administrator & Data Engineer (Priority Speaker #1)",
+        archetype="Database Administrator & Data Engineer",
         partner_id=None,
         personality=(
             "Database administrator and data engineer with operator privileges on WinServer. Owns "

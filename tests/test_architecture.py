@@ -740,8 +740,13 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
         asyncio.run(_roundtrip())
 
-    def test_scene_director_winserver_sparks_and_weighting(self) -> None:
-        from nogoros.engine.scene_director import DM_SPARKS, PUBLIC_SPARKS, SceneDirector
+    def test_scene_director_equal_speaker_priority(self) -> None:
+        from nogoros.engine.scene_director import (
+            DM_SPARKS,
+            PUBLIC_SPARKS,
+            SceneDirector,
+            _turn_max_tokens,
+        )
 
         self.assertTrue(any("winserver" in s for s in PUBLIC_SPARKS))
         self.assertTrue(any("winserver" in s for s in DM_SPARKS))
@@ -750,14 +755,20 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertTrue(any("all 12" in s.lower() for s in PUBLIC_SPARKS))
 
         sd = SceneDirector()
-        sd.current_spark = "WinServer (`winserver`): AD DS/IIS/SQL audit"
         ch = {"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]}
-        counts = {a.id: 0 for a in AGENTS}
-        for _ in range(400):
-            counts[sd._select_speaker(ch).id] += 1
-        specialist_avg = (counts["diya"] + counts["durjoy"] + counts["masfi"]) / 3
-        other_avg = sum(v for k, v in counts.items() if k not in ("diya", "durjoy", "masfi", "shuvo", "jannat")) / 7
-        self.assertGreater(specialist_avg, other_avg)
+        with patch("nogoros.engine.scene_director.random.choice", side_effect=lambda options: options[0]) as pick:
+            sd.current_spark = "WinServer (`winserver`): AD DS/IIS/SQL audit"
+            sd._select_speaker(ch)
+            winserver_candidates = [agent.id for agent in pick.call_args.args[0]]
+            pick.reset_mock()
+            sd.current_spark = "Open-ended project discussion"
+            sd._select_speaker(ch)
+            general_candidates = [agent.id for agent in pick.call_args.args[0]]
+        self.assertEqual(winserver_candidates, general_candidates)
+        self.assertEqual(set(winserver_candidates), {agent.id for agent in AGENTS})
+        self.assertEqual(_turn_max_tokens("work"), 3200)
+        self.assertEqual(_turn_max_tokens("adda"), 1000)
+        self.assertEqual(_turn_max_tokens("work", final_synthesis=True), 900)
 
     def test_all_12_agents_banglish_and_winserver(self) -> None:
         from pathlib import Path

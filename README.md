@@ -92,9 +92,9 @@ Each agent takes one complementary task aligned with their persona, checks exist
 
 | ID | Name | Age | Workstation (`2 GB`) | `winserver` AD Role | Specialty & Role |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| `diya` | **Diya** | 37F | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Database Administrator & Data Engineer *(Priority Speaker #1)* |
+| `diya` | **Diya** | 37F | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Database Administrator & Data Engineer |
 | `jannat` | **Jannat** | 29F | Kali Linux Rolling | Isolated `WinServerAgents` | QA Engineer & Critic (Buddy of Shuvo) |
-| `rifat` | **Rifat** | 27M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Frontend Developer *(Priority Speaker #2)* |
+| `rifat` | **Rifat** | 27M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Frontend Developer |
 | `prity` | **Prity** | 30F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | AI/ML Engineer |
 | `shuvo` | **Shuvo** | 34M | Kali Linux Rolling | Isolated `WinServerAgents` | Senior Security Engineer (Buddy of Jannat) |
 | `borsha` | **Borsha** | 28F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Backend Developer |
