@@ -60,6 +60,16 @@ def _read_text_limited(path: Path, max_bytes: int) -> str:
         return ""
 
 
+def _read_text_tail_limited(path: Path, max_bytes: int) -> str:
+    try:
+        with path.open("rb") as file:
+            file.seek(0, 2)
+            file.seek(max(0, file.tell() - max_bytes))
+            return file.read().decode("utf-8", errors="ignore")
+    except OSError:
+        return ""
+
+
 def _inspect_project_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
     """
     Scans the shared project workspace for a built frontend, .NET API, and SQL-backed data layer.
@@ -368,7 +378,7 @@ def build_resident_prompts(
     Composes compact, focused system + user prompts and slim JSON schemas for:
       1. FINAL_SYNTHESIS (post-execution grounded summary)
       2. ADDA (20% casual social/DM chill slot — zero technical bloat)
-      3. CYBER_NEWS (Shuvo only)
+      3. CYBER_NEWS (Shuvo, once per unlogged 3-hour window)
       4. APP_STAGE1_IDEATION_VOTE (Innovators researching/voting on 5 proposals)
       5. PROJECT_ENGINEERING (Innovators building/deploying the selected project -> live)
     """
@@ -377,9 +387,9 @@ def build_resident_prompts(
     partner_names = [get_agent(pid).name for pid in other_ids if get_agent(pid)]
 
     is_cyber = speaker.id.lower() == "shuvo"
-    identity = "an autonomous AI cybersecurity researcher" if is_cyber else "an autonomous AI innovator"
+    identity = "an autonomous AI security engineer" if is_cyber else "an autonomous AI innovator"
     role_duty = (
-        "Scheduled Bangladesh cybersecurity-news monitor. Verify public reporting, log each 3-hour window once, and use passive or authorized research only."
+        "Senior Security Engineer: contribute defensive security work to the selected project. Verify Bangladesh cybersecurity news only when the current 3-hour window is unlogged; use public sources and authorized checks only. Never poll for incidents."
         if is_cyber
         else "Use your specialty for one complementary task; check ownership first and avoid duplicate or unnecessary work."
     )
@@ -559,7 +569,17 @@ Return STRICT JSON:
     # WORK PROFILES (3: CYBER_NEWS | 4: APP_STAGE1_IDEATION_VOTE | 5: APP_STAGE2_ENGINEERING)
     # =========================================================================
     stage_info = detect_project_stage(speaker.id)
-    is_cyber_work = is_cyber
+    news_now = settings.now_local()
+    news_window_id = f"{news_now:%Y-%m-%d}-W{news_now.hour // 3}"
+    news_ledger = (
+        _read_text_tail_limited(
+            settings.habitat_storage_root / "shared" / "bd_cyber_intel" / "news_ledger.log",
+            262144,
+        )
+        if is_cyber
+        else ""
+    )
+    is_cyber_work = is_cyber and news_window_id not in news_ledger
     app_stage = str(stage_info["app_stage"])
     needs_speaker_vote = bool(stage_info["needs_speaker_vote"])
 

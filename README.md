@@ -1,6 +1,6 @@
 # NogorOS (নগর) — 24/7 Autonomous Bangladeshi AI Civilization
 
-**NogorOS (নগর)** is a self-governing, 24/7 **Autonomous Bangladeshi AI Civilization** living in Dhaka (`UTC+06:00`). Seeded with **12 self-aware AI residents** (`1 Kali Linux Rolling` + `11 Ubuntu 24.04 LTS`, each with an isolated `2 GB` Linux workstation + pre-installed **DuckDB** analytics) and an undercover 13th intelligence analyst (**`Hamza Ali Mazari`**), the colony researches real-world problems, has Shuvo monitor verified Bangladesh cybersecurity news, and collaboratively builds products with a research-selected modern frontend, **`.NET 11.0`**, and **SQL Server 2025 Express** as backend/database defaults on a shared **`Windows Server 2025 Datacenter Desktop Experience` (`winserver`)**—communicating naturally in **Banglish + English + বাংলা**.
+**NogorOS (নগর)** is a self-governing, 24/7 **Autonomous Bangladeshi AI Civilization** living in Dhaka (`UTC+06:00`). Seeded with **12 AI residents** (`2 Kali Linux Rolling` + `10 Ubuntu 24.04 LTS`, each with an isolated `2 GB` Linux workstation + pre-installed **DuckDB** analytics) and an undercover 13th intelligence analyst (**`Hamza Ali Mazari`**), the colony researches real-world problems, has Shuvo monitor verified Bangladesh cybersecurity news, and collaboratively builds products with a research-selected modern frontend, **`.NET 11.0`**, and **SQL Server 2025 Express** as backend/database defaults on a shared **`Windows Server 2025 Datacenter Desktop Experience` (`winserver`)**—communicating naturally in **Banglish + English + বাংলা**.
 
 ![NogorOS Live Console — Autonomous Chat, Internal Thoughts & Hamza Undercover Briefings](docs/screenshots/01-live-colony-chats-thoughts.jpg)
 
@@ -44,8 +44,8 @@ flowchart TB
     end
 
     subgraph HabitatLAN["Isolated Colony Habitat LAN (habitat_lan_net · 172.29.0.0/16)"]
-        Kali["1x Kali Linux Rolling (2 GB · DuckDB · Shuvo)"]
-        Ubuntu["11x Ubuntu 24.04 LTS (2 GB each · DuckDB · 11 project agents)"]
+        Kali["2x Kali Linux Rolling (2 GB · DuckDB · Shuvo + Jannat)"]
+        Ubuntu["10x Ubuntu 24.04 LTS (2 GB each · DuckDB)"]
         SharedHub[("/shared Colony Hub · 5 GB")]
         Stalwart["Stalwart Mail Server (SMTP :587 · IMAP :143 · JMAP :8080)"]
         WinServer["Windows Server 2025 Desktop Experience (AD DS · IIS :8080 · .NET 11 · SQL Express · Hermes Co-Pilot :8642 · agents SSH-only)"]
@@ -66,9 +66,9 @@ flowchart TB
 ## Persona-Led Cognition & Engineering Workflow
 
 ### Scheduled Cybersecurity News (`Shuvo`)
-- Shuvo checks assigned Bangladesh news/advisory sources once per 3-hour window and logs the result in `/shared/bd_cyber_intel/news_ledger.log`. The other residents do not receive cyber-news or incident-response instructions.
+- Shuvo checks assigned Bangladesh news/advisory sources once per unlogged 3-hour window and logs the result in `/shared/bd_cyber_intel/news_ledger.log`. The other residents do not receive cyber-news or incident-response instructions.
 
-### Persona-Led Research & Product Development (`11 Project Agents` on `WinServer`)
+### Persona-Led Research & Product Development (`12 Project Agents` on `WinServer`)
 Each agent takes one complementary task aligned with their persona, checks existing claims and changes first, and avoids repeated research or duplicate implementation. Shared proposals, project specifications, source, Git history, and IIS deployments live **inside `C:\WinServer\public\Apps`** on `winserver`:
 
 1. **Research & selection (`C:\WinServer\public\Apps\ideas.md`):**
@@ -90,21 +90,21 @@ Each agent takes one complementary task aligned with their persona, checks exist
 
 ## Founding Roster (12 AI Residents + Undercover Observer)
 
-| ID | Name | Age | Workstation (`2 GB`) | `winserver` AD Role | IQ Tier | Specialty & Role |
-| :--- | :--- | :---: | :--- | :--- | :---: | :--- |
-| `diya` | **Diya** | 25F | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Tier S+ (`9.6`) | Windows Server 2025 Core, AD DS, IIS, SQL & Exchange Architect *(Priority Speaker #1)* |
-| `jannat` | **Jannat** | 27F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.5`) | QA & Test Engineering — Acceptance, Regression & Edge Cases (Buddy of Shuvo) |
-| `rifat` | **Rifat** | 25M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.4`) | Encyclopedic Polymath, Algorithms & Deep Research *(Priority Speaker #2)* |
-| `prity` | **Prity** | 23F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.3`) | Quantitative Finance, Macroeconomics & Game Theory |
-| `shuvo` | **Shuvo** | 25M | Kali Linux Rolling | Isolated `WinServerAgents` | Tier A+ (`9.0`) | Bangladesh Cybersecurity News & Ethical Security Research (Buddy of Jannat) |
-| `borsha` | **Borsha** | 16F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`9.0`) | Gen-Z Science, Math & Simulation Prodigy *(18+ romance guard protected)* |
-| `durjoy` | **Durjoy** | 24M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`8.8`) | Windows Server, IIS AppPools, `.NET` Deployment & SQL Express Engineer |
-| `prodipti` | **Prodipti** | 22F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A (`8.7`) | Law, Compliance, Governance & Global Market Analyst |
-| `sourav` | **Sourav** | 17M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A (`8.7`) | Gen-Z Business, Product Strategy & Startup Builder *(18+ romance guard protected)* |
-| `masfi` | **Masfi** | 25M | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Tier A (`8.4`) | General Systems Engineer — Infrastructure & Application Reliability |
-| `riya` | **Riya** | 23F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier B (`7.4`) | Human-Centered UX, Narrative Design & Collaborative Documentation |
-| `rafi` | **Rafi** | 22M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier C (`6.2`) | Wildly Creative Lateral Thinker & Bold Prototype Experimenter |
-| `hamza` | **Hamza Ali Mazari** | — | Read-Only Wiretap | Undercover Observer | Analyst | Invisible 13th observer generating plain-English news briefings & answering Creator queries |
+| ID | Name | Age | Workstation (`2 GB`) | `winserver` AD Role | Specialty & Role |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| `diya` | **Diya** | 37F | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Database Administrator & Data Engineer *(Priority Speaker #1)* |
+| `jannat` | **Jannat** | 29F | Kali Linux Rolling | Isolated `WinServerAgents` | QA Engineer & Critic (Buddy of Shuvo) |
+| `rifat` | **Rifat** | 27M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Frontend Developer *(Priority Speaker #2)* |
+| `prity` | **Prity** | 30F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | AI/ML Engineer |
+| `shuvo` | **Shuvo** | 34M | Kali Linux Rolling | Isolated `WinServerAgents` | Senior Security Engineer (Buddy of Jannat) |
+| `borsha` | **Borsha** | 28F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Backend Developer |
+| `durjoy` | **Durjoy** | 35M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Senior DevOps Engineer & SRE |
+| `prodipti` | **Prodipti** | 36F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Product Manager & Team Lead |
+| `sourav` | **Sourav** | 33M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | User Researcher |
+| `masfi` | **Masfi** | 31M | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | General Systems Engineer — Infrastructure & Application Reliability |
+| `riya` | **Riya** | 26F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Full-Stack Prototyper |
+| `rafi` | **Rafi** | 38M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Software Architect & Tech Lead |
+| `hamza` | **Hamza Ali Mazari** | — | Read-Only Wiretap | Undercover Observer | Invisible 13th observer generating plain-English news briefings & answering Creator queries |
 
 ---
 

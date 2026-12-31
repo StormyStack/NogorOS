@@ -36,7 +36,7 @@ SCRIPTS_ARCHIVE_NAME = "agent_scripts_latest.tar.gz"
 POINTER_NAME = "latest_pointer.json"
 JSON_DUMP_MAGIC = b"BABEL_JSON_DUMP_V1\n"
 
-# Dedicated Windows Server 2025 Datacenter Core backup layout
+# Dedicated Windows Server 2025 backup layout
 WIN_BACKUP_SUBDIR = "windows_server"
 WIN_ARCHIVE_NAME = "win2025_core_state_latest.tar.gz"
 WIN_PREV_ARCHIVE_NAME = "win2025_core_state_prev_1.tar.gz"

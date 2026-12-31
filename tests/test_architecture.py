@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from unittest.mock import patch
 
 from nogoros.config import settings
 from nogoros.db.repository import (
@@ -44,9 +45,10 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
         self.assertEqual(len(males), 6)
         self.assertEqual(len(females), 6)
-        self.assertEqual({t.id for t in teens}, {"borsha", "sourav"})
+        self.assertEqual(teens, [])
         self.assertTrue(all(a.os == "linux" for a in SEED_AGENTS))
         self.assertTrue(all(a.storage_quota_gb == 2 for a in SEED_AGENTS))
+        self.assertTrue(all(not a.iq_tier for a in SEED_AGENTS))
 
         shuvo = get_agent("shuvo")
         jannat = get_agent("jannat")
@@ -54,8 +56,13 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIsNotNone(shuvo)
         self.assertIsNotNone(jannat)
         self.assertIn("Kali Linux", shuvo.os_label)
-        self.assertIn("Ubuntu 24.04", jannat.os_label)
+        self.assertIn("Kali Linux", jannat.os_label)
         self.assertIn("Ubuntu 24.04", diya.os_label)
+        self.assertEqual((diya.age, jannat.age, shuvo.age), (37, 29, 34))
+        self.assertEqual(
+            {a.id for a in SEED_AGENTS if "Kali Linux" in a.os_label},
+            {"shuvo", "jannat"},
+        )
         # All founding agents start uncoupled (no romantic partner_id); Shuvo & Jannat are pre-existing AI agent buddies
         self.assertTrue(all(a.partner_id is None for a in SEED_AGENTS))
         self.assertTrue(all(a.marital_status == "single" for a in SEED_AGENTS))
@@ -144,8 +151,9 @@ class TestNogorOSArchitecture(unittest.TestCase):
             final_synthesis=True,
         )
         shuvo_combined = (shuvo_prompts["system_prompt"] + "\n" + shuvo_prompts["user_prompt"]).lower()
-        self.assertIn("autonomous ai cybersecurity researcher", shuvo_combined)
-        self.assertIn("scheduled bangladesh cybersecurity-news monitor", shuvo_combined)
+        self.assertIn("autonomous ai security engineer", shuvo_combined)
+        self.assertIn("senior security engineer", shuvo_combined)
+        self.assertIn("never poll for incidents", shuvo_combined)
         self.assertIn("final synthesis for this turn", shuvo_combined)
 
         jannat = get_agent("jannat")
@@ -165,7 +173,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
         jannat_combined = (
             jannat_prompts["system_prompt"] + "\n" + jannat_prompts["user_prompt"]
         ).lower()
-        self.assertIn("quality assurance & test engineering specialist", jannat_combined)
+        self.assertIn("qa engineer & critic", jannat_combined)
         self.assertIn("acceptance and regression checks", jannat_combined)
         self.assertNotIn("cyber-news duty", jannat_combined)
         self.assertNotIn("cybersecurity researcher", jannat_combined)
@@ -579,20 +587,36 @@ class TestNogorOSArchitecture(unittest.TestCase):
             self.assertIn("Ubuntu 24.04", diya.os_label)
             self.assertIn("Ubuntu 24.04", durjoy.os_label)
             self.assertIn("Ubuntu 24.04", masfi.os_label)
-            self.assertIn("Windows Server 2025", diya.archetype)
-            self.assertIn("Exchange", diya.archetype)
-            self.assertIn("IIS", durjoy.archetype)
-            self.assertIn("SQL Server Express", durjoy.archetype)
-            self.assertIn("General Systems Engineer", masfi.archetype)
+            jannat = get_agent("jannat")
+            rifat = get_agent("rifat")
+            prity = get_agent("prity")
+            shuvo = get_agent("shuvo")
+            borsha = get_agent("borsha")
+            prodipti = get_agent("prodipti")
+            sourav = get_agent("sourav")
+            assert all((jannat, rifat, prity, shuvo, borsha, prodipti, sourav))
 
-            # Simulate stale DB rows and confirm initialize_repository() auto-syncs updated roles
+            self.assertIn("Database Administrator", diya.archetype)
+            self.assertIn("Senior DevOps Engineer", durjoy.archetype)
+            self.assertIn("General Systems Engineer", masfi.archetype)
+            self.assertIn("QA Engineer", jannat.archetype)
+            self.assertIn("Frontend Developer", rifat.archetype)
+            self.assertIn("AI/ML Engineer", prity.archetype)
+            self.assertIn("Senior Security Engineer", shuvo.archetype)
+            self.assertIn("Backend Developer", borsha.archetype)
+            self.assertIn("Product Manager", prodipti.archetype)
+            self.assertIn("User Researcher", sourav.archetype)
+
+            # Existing rows must adopt the full static persona profile on startup.
             _mem.agents["diya"]["archetype"] = "OLD_ARCHETYPE"
-            _mem.agents["durjoy"]["archetype"] = "OLD_ARCHETYPE"
-            _mem.agents["masfi"]["archetype"] = "OLD_ARCHETYPE"
+            _mem.agents["jannat"]["age"] = 27
+            _mem.agents["jannat"]["os_label"] = "Ubuntu 24.04 LTS (root)"
+            _mem.agents["rifat"]["archetype"] = "OLD_ARCHETYPE"
             await initialize_repository()
-            self.assertIn("Windows Server 2025", get_agent("diya").archetype)
-            self.assertIn("IIS", get_agent("durjoy").archetype)
-            self.assertIn("General Systems Engineer", get_agent("masfi").archetype)
+            self.assertIn("Database Administrator", get_agent("diya").archetype)
+            self.assertEqual(get_agent("jannat").age, 29)
+            self.assertIn("Kali Linux", get_agent("jannat").os_label)
+            self.assertIn("Frontend Developer", get_agent("rifat").archetype)
 
         asyncio.run(_check())
 
@@ -758,9 +782,9 @@ class TestNogorOSArchitecture(unittest.TestCase):
         diya = get_agent("diya")
         rifat = get_agent("rifat")
         assert borsha is not None and sourav is not None and diya is not None and rifat is not None
-        self.assertFalse(_is_romance_eligible(borsha, diya))
-        self.assertFalse(_is_romance_eligible(sourav, rifat))
-        self.assertFalse(_is_romance_eligible(borsha, sourav))
+        self.assertTrue(_is_romance_eligible(borsha, diya))
+        self.assertTrue(_is_romance_eligible(sourav, rifat))
+        self.assertTrue(_is_romance_eligible(borsha, sourav))
         self.assertTrue(_is_romance_eligible(diya, rifat))
 
         child = create_child_persona(diya, rifat, "Nabil", gender="male")
@@ -936,7 +960,8 @@ class TestNogorOSArchitecture(unittest.TestCase):
             ],
             **common_kwargs,
         )
-        cyber_shuvo = build_resident_prompts(speaker=shuvo, turn_mode="work", **common_kwargs)
+        with patch("nogoros.engine.cognition_engine._read_text_tail_limited", return_value=""):
+            cyber_shuvo = build_resident_prompts(speaker=shuvo, turn_mode="work", **common_kwargs)
 
         work_len = len(work_diya["system_prompt"]) + len(work_diya["user_prompt"])
         adda_len = len(adda_diya["system_prompt"]) + len(adda_diya["user_prompt"])
@@ -956,6 +981,20 @@ class TestNogorOSArchitecture(unittest.TestCase):
         cyber_combined = (cyber_shuvo["system_prompt"] + "\n" + cyber_shuvo["user_prompt"]).lower()
         self.assertIn("news_ledger.log", cyber_combined)
         self.assertNotIn("app_offline.htm", cyber_combined)
+
+        now = settings.now_local()
+        current_window = f"{now:%Y-%m-%d}-W{now.hour // 3}"
+        with patch(
+            "nogoros.engine.cognition_engine._read_text_tail_limited",
+            return_value=f"completed {current_window}",
+        ):
+            shuvo_project = build_resident_prompts(speaker=shuvo, turn_mode="work", **common_kwargs)
+        shuvo_project_combined = (
+            shuvo_project["system_prompt"] + "\n" + shuvo_project["user_prompt"]
+        ).lower()
+        self.assertIn("senior security engineer", shuvo_project_combined)
+        self.assertIn("project work:", shuvo_project_combined)
+        self.assertNotIn("bangladesh cyber-news duty:", shuvo_project_combined)
 
         work_combined = (work_diya["system_prompt"] + "\n" + work_diya["user_prompt"]).lower()
         self.assertIn("c:\\winserver\\public\\apps", work_combined)

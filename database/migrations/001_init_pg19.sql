@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS agents (
   os                TEXT NOT NULL DEFAULT 'linux',
   os_label          TEXT NOT NULL DEFAULT 'Ubuntu 24.04 LTS (root)',
   storage_quota_gb  SMALLINT NOT NULL DEFAULT 2,
-  iq_tier           TEXT NOT NULL DEFAULT 'Autonomous Mind',
+  iq_tier           TEXT NOT NULL DEFAULT '',
   smartness_score   REAL NOT NULL DEFAULT 8.5,
   archetype         TEXT NOT NULL DEFAULT '',
   partner_id        TEXT DEFAULT NULL,

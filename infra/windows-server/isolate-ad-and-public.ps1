@@ -1,10 +1,10 @@
 ﻿# ============================================================================
 # NogorOS — Full Active Directory Isolation & Shared C:\WinServer\public Setup
-# Idempotent script for Windows Server 2025 Datacenter Core (AD DS Domain Controller)
+# Idempotent script for Windows Server 2025 Datacenter Desktop Experience (AD DS Domain Controller)
 #
 # Enforces:
-#   1. All AI agents run strictly as non-admin standard AD users in WinServerAgents
-#      (stripped from Administrators, Domain Admins, and all Operator groups).
+#   1. Diya and Masfi are Administrators + WinServerAgents; the other 10 agents
+#      remain isolated standard users stripped from Administrators and operator groups.
 #   2. Domain Controller logon rights (SeInteractiveLogonRight / SeNetworkLogonRight /
 #      SeBatchLogonRight) granted to WinServerAgents SID so non-admin SSH works
 #      and persists across GPO refreshes.
