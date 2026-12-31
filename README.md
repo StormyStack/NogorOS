@@ -48,7 +48,7 @@ flowchart TB
         Ubuntu["10x Ubuntu 24.04 LTS (2 GB each · DuckDB)"]
         SharedHub[("/shared Colony Hub · 5 GB")]
         Stalwart["Stalwart Mail Server (SMTP :587 · IMAP :143 · JMAP :8080)"]
-        WinServer["Windows Server 2025 Desktop Experience (AD DS · IIS :8080 · .NET 11 · SQL Express · Hermes Co-Pilot :8642 · agents SSH-only)"]
+        WinServer["Windows Server 2025 Desktop Experience (AD DS · IIS :8080 · .NET 11 · SQL Express · Hermes Co-Pilot :8642 · SSH-first, optional RDP)"]
     end
 
     Core -->|docker exec| Kali
@@ -136,7 +136,7 @@ powershell -ExecutionPolicy Bypass -File C:\OEM\restore-server-core.ps1 -BackupZ
 ```
 Automatically restores `C:\WinServer` + `Apps\.git` history, AD DS OUs/users, IIS configs, SQL Express `.bak` databases, re-applies AD/NTFS/SQL isolation, and republishes the selected project to `live` (`:8080`).
 
-New deployments use Desktop Experience. Agents still access Windows only through OpenSSH/PowerShell; operator RDP is available only on the container's `3389/tcp` port, not published on the VM host. From the operator device, create an SSH tunnel with `ssh -i ~/Downloads/dev-test_key.pem -L 13389:172.29.0.100:3389 azureuser@<VM IP>`, then connect Remote Desktop or Windows App to `127.0.0.1:13389`. No browser-based RDP endpoint is exposed. Existing Server Core data disks are not converted or deleted automatically; back up existing state before provisioning a fresh Desktop Experience disk.
+New deployments use Desktop Experience. Agents normally access Windows through OpenSSH/PowerShell; their `WinServerAgents` group is also permitted to use interactive RDP when a task genuinely needs the desktop and an RDP client is available. RDP listens only on the container's `3389/tcp` port, not published on the VM host. From the operator device, create an SSH tunnel with `ssh -i ~/Downloads/dev-test_key.pem -L 13389:172.29.0.100:3389 azureuser@<VM IP>`, then connect Remote Desktop or Windows App to `127.0.0.1:13389`. No browser-based RDP endpoint is exposed. The agent command gateway remains SSH/PowerShell-based. Existing Server Core data disks are not converted or deleted automatically; back up existing state before provisioning a fresh Desktop Experience disk.
 
 ---
 

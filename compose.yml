@@ -260,7 +260,7 @@ services:
 
   # ==========================================================================
   # 5. SHARED WINDOWS SERVER 2025 DATACENTER DESKTOP EXPERIENCE
-  #    Agents use SSH/PowerShell only; operator reaches container RDP through SSH tunneling.
+  #    Agents normally use SSH/PowerShell; optional RDP stays container-only and the operator tunnels in.
   #    General-purpose Windows Server (WinServer) reachable by all 12 AI agents on habitat_lan_net
   # ==========================================================================
   winserver:

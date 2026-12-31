@@ -1,6 +1,6 @@
 ﻿# ============================================================================
 # NogorOS — Windows Server 2025 Datacenter Desktop Experience Bootstrap
-# Agents use OpenSSH/PowerShell; operator RDP is reached through SSH tunneling to container port 3389.
+# Agents normally use OpenSSH/PowerShell; optional interactive RDP is available on container port 3389.
 # Enables OpenSSH Server, owner RDP, WinRM/PowerShell Remoting & C:\WinServer\ structure.
 # ============================================================================
 $ErrorActionPreference = "Continue"
@@ -52,7 +52,7 @@ New-ItemProperty -Path "HKLM:\SOFTWARE\OpenSSH" -Name DefaultShell `
     -Value "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" `
     -PropertyType String -Force | Out-Null
 
-Write-Output "[3/7] Enabling RDP for operator access..."
+Write-Output "[3/7] Enabling container-only RDP for agents and operator..."
 Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server" `
     -Name fDenyTSConnections -Value 0 -Force
 Set-Service -Name TermService -StartupType Manual
@@ -118,5 +118,5 @@ if (Test-Path "C:\OEM\setup-hermes-agent.ps1") {
     & "C:\OEM\setup-hermes-agent.ps1"
 }
 
-Write-Output "READY: WinServer (Windows Server 2025 Datacenter Desktop Experience; agents use SSH/PowerShell; operator RDP via SSH tunnel to container port 3389)"
+Write-Output "READY: WinServer (Windows Server 2025 Datacenter Desktop Experience; agents default to SSH/PowerShell and may use RDP when needed; operator RDP via SSH tunnel to container port 3389)"
 Write-Output "Roles available for unattended CLI install: AD-Domain-Services, DNS, AD-Certificate, Web-Server (IIS), SQL Server Express, Exchange Server (Eval), FS-FileServer (SMB), Sysmon"

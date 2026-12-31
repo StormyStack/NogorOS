@@ -146,7 +146,7 @@ def ensure_windows_lab_directories() -> Path:
             "=== SHARED WINDOWS SERVER 2025 DATACENTER DESKTOP EXPERIENCE LAB ===\n"
             f"Hostname: {settings.win_server_host}\n"
             f"Edition: {settings.win_server_edition}\n"
-            "Agent access: OpenSSH/PowerShell only; Desktop Experience/RDP is for the operator.\n"
+            "Agent access: OpenSSH/PowerShell by default; optional interactive RDP is permitted when a task needs the desktop and an RDP client is available.\n"
             "License: Free 180-day Microsoft Evaluation ($0 cost)\n"
             f"Resources: {settings.win_server_cpus} vCPU | {settings.win_server_ram_gb} GB RAM | "
             f"{settings.win_server_disk_gb} GB thin-provisioned storage ({settings.win_server_agent_quota_gb} GB per agent)\n"

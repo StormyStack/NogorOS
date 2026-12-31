@@ -121,9 +121,9 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIn("winserver", combined)
         self.assertIn("windows server 2025 datacenter", combined)
         self.assertIn("desktop experience", combined)
-        self.assertIn("operator rdp only", combined)
-        self.assertIn("always use openssh/powershell", combined)
-        self.assertIn("never rdp or the gui", combined)
+        self.assertIn("use openssh/powershell as the normal way", combined)
+        self.assertIn("interactive rdp is also permitted", combined)
+        self.assertIn("do not use it routinely", combined)
         self.assertIn("c:\\winserver\\agents\\", combined)
         self.assertIn('"target": "linux | windows', combined)
 
@@ -771,10 +771,13 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertEqual(wl["quota_gb"], 80)
         self.assertEqual(drives["shared_lan"]["quota_gb"], 5)
 
-    def test_windows_desktop_rdp_is_container_only_and_agents_remain_ssh_only(self) -> None:
+    def test_windows_desktop_rdp_is_optional_for_agents_and_container_only(self) -> None:
         compose = (settings.root_dir / "compose.yml").read_text(encoding="utf-8")
         bootstrap = (
             settings.root_dir / "infra" / "windows-server" / "bootstrap-server-core.ps1"
+        ).read_text(encoding="utf-8")
+        isolation = (
+            settings.root_dir / "infra" / "windows-server" / "isolate-ad-and-public.ps1"
         ).read_text(encoding="utf-8")
         self.assertIn('EDITION: "Datacenter Evaluation"', compose)
         self.assertNotIn("WINDOWS_CORE", compose)
@@ -783,6 +786,9 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertNotIn('"8006:', compose)
         self.assertIn("-Name fDenyTSConnections -Value 0", bootstrap)
         self.assertIn('Get-NetFirewallRule -DisplayGroup "Remote Desktop"', bootstrap)
+        self.assertIn('Add-ADGroupMember -Identity $rdpGroup -Members $grpObj', isolation)
+        self.assertIn('Add-LocalGroupMember -Group "Remote Desktop Users" -Member $lgrp', isolation)
+        self.assertIn('"SeRemoteInteractiveLogonRight"', isolation)
 
     def test_windows_server_dedicated_backup_whitelist_and_restore(self) -> None:
         from nogoros.backup.manager import (

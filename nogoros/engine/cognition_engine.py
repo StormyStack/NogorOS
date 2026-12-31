@@ -687,7 +687,7 @@ Return STRICT JSON:
 
     winserver_block = (
         f"WinServer `{settings.win_server_host}` is Windows Server 2025 Datacenter Desktop Experience with PowerShell 5.1. "
-        "Desktop Experience is for operator RDP only; always use OpenSSH/PowerShell and never RDP or the GUI. "
+        "Use OpenSSH/PowerShell as the normal way to work on WinServer. Interactive RDP is also permitted for a task that genuinely needs the desktop, when an RDP client is available; do not use it routinely. "
         f"`target: \"windows\"` uses {win_account_clause}; private files go in `C:\\WinServer\\Agents\\{speaker.id}`, "
         f"shared project files in `C:\\WinServer\\public\\Apps`. The installed stack includes Node/npm, IIS, .NET 11, SQL Server Express, and Git. "
         f"Use `;` (not `&&`) in PowerShell; {win_stack_perm_clause}{hermes_clause}"

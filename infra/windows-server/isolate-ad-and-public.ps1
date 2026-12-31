@@ -4,10 +4,9 @@
 #
 # Enforces:
 #   1. Diya and Masfi are Administrators + WinServerAgents; the other 10 agents
-#      remain isolated standard users stripped from Administrators and operator groups.
-#   2. Domain Controller logon rights (SeInteractiveLogonRight / SeNetworkLogonRight /
-#      SeBatchLogonRight) granted to WinServerAgents SID so non-admin SSH works
-#      and persists across GPO refreshes.
+#      remain isolated standard users. All WinServerAgents may use RDP when needed.
+#   2. Domain Controller logon rights (including SeRemoteInteractiveLogonRight)
+#      granted to WinServerAgents SID so SSH and optional RDP work across GPO refreshes.
 #   3. Per-agent OpenSSH keys in C:\ProgramData\ssh\agent_keys\<agent>.pub (ASCII,
 #      no BOM) with sshd.exe -t syntax validation + automatic rollback on failure.
 #   4. Strict NTFS isolation:
@@ -129,6 +128,14 @@ if ($isAdDc) {
     }
     $grpObj = Get-ADGroup -Identity "WinServerAgents" -ErrorAction SilentlyContinue
     if ($grpObj) { $groupSid = $grpObj.SID.Value }
+    if ($grpObj) {
+        $rdpGroup = Get-ADGroup -Identity "Remote Desktop Users" -ErrorAction Stop
+        $rdpMembers = @(Get-ADGroupMember -Identity $rdpGroup -ErrorAction Stop)
+        if (-not ($rdpMembers | Where-Object { $_.SID.Value -eq $grpObj.SID.Value })) {
+            Add-ADGroupMember -Identity $rdpGroup -Members $grpObj -ErrorAction Stop
+        }
+        Write-Output "  Granted optional RDP logon to WinServerAgents."
+    }
 
     foreach ($ag in $AgentList) {
         $u = Get-ADUser -Filter "SamAccountName -eq '$ag'" -ErrorAction SilentlyContinue
@@ -173,6 +180,13 @@ if ($isAdDc) {
     }
     $lgrp = Get-LocalGroup -Name "WinServerAgents" -ErrorAction SilentlyContinue
     if ($lgrp) { $groupSid = $lgrp.SID.Value }
+    if ($lgrp) {
+        $rdpMembers = @(Get-LocalGroupMember -Group "Remote Desktop Users" -ErrorAction Stop)
+        if (-not ($rdpMembers | Where-Object { $_.SID -eq $lgrp.SID })) {
+            Add-LocalGroupMember -Group "Remote Desktop Users" -Member $lgrp -ErrorAction Stop
+        }
+        Write-Output "  Granted optional RDP logon to WinServerAgents."
+    }
     foreach ($ag in $AgentList) {
         if (-not (Get-LocalUser -Name $ag -ErrorAction SilentlyContinue)) {
             $pw = ConvertTo-SecureString (New-RandomStrongPassword) -AsPlainText -Force
@@ -191,10 +205,15 @@ if ($isAdDc) {
 # ----------------------------------------------------------------------------
 # 2. Grant Logon Rights on DC to WinServerAgents SID (No Admin Rights Needed)
 # ----------------------------------------------------------------------------
-Write-Output "[2/6] Granting non-admin SSH logon rights to WinServerAgents ($groupSid)..."
+Write-Output "[2/6] Granting SSH and optional RDP logon rights to WinServerAgents ($groupSid)..."
 function Add-SidToPrivilegeLines {
     param([string]$Content, [string]$SidToken)
-    $rights = @("SeInteractiveLogonRight", "SeNetworkLogonRight", "SeBatchLogonRight")
+    $rights = @(
+        "SeInteractiveLogonRight",
+        "SeNetworkLogonRight",
+        "SeBatchLogonRight",
+        "SeRemoteInteractiveLogonRight"
+    )
     $lines = $Content -split "`r?`n"
     $out = [System.Collections.Generic.List[string]]::new()
     $seen = @{}

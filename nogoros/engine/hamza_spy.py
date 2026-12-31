@@ -140,7 +140,7 @@ class TelemetrySnapshot:
         )
         return (
             f"{os_info.get('hostname', 'winserver')} "
-            f"({os_info.get('used_mb', 0)} MB / {os_info.get('quota_gb', 80)} GB, Desktop Experience; agents SSH-only{hermes_tag})"
+            f"({os_info.get('used_mb', 0)} MB / {os_info.get('quota_gb', 80)} GB, Desktop Experience; agents SSH-first, RDP optional{hermes_tag})"
         )
 
     def windows_lab_participation(self) -> str:
@@ -261,7 +261,7 @@ class HamzaUndercoverEngine:
             "(2) all **12 project agents** research real-world problems, evaluate solutions, and build the selected project inside `C:\\WinServer\\public\\Apps` on WinServer (`ideas.md` -> evidence-backed proposals and team selection -> `PROJECT.md` -> `project\\` source using a researched modern frontend framework, with **.NET 11.0 + SQL Server 2025 Express** as backend/database defaults -> `live\\` IIS `:8080` + Git commits) inside strictly isolated AD accounts. "
             "You monitor #commons, all private 1-on-1 DMs, `/shared` hub updates, "
             "social/romance dynamics, and read-only telemetry from every resident's 2 GB Linux workstation "
-            "plus the shared Windows Server 2025 Datacenter Desktop Experience server (`winserver`, WinServer; agents use SSH/PowerShell only). "
+            "plus the shared Windows Server 2025 Datacenter Desktop Experience server (`winserver`, WinServer; agents normally use SSH/PowerShell, with RDP permitted for tasks that need the desktop). "
             "Focus your report on what Shuvo found in Bangladesh cyber news, "
             "what the innovators are researching or building for the selected project, "
             "how actively **ALL 12 agents** are using their Linux workstations and `winserver` via `target: 'windows'` PowerShell "
