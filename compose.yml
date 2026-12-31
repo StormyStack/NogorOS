@@ -40,6 +40,7 @@ services:
       HABITAT_EXECUTION_MODE: azure_cluster
       HABITAT_STORAGE_ROOT: /mnt/data/habitat
       BACKUP_LOCAL_DIR: /mnt/data/backups
+      WIN_SERVER_AD_DOMAIN: ${WIN_SERVER_AD_DOMAIN:-nogoros.local}
       WIN_SERVER_SSH_KEY_PATH: ${WIN_SERVER_SSH_KEY_PATH:-/mnt/data/ssh/win2025_key}
     volumes:
       - /mnt/data/habitat:/mnt/data/habitat
@@ -268,6 +269,8 @@ services:
     container_name: nogoros_winserver
     hostname: winserver
     restart: unless-stopped
+    env_file:
+      - ./infra/windows-server/winserver.env
     environment:
       VERSION: ${WIN_SERVER_IMAGE_VERSION:-2025}
       EDITION: "Datacenter Evaluation"
@@ -275,8 +278,6 @@ services:
       RAM_SIZE: ${WIN_SERVER_RAM:-6G}
       RAM_CHECK: "N"
       DISK_SIZE: ${WIN_SERVER_DISK_SIZE:-80G}
-      USERNAME: ${WIN_SERVER_ADMIN_USER:-nogoros-admin}
-      PASSWORD: ${WIN_SERVER_ADMIN_PASSWORD:-change_me_win2025_lab_password}
       LANGUAGE: "English"
       REGION: "en-US"
       KEYBOARD: "en-US"

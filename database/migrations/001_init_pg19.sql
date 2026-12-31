@@ -42,6 +42,14 @@ CREATE TABLE IF NOT EXISTS agents (
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- AD passwords are encrypted by the application before persistence.
+CREATE TABLE IF NOT EXISTS agent_ad_credentials (
+  agent_id          TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+  ad_username       TEXT NOT NULL,
+  encrypted_password TEXT NOT NULL,
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS channels (
   id               TEXT PRIMARY KEY,
   type             TEXT NOT NULL CHECK (type IN ('group', 'dm')),

@@ -21,6 +21,20 @@ $ErrorActionPreference = "Continue"
 
 $BaseAgents = @("rifat","durjoy","rafi","sourav","masfi","shuvo","riya","prodipti","diya","prity","borsha","jannat")
 $AdminAgents = @("diya","masfi")
+$AgentPasswords = @{}
+if ($env:NOGOROS_AGENT_CREDENTIALS_JSON) {
+    try {
+        $credentialPayload = $env:NOGOROS_AGENT_CREDENTIALS_JSON | ConvertFrom-Json -ErrorAction Stop
+        foreach ($entry in $credentialPayload.PSObject.Properties) {
+            $credentialId = $entry.Name.ToLower()
+            if ($credentialId -match '^[a-z0-9_]+$' -and [string]$entry.Value) {
+                $AgentPasswords[$credentialId] = [string]$entry.Value
+            }
+        }
+    } catch {
+        throw "The control plane supplied invalid agent credential data."
+    }
+}
 $AgentList = [System.Collections.Generic.List[string]]::new()
 foreach ($a in $BaseAgents) { [void]$AgentList.Add($a) }
 if ($env:NOGOROS_EXTRA_AGENT) {
@@ -74,6 +88,37 @@ function Set-StrictDirectoryAcl {
     }
 }
 
+function Get-AgentCredentialFingerprint([string]$PlainText) {
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($PlainText))
+        return [BitConverter]::ToString($digest).Replace("-", "").ToLowerInvariant()
+    } finally {
+        $sha256.Dispose()
+    }
+}
+
+function Test-AgentCredentialFingerprint([string]$AgentId, [string]$PlainText) {
+    $path = "C:\WinServer\AD\agent-credential-fingerprints\$AgentId.sha256"
+    if (-not (Test-Path -LiteralPath $path)) { return $false }
+    return ((Get-Content -LiteralPath $path -Raw).Trim() -ceq (Get-AgentCredentialFingerprint $PlainText))
+}
+
+function Save-AgentCredentialFingerprint([string]$AgentId, [string]$PlainText) {
+    $directory = "C:\WinServer\AD\agent-credential-fingerprints"
+    Set-StrictDirectoryAcl -Path $directory -AccessRules @(
+        @{ Identity = "NT AUTHORITY\SYSTEM"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone },
+        @{ Identity = "BUILTIN\Administrators"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone }
+    )
+    $path = Join-Path $directory "$AgentId.sha256"
+    [System.IO.File]::WriteAllText(
+        $path,
+        (Get-AgentCredentialFingerprint $PlainText),
+        (New-Object System.Text.ASCIIEncoding)
+    )
+    icacls $path /inheritance:r /grant "NT AUTHORITY\SYSTEM:F" /grant "BUILTIN\Administrators:F" | Out-Null
+}
+
 $InheritAll = [System.Security.AccessControl.InheritanceFlags]"ContainerInherit, ObjectInherit"
 $InheritNone = [System.Security.AccessControl.InheritanceFlags]::None
 $PropNone = [System.Security.AccessControl.PropagationFlags]::None
@@ -103,6 +148,9 @@ if (Get-Module -ListAvailable -Name ActiveDirectory) {
     } catch {
         Write-Output "[1/6] AD module present but domain query failed; using local account fallback."
     }
+}
+if (($env:NOGOROS_REQUIRE_AD -eq "true") -and (-not $isAdDc)) {
+    throw "Active Directory is not ready; refusing local-account fallback."
 }
 
 $PrivilegedGroups = @(
@@ -139,8 +187,14 @@ if ($isAdDc) {
 
     foreach ($ag in $AgentList) {
         $u = Get-ADUser -Filter "SamAccountName -eq '$ag'" -ErrorAction SilentlyContinue
+        $agentPassword = if ($AgentPasswords.ContainsKey($ag)) {
+            $AgentPasswords[$ag]
+        } else {
+            ""
+        }
         if (-not $u) {
-            $pw = ConvertTo-SecureString (New-RandomStrongPassword) -AsPlainText -Force
+            if (-not $agentPassword) { $agentPassword = New-RandomStrongPassword }
+            $pw = ConvertTo-SecureString $agentPassword -AsPlainText -Force
             New-ADUser `
                 -Name $ag `
                 -SamAccountName $ag `
@@ -150,11 +204,17 @@ if ($isAdDc) {
                 -PasswordNeverExpires $true `
                 -CannotChangePassword $false `
                 -Path $agentsOu `
-                -ErrorAction SilentlyContinue | Out-Null
+                -ErrorAction Stop | Out-Null
+            if ($agentPassword) { Save-AgentCredentialFingerprint -AgentId $ag -PlainText $agentPassword }
             Write-Output "  Created isolated AD user: $domainNetBios\$ag"
         } else {
             if (-not $u.Enabled) {
                 Enable-ADAccount -Identity $ag -ErrorAction SilentlyContinue
+            }
+            if ($agentPassword -and -not (Test-AgentCredentialFingerprint -AgentId $ag -PlainText $agentPassword)) {
+                $pw = ConvertTo-SecureString $agentPassword -AsPlainText -Force
+                Set-ADAccountPassword -Identity $ag -Reset -NewPassword $pw -ErrorAction Stop
+                Save-AgentCredentialFingerprint -AgentId $ag -PlainText $agentPassword
             }
         }
         Add-ADGroupMember -Identity "WinServerAgents" -Members $ag -ErrorAction SilentlyContinue
@@ -188,9 +248,22 @@ if ($isAdDc) {
         Write-Output "  Granted optional RDP logon to WinServerAgents."
     }
     foreach ($ag in $AgentList) {
+        $agentPassword = if ($AgentPasswords.ContainsKey($ag)) {
+            $AgentPasswords[$ag]
+        } else {
+            ""
+        }
         if (-not (Get-LocalUser -Name $ag -ErrorAction SilentlyContinue)) {
-            $pw = ConvertTo-SecureString (New-RandomStrongPassword) -AsPlainText -Force
-            New-LocalUser -Name $ag -Password $pw -PasswordNeverExpires -ErrorAction SilentlyContinue | Out-Null
+            if (-not $agentPassword) { $agentPassword = New-RandomStrongPassword }
+            $pw = ConvertTo-SecureString $agentPassword -AsPlainText -Force
+            New-LocalUser -Name $ag -Password $pw -PasswordNeverExpires -ErrorAction Stop | Out-Null
+            if ($AgentPasswords.ContainsKey($ag)) {
+                Save-AgentCredentialFingerprint -AgentId $ag -PlainText $agentPassword
+            }
+        } elseif ($agentPassword -and -not (Test-AgentCredentialFingerprint -AgentId $ag -PlainText $agentPassword)) {
+            $pw = ConvertTo-SecureString $agentPassword -AsPlainText -Force
+            Set-LocalUser -Name $ag -Password $pw -ErrorAction Stop
+            Save-AgentCredentialFingerprint -AgentId $ag -PlainText $agentPassword
         }
         Add-LocalGroupMember -Group "WinServerAgents" -Member $ag -ErrorAction SilentlyContinue
         if ($AdminAgents -contains $ag) {
@@ -328,62 +401,62 @@ if ($pubKey) {
             icacls $keyFile /inheritance:r /grant "NT AUTHORITY\SYSTEM:F" /grant "BUILTIN\Administrators:F" | Out-Null
         }
     }
+}
 
-    $sshdCfg = Join-Path $sshDir "sshd_config"
-    $sshdBak = Join-Path $sshDir "sshd_config.bak"
-    if (Test-Path $sshdCfg) {
-        Copy-Item -Path $sshdCfg -Destination $sshdBak -Force
-        $cfgLines = (Get-Content -Path $sshdCfg -Raw).TrimStart([char]0xFEFF) -split "`r?`n"
-        $globalPart = [System.Collections.Generic.List[string]]::new()
-        $matchPart = [System.Collections.Generic.List[string]]::new()
-        $inMatch = $false
-        foreach ($line in $cfgLines) {
-            if (-not $inMatch -and $line -match "^\s*Match\s+") {
-                $inMatch = $true
-            }
-            if ($inMatch) {
-                [void]$matchPart.Add($line)
-            } else {
-                # Strip duplicate global AuthorizedKeysFile / PubkeyAuthentication lines so we write clean canonical ones
-                if ($line -match "^\s*#?\s*(AuthorizedKeysFile|PubkeyAuthentication)\b") {
-                    continue
-                }
-                # If AllowGroups is configured, ensure WinServerAgents is allowed alongside existing groups
-                if ($line -match "^\s*AllowGroups\s+(.+)$") {
-                    $grpVals = $Matches[1].Trim()
-                    $domGrp = "$($acctPrefix.ToLower())\winserveragents"
-                    if ($grpVals -notmatch "(?i)winserveragents") {
-                        $line = "AllowGroups $grpVals winserveragents $domGrp"
-                    }
-                }
-                [void]$globalPart.Add($line)
-            }
-        }
-        [void]$globalPart.Add("PubkeyAuthentication yes")
-        [void]$globalPart.Add("AuthorizedKeysFile __PROGRAMDATA__/ssh/agent_keys/%u.pub .ssh/authorized_keys")
-        if ($matchPart.Count -eq 0) {
-            [void]$matchPart.Add("Match Group administrators")
-            [void]$matchPart.Add("       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys")
-        }
-        $mergedCfg = (($globalPart + $matchPart) -join "`n") + "`n"
-        [System.IO.File]::WriteAllText($sshdCfg, $mergedCfg, $asciiNoBom)
 
-        $sshdExe = Join-Path $env:SystemRoot "System32\OpenSSH\sshd.exe"
-        if (-not (Test-Path $sshdExe)) {
-            $cmdObj = Get-Command sshd -ErrorAction SilentlyContinue
-            if ($cmdObj) { $sshdExe = $cmdObj.Source }
+$sshdCfg = Join-Path $sshDir "sshd_config"
+$sshdBak = Join-Path $sshDir "sshd_config.bak"
+if (Test-Path $sshdCfg) {
+    Copy-Item -Path $sshdCfg -Destination $sshdBak -Force
+    $cfgLines = (Get-Content -Path $sshdCfg -Raw).TrimStart([char]0xFEFF) -split "`r?`n"
+    $globalPart = [System.Collections.Generic.List[string]]::new()
+    $matchPart = [System.Collections.Generic.List[string]]::new()
+    $inMatch = $false
+    foreach ($line in $cfgLines) {
+        if (-not $inMatch -and $line -match "^\s*Match\s+") {
+            $inMatch = $true
         }
-        if ($sshdExe -and (Test-Path $sshdExe)) {
-            $testOut = & $sshdExe -t 2>&1
-            if ($LASTEXITCODE -ne 0) {
-                Write-Error "sshd -t failed ($testOut); rolling back sshd_config!"
-                Copy-Item -Path $sshdBak -Destination $sshdCfg -Force
-                exit 1
+        if ($inMatch) {
+            [void]$matchPart.Add($line)
+        } else {
+            if ($line -match "^\s*#?\s*(AuthorizedKeysFile|PubkeyAuthentication|PasswordAuthentication)\b") {
+                continue
             }
+            if ($line -match "^\s*AllowGroups\s+(.+)$") {
+                $grpVals = $Matches[1].Trim()
+                $domGrp = "$($acctPrefix.ToLower())\winserveragents"
+                if ($grpVals -notmatch "(?i)winserveragents") {
+                    $line = "AllowGroups $grpVals winserveragents $domGrp"
+                }
+            }
+            [void]$globalPart.Add($line)
         }
-        if (Get-Service sshd -ErrorAction SilentlyContinue) {
-            Restart-Service sshd -Force
+    }
+    [void]$globalPart.Add("PubkeyAuthentication yes")
+    [void]$globalPart.Add("PasswordAuthentication yes")
+    [void]$globalPart.Add("AuthorizedKeysFile __PROGRAMDATA__/ssh/agent_keys/%u.pub .ssh/authorized_keys")
+    if ($matchPart.Count -eq 0) {
+        [void]$matchPart.Add("Match Group administrators")
+        [void]$matchPart.Add("       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys")
+    }
+    $mergedCfg = (($globalPart + $matchPart) -join "`n") + "`n"
+    [System.IO.File]::WriteAllText($sshdCfg, $mergedCfg, (New-Object System.Text.ASCIIEncoding))
+
+    $sshdExe = Join-Path $env:SystemRoot "System32\OpenSSH\sshd.exe"
+    if (-not (Test-Path $sshdExe)) {
+        $cmdObj = Get-Command sshd -ErrorAction SilentlyContinue
+        if ($cmdObj) { $sshdExe = $cmdObj.Source }
+    }
+    if ($sshdExe -and (Test-Path $sshdExe)) {
+        $testOut = & $sshdExe -t 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "sshd -t failed ($testOut); rolling back sshd_config!"
+            Copy-Item -Path $sshdBak -Destination $sshdCfg -Force
+            exit 1
         }
+    }
+    if (Get-Service sshd -ErrorAction SilentlyContinue) {
+        Restart-Service sshd -Force
     }
 }
 

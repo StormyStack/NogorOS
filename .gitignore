@@ -5,6 +5,7 @@
 Secret.txt
 secret.txt
 infra/windows-server/win2025_key.pub
+infra/windows-server/winserver.env
 
 # Python Bytecode & Virtual Environments
 __pycache__/

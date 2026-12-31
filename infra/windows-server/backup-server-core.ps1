@@ -190,6 +190,9 @@ $manifest | ConvertTo-Json -Depth 3 | Out-File (Join-Path $BackupRoot "export_ma
 if (Test-Path "C:\OEM\restore-server-core.ps1") {
     Copy-Item -Path "C:\OEM\restore-server-core.ps1" -Destination $BackupRoot -Force -ErrorAction SilentlyContinue
 }
+if (Test-Path "C:\OEM\provision-server.ps1") {
+    Copy-Item -Path "C:\OEM\provision-server.ps1" -Destination $BackupRoot -Force -ErrorAction SilentlyContinue
+}
 if (Test-Path "C:\OEM\isolate-ad-and-public.ps1") {
     Copy-Item -Path "C:\OEM\isolate-ad-and-public.ps1" -Destination $BackupRoot -Force -ErrorAction SilentlyContinue
 }

@@ -63,6 +63,11 @@ sudo bash infra/azure/provision-azure-vm.sh
 
 ## ধাপ ৪: পুরো সিস্টেম ২৪/৭ চালু করা
 
+প্রথম deployment-এর আগে:
+1. `cp infra/windows-server/winserver.env.example infra/windows-server/winserver.env` চালিয়ে `PASSWORD`, `NOGOROS_DSRM_PASSWORD`, এবং `NOGOROS_BUILTIN_ADMIN_PASSWORD`-এ **তিনটি আলাদা random URL-safe 32+ character secret** বসান; `NOGOROS_AD_DOMAIN=nogoros.local` রাখুন। আগের chat-এ দেওয়া password আর ব্যবহার করবেন না—সেগুলো rotate করুন।
+2. `.env`-এ `WIN_SERVER_AD_DOMAIN=nogoros.local` দিন এবং একবার `python -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"` চালিয়ে পাওয়া key-টি `AGENT_AD_CREDENTIAL_KEY`-এ রাখুন। Key-টি stable রাখুন এবং PostgreSQL backup থেকে আলাদা নিরাপদ স্থানে backup করুন; এটি হারালে encrypted agent password decrypt করা যাবে না।
+3. এরপর নিচের `docker compose up -d --build` চালান। Windows first-boot নিজে AD DS promote করবে, প্রয়োজনীয় reboot-এর পর scheduled task থেকে resume করে IIS, .NET 11 SDK/Hosting Bundle, এবং SQL Server 2025 Express install করবে। Manual AD promotion প্রয়োজন নেই। Status দেখুন `docker compose logs -f winserver`-এ; provisioning log Windows-এর `C:\WinServer\Logs\provision-server.log`-এ থাকে।
+
 ```bash
 cd ~/NogorOS
 sudo docker compose up -d --build
@@ -75,6 +80,8 @@ sudo docker compose up -d --build
 - **২টি `Kali Linux Rolling` কন্টেইনার** (`nogoros_linux_shuvo`, `nogoros_linux_jannat`)
 - **১০টি `Ubuntu 24.04 LTS` কন্টেইনার** (`nogoros_linux_diya`, `nogoros_linux_rifat`, `nogoros_linux_masfi`, `nogoros_linux_durjoy`, `nogoros_linux_prodipti`, `nogoros_linux_prity`, `nogoros_linux_borsha`, `nogoros_linux_sourav`, `nogoros_linux_riya`, `nogoros_linux_rafi`)
 - **১টি Shared `Windows Server 2025 Datacenter Desktop Experience` জেনারেল-পারপাস সার্ভার (`nogoros_winserver` / `winserver` / ফিক্সড LAN IP `172.29.0.100`)** — Free 180-day Microsoft Evaluation License (`$0`), **`3 vCPU`, `6 GB RAM`** (`mem_limit: 7g`, SQL Express `1 GB` memory cap), `80 GB` thin-provisioned স্টোরেজ। **এজেন্টরা সাধারণত OpenSSH/PowerShell ব্যবহার করবে; desktop interaction সত্যিই দরকার হলে RDP-ও ব্যবহার করতে পারবে**, যদি RDP client উপলভ্য থাকে। Agent account-গুলোর RDP logon অনুমোদিত; RDP শুধু Windows container-এর `3389/tcp`-এ থাকবে—VM host-এ কোনো RDP port publish হবে না। Operator device থেকে SSH tunnel করুন: `ssh -i ~/Downloads/dev-test_key.pem -L 13389:172.29.0.100:3389 azureuser@<VM IP>`; এরপর Remote Desktop বা Windows App-এ `127.0.0.1:13389`-এ connect করুন। Browser/web RDP endpoint expose করা হবে না; agent command gateway এখনও SSH/PowerShell-ভিত্তিক। **AD access:** Diya ও Masfi `Administrators` + `WinServerAgents`; অন্য ১০ জন isolated `WinServerAgents` user। Non-admin agents নিজস্ব `C:\WinServer\Agents\<agent_id>` (`2 GB` কোটা) এবং shared **`C:\WinServer\public`** (SMB: `\\winserver\public`) ব্যবহার করে। Azure হোস্ট থেকে সরাসরি অ্যাডমিন SSH করতে: `ssh -i /mnt/data/ssh/win2025_key nogoros-admin@172.29.0.100`। লাইভ সার্ভারে ম্যানুয়ালি আইসোলেশন চালাতে/ভেরিফাই করতে:
+- Agent SSH username হবে `<agent_id>@nogoros.local`; password control plane random generate করে PostgreSQL-এ আলাদা Fernet key দিয়ে encrypted রাখে। Admin SSH আগের মতো key-based থাকবে।
+- **Admin SSH (AD UPN):** key-based login uses `ssh -i /mnt/data/ssh/win2025_key -l nogoros-admin@nogoros.local 172.29.0.100`.
 - **Migration:** an existing persistent Server Core disk is not converted by changing Compose settings. Back up the current VM and provision a fresh storage disk for Desktop Experience; do not remove or overwrite the existing disk until its backup is verified.
   ```bash
   sudo docker exec nogoros_core_python python -c "import asyncio; from pathlib import Path; from nogoros.habitat.os_gateway import _exec_admin_windows_script_stdin; r = asyncio.run(_exec_admin_windows_script_stdin(Path('/app/infra/windows-server/isolate-ad-and-public.ps1').read_text())); print(r['stdout'] or r['stderr'])"

@@ -1002,17 +1002,37 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIsNone(_validate_command_safety(rafi, r"Get-ChildItem C:\WinServer\public", target="windows"))
         self.assertIsNone(_validate_command_safety(rafi, r"dir \\winserver\public", target="windows"))
 
-        # 4. Azure Windows SSH runs agent commands strictly as `<agent_id>@winserver`, NEVER as nogoros-admin
+        # 4. Agent commands use the encrypted AD password; admin operations remain key-based.
+        import sys
+        from types import SimpleNamespace
+
         captured_calls: list[tuple[str, ...]] = []
+        agent_auth: list[dict[str, str]] = []
 
         class _FakeProc:
             returncode = 0
 
             async def communicate(self, input=None):
-                return (b"WINSERVER\\diya\n", b"")
+                return (b"WINSERVER\\nogoros-admin\n", b"")
 
             def kill(self):
                 pass
+
+        class _FakeConnection:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def run(self, command, input=None, check=False):
+                return SimpleNamespace(exit_status=0, stdout=b"WINSERVER\\diya\n", stderr=b"")
+
+        class _FakeAsyncSSH:
+            @staticmethod
+            def connect(host, **kwargs):
+                agent_auth.append({"host": host, **kwargs})
+                return _FakeConnection()
 
         async def fake_exec(*args, **kwargs):
             captured_calls.append(tuple(str(a) for a in args))
@@ -1022,17 +1042,36 @@ class TestNogorOSArchitecture(unittest.TestCase):
             orig_done = os_gateway._win_ad_isolation_done
             os_gateway._win_ad_isolation_done = True
             try:
-                with patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec):
+                with patch.dict(sys.modules, {"asyncssh": _FakeAsyncSSH}), \
+                     patch("nogoros.habitat.os_gateway.get_agent_ad_credential", new=AsyncMock(
+                         return_value={"username": "diya", "password": "test-agent-secret"}
+                     )), \
+                     patch("nogoros.habitat.os_gateway.get_db_backend", return_value="postgresql_19"), \
+                     patch("nogoros.habitat.os_gateway.settings.hermes_enabled", False), \
+                     patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec):
                     await os_gateway._exec_azure_windows_powershell("whoami", agent_id="diya")
                     await os_gateway._exec_azure_windows_powershell("Get-Service", agent_id=None)
             finally:
                 os_gateway._win_ad_isolation_done = orig_done
 
         asyncio.run(_check_ssh_identity())
-        self.assertEqual(len(captured_calls), 2)
-        self.assertIn(f"diya@{settings.win_server_host}", captured_calls[0])
-        self.assertNotIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_calls[0])
-        self.assertIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_calls[1])
+        self.assertEqual(len(agent_auth), 1)
+        self.assertEqual(agent_auth[0]["username"], f"diya@{settings.win_server_ad_domain}")
+        self.assertEqual(agent_auth[0]["password"], "test-agent-secret")
+        self.assertEqual(agent_auth[0]["client_keys"], [])
+        self.assertEqual(len(captured_calls), 1)
+        self.assertIn(settings.win_server_host, captured_calls[0])
+        self.assertIn(os_gateway._windows_admin_upn(), captured_calls[0])
+        self.assertIn("BatchMode=yes", captured_calls[0])
+
+        async def _reject_ephemeral_agent_credentials() -> None:
+            with patch("nogoros.habitat.os_gateway.settings.habitat_mode", "azure_cluster"), \
+                 patch("nogoros.habitat.os_gateway.settings.win_server_enabled", True), \
+                 patch("nogoros.habitat.os_gateway.get_db_backend", return_value="memory_fallback"):
+                with self.assertRaisesRegex(RuntimeError, "ephemeral in-memory credentials"):
+                    await os_gateway.ensure_windows_ad_isolation()
+
+        asyncio.run(_reject_ephemeral_agent_credentials())
 
         # 5. AD isolation script exists with all required hardening markers
         iso_path = Path("infra/windows-server/isolate-ad-and-public.ps1")
@@ -1044,10 +1083,42 @@ class TestNogorOSArchitecture(unittest.TestCase):
             "New-SmbShare",
             "sshd.exe",
             "Domain Admins",
+            "PasswordAuthentication yes",
+            "NOGOROS_AGENT_CREDENTIALS_JSON",
+            "NOGOROS_REQUIRE_AD",
             "pre-commit",
             "AD_ISOLATION_AND_PUBLIC_READY",
         ):
             self.assertIn(marker, iso_txt)
+
+    def test_windows_first_boot_provisioning_is_staged_and_secret_backed(self) -> None:
+        provisioner = (
+            settings.root_dir / "infra" / "windows-server" / "provision-server.ps1"
+        ).read_text(encoding="utf-8")
+        bootstrap = (
+            settings.root_dir / "infra" / "windows-server" / "bootstrap-server-core.ps1"
+        ).read_text(encoding="utf-8")
+        migration = (
+            settings.root_dir / "database" / "migrations" / "001_init_pg19.sql"
+        ).read_text(encoding="utf-8")
+        backup_manager_source = (
+            settings.root_dir / "nogoros" / "backup" / "manager.py"
+        ).read_text(encoding="utf-8")
+        for marker in (
+            "Register-ScheduledTask",
+            "Install-ADDSForest",
+            "Restart-AfterStage",
+            "Web-Server",
+            "dotnet-hosting-11-win-x64.exe",
+            "SQL2025-SSEI-Expr.exe",
+            "https://go.microsoft.com/fwlink/p/?linkid=2216019",
+            "SQL Server 2025 Express",
+            "provision-server.log",
+        ):
+            self.assertIn(marker, provisioner)
+        self.assertIn("provision-server.ps1", bootstrap)
+        self.assertIn("encrypted_password", migration)
+        self.assertIn('"agent_ad_credentials"', backup_manager_source)
 
     def test_dynamic_mode_routed_prompts_and_token_reduction(self) -> None:
         diya = get_agent("diya")
@@ -1430,7 +1501,8 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
         asyncio.run(_verify_provision())
         self.assertEqual(len(captured_ssh), 1)
-        self.assertIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_ssh[0])
+        self.assertIn(os_gateway._windows_admin_upn(), captured_ssh[0])
+        self.assertIn(settings.win_server_host, captured_ssh[0])
 
         # 6. Verify PowerShell scripts, CI/CD & generic pre-commit hook, static winserver IP, and Linux ask-hermes CLI
         setup_ps1 = Path("infra/windows-server/setup-hermes-agent.ps1")

@@ -155,6 +155,13 @@ if (Test-Path $sqlSrc) {
 Remove-Item -Path $StageDir -Recurse -Force -ErrorAction SilentlyContinue
 
 # Re-apply strict AD isolation, C:\WinServer\public permissions, and privileged Hermes Agent co-pilot after restore
+$provisionScript = Join-Path $PSScriptRoot "provision-server.ps1"
+if (-not (Test-Path $provisionScript)) {
+    $provisionScript = "C:\OEM\provision-server.ps1"
+}
+if (Test-Path $provisionScript) {
+    Copy-Item -Path $provisionScript -Destination "C:\OEM\provision-server.ps1" -Force -ErrorAction SilentlyContinue
+}
 foreach ($isoScript in @(
     (Join-Path $PSScriptRoot "isolate-ad-and-public.ps1"),
     "C:\OEM\isolate-ad-and-public.ps1"

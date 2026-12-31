@@ -2,6 +2,7 @@
 # NogorOS — Windows Server 2025 Datacenter Desktop Experience Bootstrap
 # Agents normally use OpenSSH/PowerShell; optional interactive RDP is available on container port 3389.
 # Enables OpenSSH Server, owner RDP, WinRM/PowerShell Remoting & C:\WinServer\ structure.
+# The staged provisioner promotes AD, reboots, then completes IIS/.NET/SQL setup.
 # ============================================================================
 $ErrorActionPreference = "Continue"
 
@@ -111,11 +112,14 @@ if (Get-Command choco -ErrorAction SilentlyContinue) {
     }
 }
 
-if (Test-Path "C:\OEM\isolate-ad-and-public.ps1") {
-    & "C:\OEM\isolate-ad-and-public.ps1"
+$provisioner = "C:\OEM\provision-server.ps1"
+if (-not (Test-Path -LiteralPath $provisioner)) {
+    Write-Error "Required first-boot provisioner is missing: $provisioner"
+    exit 1
 }
-if (Test-Path "C:\OEM\setup-hermes-agent.ps1") {
-    & "C:\OEM\setup-hermes-agent.ps1"
+& $provisioner
+if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
 }
 
 Write-Output "READY: WinServer (Windows Server 2025 Datacenter Desktop Experience; agents default to SSH/PowerShell and may use RDP when needed; operator RDP via SSH tunnel to container port 3389)"
