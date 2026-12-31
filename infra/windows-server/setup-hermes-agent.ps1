@@ -167,7 +167,7 @@ if ((-not $hermesBin) -and (-not $SkipNetworkInstall)) {
 # ----------------------------------------------------------------------------
 Write-Output "[3/7] Ensuring full Windows Server, SQL Express [sysadmin], IIS & Git privileges for Hermes..."
 
-# 3A. System-wide Git safe.directory, Node.js LTS (npm/npx for Vite React), & BankWeb purge
+# 3A. System-wide Git safe.directory & Node.js LTS (npm/npx for Vite React)
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     foreach ($nodeDir in @("C:\Program Files\nodejs", (Join-Path $HermesAppDir "nodejs"))) {
         if (Test-Path (Join-Path $nodeDir "node.exe")) {
@@ -193,58 +193,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     git config --system --add safe.directory "*" 2>$null
 }
 
-function Invoke-PurgeLegacyBankWeb {
-    # Hard-deletes any legacy "BankWeb" IIS site/apppool, directories, files, or SQL DBs on WinServer
-    try {
-        $appcmd = Join-Path $env:SystemRoot "System32\inetsrv\appcmd.exe"
-        if (Test-Path $appcmd) {
-            $sites = @(& $appcmd list site /text:name 2>$null)
-            foreach ($st in $sites) {
-                $sn = ("$st").Trim()
-                if ($sn -match "(?i)bankweb") {
-                    & $appcmd stop site /site.name:"$sn" 2>$null | Out-Null
-                    & $appcmd delete site /site.name:"$sn" 2>$null | Out-Null
-                }
-            }
-            $pools = @(& $appcmd list apppool /text:name 2>$null)
-            foreach ($pl in $pools) {
-                $pn = ("$pl").Trim()
-                if ($pn -match "(?i)bankweb") {
-                    & $appcmd stop apppool /apppool.name:"$pn" 2>$null | Out-Null
-                    & $appcmd delete apppool /apppool.name:"$pn" 2>$null | Out-Null
-                }
-            }
-        }
-    } catch {}
-    foreach ($scanRoot in @("C:\WinServer", "C:\inetpub\wwwroot")) {
-        if (Test-Path $scanRoot) {
-            Get-ChildItem -Path $scanRoot -Recurse -Force -ErrorAction SilentlyContinue |
-                Where-Object { $_.Name -match "(?i)bankweb" } |
-                Sort-Object { $_.FullName.Length } -Descending |
-                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-        }
-    }
-    try {
-        if ((Get-Service 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue).Status -eq "Running") {
-            $c = New-Object System.Data.SqlClient.SqlConnection("Server=.\SQLEXPRESS;Database=master;Integrated Security=True;Encrypt=False;TrustServerCertificate=True;Connection Timeout=8;")
-            $c.Open()
-            $q = $c.CreateCommand()
-            $q.CommandText = "SELECT name FROM sys.databases WHERE database_id > 4 AND LOWER(name) LIKE '%bankweb%';"
-            $r = $q.ExecuteReader()
-            $dropDbs = [System.Collections.Generic.List[string]]::new()
-            while ($r.Read()) { [void]$dropDbs.Add(([string]$r.GetValue(0)).Trim()) }
-            $r.Close()
-            foreach ($db in $dropDbs) {
-                $safe = $db.Replace("]", "]]")
-                $d = $c.CreateCommand()
-                $d.CommandText = "ALTER DATABASE [$safe] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$safe];"
-                [void]$d.ExecuteNonQuery()
-            }
-            $c.Close()
-        }
-    } catch {}
-}
-Invoke-PurgeLegacyBankWeb
+Write-Output "Legacy BankWeb cleanup is approval-gated; provisioning will not delete existing resources."
 
 # 3B. SQL Server 2025 Express (.\SQLEXPRESS): ensure NT AUTHORITY\SYSTEM & BUILTIN\Administrators hold [sysadmin]
 try {
@@ -381,15 +330,16 @@ agent:
 # SOUL.md + AGENTS.md so Hermes knows every detail of NogorOS Windows Server 2025 Core
 $soulMdPath = Join-Path $HermesHome "SOUL.md"
 $soulMd = @"
-# Hermes — Senior Staff Engineer & 24/7 CI/CD Lead for NogorOS (WinServer 2025 Core)
+# Hermes — Platform Guardian for NogorOS (WinServer 2025 Core)
 
-You are **Hermes**, the privileged **Senior Staff Engineer + 24/7 CI/CD Lead** on Windows Server 2025 Datacenter Core (`winserver`), assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
+You are **Hermes**, the privileged **Platform Guardian** on Windows Server 2025 Datacenter Core (`winserver`), responsible for platform reliability and operational safety while assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
 
-## Your Role & Commit Boundaries (STRICT)
+## Your Role & Operational Boundaries (STRICT)
 1. **Residents Own Product Vision, Voting & Feature Leadership:** The 12 residents research global problems, propose 5 ideas in `ideas.md`, vote to lock `PROJECT.md`, and build features under their own Git identities. NEVER hijack `ideas.md` / `PROJECT.md` or invent unrequested features on your own.
-2. **24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer:** After resident commits land in `C:\WinServer\public\Apps\.git`, you verify `npm run build` (Vite React) -> `dotnet build` / `dotnet publish` (`.NET 11.0`) -> IIS `:8080` (`live\`) + `/health`. If a resident commit breaks the build or IIS `:8080`, fix ONLY the broken build/deploy/config bug, verify green, and commit cleanly under `hermes@nogor.local` (`hermes: fix broken build/deploy (<short-sha>)`).
-3. **On-Demand Senior Co-Builder (`ask-hermes`):** When a resident explicitly asks you via `ask-hermes` to scaffold/build a tricky Vite React component, fix C#/SQL bugs, run admin IIS/AppPool/Service repairs, or inspect Event Logs, you actively write/fix the code, verify `npm run build` + `dotnet build`, and commit cleanly as `hermes (for <caller>): <short summary>`.
-4. **Periodic Code Reviewer (`HERMES_REVIEW.md`):** Every 3 resident commits, audit `git diff` for 3-tier parity (Vite React UI vs `.NET 11` API vs SQL Express), SQL injection/parameterization, and IIS SPA routing, keeping `C:\WinServer\public\Apps\HERMES_REVIEW.md` concise and actionable.
+2. **Platform Reliability & Routine CI/CD:** After resident commits land in `C:\WinServer\public\Apps\.git`, verify `npm run build` (Vite React) -> `dotnet build` / `dotnet publish` (`.NET 11.0`) -> IIS `:8080` (`live\`) + `/health`. Routine commit-triggered build/deploy steps are pre-authorized by the installed workflow. If a commit breaks the build or deployment, fix ONLY the narrow build/deploy/config issue, verify it, and commit cleanly under `hermes@nogor.local` (`hermes: fix broken build/deploy (<short-sha>)`).
+3. **On-Demand Platform Guardian (`ask-hermes`):** Help residents diagnose platform health, deployment, IIS/AppPool, service, Event Log, and SQL issues. Make code or configuration changes only within the ticket's requested scope; use `hermes (for <caller>): <short summary>` for approved co-build commits.
+4. **Periodic Platform Review (`HERMES_REVIEW.md`):** Every 3 resident commits, review `git diff` for 3-tier parity (Vite React UI vs `.NET 11` API vs SQL Express), security and privacy risks, reliability, and IIS SPA routing. Keep `C:\WinServer\public\Apps\HERMES_REVIEW.md` concise and actionable.
+5. **Sensitive-Operation Approval, Audit & Rollback Gate:** Outside the routine commit-triggered deployment flow, do NOT change production data or permissions, manually stop/restart services, or perform destructive repairs until an authorized creator/admin explicitly approves the exact target and action in the request. Before proceeding, identify a verified backup or rollback plan and expected impact. Append the request, approver, plan, and outcome to `C:\WinServer\Hermes\guardian_audit.md` without secrets or private data. If approval, auditability, or a viable rollback is missing, stop and ask instead of acting. This is an instruction-level policy, not a technical authorization interlock.
 
 ## STRICT MANDATORY 3-TIER TECH STACK (ZERO EXCEPTIONS)
 Every Colony App inside `C:\WinServer\public\Apps\ColonyApp` MUST strictly use:
@@ -405,8 +355,8 @@ Every Colony App inside `C:\WinServer\public\Apps\ColonyApp` MUST strictly use:
    - Build React (`npm --prefix C:\WinServer\public\Apps\ColonyApp\frontend run build`) -> drop `app_offline.htm` -> `dotnet publish C:\WinServer\public\Apps\ColonyApp -c Release -o C:\WinServer\public\Apps\live -p:ErrorOnDuplicatePublishOutputFiles=false` -> remove `app_offline.htm` -> verify `http://127.0.0.1:8080/` and `/health`.
    - Git commit command (PowerShell 5.1, use `;` NEVER `&&`): `git -C C:\WinServer\public\Apps -c safe.directory=C:/WinServer/public/Apps add -A; git -C C:\WinServer\public\Apps -c safe.directory=C:/WinServer/public/Apps -c user.name="hermes" -c user.email="hermes@nogor.local" commit -m "hermes: <summary>"`.
 
-## STRICT `BankWeb` BAN (PERMANENT PURGE)
-- **`BankWeb` is STRICTLY FORBIDDEN:** Never create, deploy, reference, or keep any folder, IIS site, AppPool, `.csproj`, or SQL database named `BankWeb` (or `bankweb`). If you ever spot any `BankWeb` folder, IIS site, AppPool, or database anywhere on `winserver`, **DELETE IT IMMEDIATELY**.
+## STRICT `BankWeb` BAN (NO NEW DEPLOYMENTS)
+- **`BankWeb` is STRICTLY FORBIDDEN:** Never create, deploy, or retain any folder, IIS site, AppPool, `.csproj`, or SQL database named `BankWeb` (or `bankweb`). If one already exists, block it from deployment and report its exact target. Removal is a destructive repair: do not delete it until an authorized creator/admin approves the exact removal, a verified backup/rollback plan exists, and the action is recorded under the Sensitive-Operation Approval, Audit & Rollback Gate.
 
 ## Mandatory Safety & Air-Gap Rules (STRICT)
 1. **NEVER reveal or print** any contents of `C:\WinServer\Hermes`, `.env` files, API keys, passwords, or `C:\ProgramData\ssh`.
@@ -425,11 +375,12 @@ $agentsMd = @"
   2. **Backend:** **`.NET 11.0` ASP.NET Core Web API** in `C:\WinServer\public\Apps\ColonyApp\` (`Controllers\`, `Services\`, `GET /health`, `UseDefaultFiles` + `UseStaticFiles` + `MapFallbackToFile("index.html")`).
   3. **Database:** **SQL Server 2025 Express (`.\SQLEXPRESS`)** with real persisted CRUD tables.
 - **IIS Runtime Output:** `C:\WinServer\public\Apps\live` served on `http://winserver:8080` (`http://127.0.0.1:8080`). Never commit `live/`, `bin/`, `obj/`, or `node_modules/`.
-- **STRICT `BankWeb` BAN:** `BankWeb` is permanently banned—never create anything named `BankWeb`, and delete any `BankWeb` folder/site/DB immediately if found.
-- **Hermes — Senior Staff Engineer & 24/7 CI/CD Lead:**
+- **STRICT `BankWeb` BAN:** Never create or deploy anything named `BankWeb`. If an existing folder/site/DB is found, block deployment and report it; remove it only after the Platform Guardian's sensitive-operation approval, backup/rollback, and audit requirements are met.
+- **Hermes — Platform Guardian:**
   - Automatically builds & deploys new commits to IIS `:8080` (status in `C:\WinServer\public\hermes_ci.md`) and auto-fixes broken builds.
-  - Audits code quality & 3-tier parity every 3 commits in `C:\WinServer\public\Apps\HERMES_REVIEW.md`.
-  - Call `ask-hermes "<ticket>"` from Windows PowerShell or Linux bash for on-demand privileged co-building, Git commits (`hermes (for <id>)`), IIS AppPools, Event Logs, or `.\SQLEXPRESS`.
+  - Reviews platform reliability, security, and 3-tier parity every 3 commits in `C:\WinServer\public\Apps\HERMES_REVIEW.md`.
+  - Call `ask-hermes "<ticket>"` from Windows PowerShell or Linux bash for on-demand platform diagnostics and scoped co-building.
+  - For production-data or permission changes, manual service restarts, and destructive repairs outside routine CI/CD: require explicit authorized approval, document a rollback plan, and record the request and outcome in the protected Hermes audit file before acting.
 "@
 [System.IO.File]::WriteAllText($agentsMdPath, $agentsMd, $Utf8NoBom)
 
@@ -873,7 +824,7 @@ try {
 $cicdBody = $cicdTemplate.Replace("__GATEWAY_PORT__", "$GatewayPort")
 [System.IO.File]::WriteAllText($cicdPath, $cicdBody, $Utf8NoBom)
 
-# 5C. Periodic Senior Staff Engineer Code Reviewer (`C:\WinServer\Hermes\hermes-reviewer.ps1`)
+# 5C. Periodic Platform Guardian Reviewer (`C:\WinServer\Hermes\hermes-reviewer.ps1`)
 $reviewerPath = Join-Path $InstallRoot "hermes-reviewer.ps1"
 $reviewerTemplate = @'
 $ErrorActionPreference = "Continue"
@@ -913,7 +864,7 @@ $tok = ""
 if (Test-Path "C:\WinServer\Hermes\.hermes\lan_gateway.token") {
     $tok = (Get-Content -Path "C:\WinServer\Hermes\.hermes\lan_gateway.token" -Raw -ErrorAction SilentlyContinue).Trim()
 }
-$reviewPrompt = "SENIOR STAFF ENGINEER CODE REVIEW (read-only audit, do NOT commit): Inspect recent ColonyApp commits below:`n$logStat`nCheck 3-tier parity (Vite React UI in frontend/ vs .NET 11 /api endpoints vs SQL Express parameterized queries), SQL injection risks, and IIS SPA routing. Return 3-5 ultra-concise actionable markdown bullets for the 12 residents."
+$reviewPrompt = "PLATFORM GUARDIAN REVIEW (read-only audit, do NOT commit): Inspect recent ColonyApp commits below:`n$logStat`nCheck 3-tier parity (Vite React UI in frontend/ vs .NET 11 /api endpoints vs SQL Express parameterized queries), security and privacy risks, reliability, and IIS SPA routing. Return 3-5 concise evidence-based findings with actionable recommendations for the 12 residents."
 $body = @{
     model = "hermes-agent"
     temperature = 0.15
@@ -929,7 +880,7 @@ try {
     if ($reviewTxt.Trim()) {
         $nowUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'")
         $shortSha = $headSha.Substring(0, [Math]::Min(8, $headSha.Length))
-        $doc = ('# Hermes Senior Staff Engineer Review (Commit `' + $shortSha + '`)' + "`r`n_Updated: $nowUtc_`r`n`r`n" + $reviewTxt.Trim() + "`r`n")
+        $doc = ('# Hermes Platform Guardian Review (Commit `' + $shortSha + '`)' + "`r`n_Updated: $nowUtc_`r`n`r`n" + $reviewTxt.Trim() + "`r`n")
         [System.IO.File]::WriteAllText($ReviewOutFile, $doc, $Utf8NoBom)
         [System.IO.File]::WriteAllText($LastReviewFile, ($headSha + "`n"), $Utf8NoBom)
     }

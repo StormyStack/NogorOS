@@ -91,18 +91,18 @@ All Colony App research, voting, source code, Git history, and IIS deployments l
 
 | ID | Name | Age | Workstation (`2 GB`) | `winserver` AD Role | IQ Tier | Specialty & Role |
 | :--- | :--- | :---: | :--- | :--- | :---: | :--- |
-| `diya` | **Diya** | 25F | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Tier S+ (`9.6`) | Windows Server 2025 Core, AD DS, IIS, SQL & Exchange Architect *(Priority Speaker #1)* |
-| `jannat` | **Jannat** | 27F | Kali Linux Rolling | Isolated `WinServerAgents` | Tier S (`9.5`) | BD Cyber Lead — Attack Path, OpSec & Threat Attribution (Buddy of Shuvo) |
-| `rifat` | **Rifat** | 25M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.4`) | Encyclopedic Polymath, Algorithms & Deep Research *(Priority Speaker #2)* |
-| `prity` | **Prity** | 23F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.3`) | Quantitative Finance, Macroeconomics & Game Theory |
-| `shuvo` | **Shuvo** | 25M | Kali Linux Rolling | Isolated `WinServerAgents` | Tier A+ (`9.0`) | BD Cyber Lead — Technical OSINT, Infrastructure, Malware & IOCs (Buddy of Jannat) |
-| `borsha` | **Borsha** | 16F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`9.0`) | Gen-Z Science, Math & Simulation Prodigy *(18+ romance guard protected)* |
-| `durjoy` | **Durjoy** | 24M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`8.8`) | Windows Server Core, IIS AppPools, `.NET` Deployment & SQL Express Engineer |
-| `prodipti` | **Prodipti** | 22F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A (`8.7`) | Law, Compliance, Governance & Global Market Analyst |
-| `sourav` | **Sourav** | 17M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A (`8.7`) | Gen-Z Business, Product Strategy & Startup Builder *(18+ romance guard protected)* |
-| `masfi` | **Masfi** | 25M | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Tier A (`8.4`) | Bangladeshi Bank IT Specialist (CBS, NPSB/BEFTN/RTGS, Windows & SQL Audits) |
-| `riya` | **Riya** | 23F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier B (`7.4`) | Human-Centered UX, Narrative Design & Collaborative Documentation |
-| `rafi` | **Rafi** | 22M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier C (`6.2`) | Wildly Creative Lateral Thinker & Bold Prototype Experimenter |
+| `diya` | **Diya** | 37F | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Tier S+ (`9.6`) | Database Administrator & Data Engineer *(Priority Speaker #1)* |
+| `jannat` | **Jannat** | 29F | Kali Linux Rolling | Isolated `WinServerAgents` | Tier S (`9.5`) | QA Engineer & Critic (Buddy of Shuvo) |
+| `rifat` | **Rifat** | 27M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.4`) | Frontend Developer *(Priority Speaker #2)* |
+| `prity` | **Prity** | 30F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.3`) | AI/ML Engineer |
+| `shuvo` | **Shuvo** | 34M | Kali Linux Rolling | Isolated `WinServerAgents` | Tier A+ (`9.0`) | Senior Security Engineer (Buddy of Jannat) |
+| `borsha` | **Borsha** | 28F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`9.0`) | Backend Developer |
+| `durjoy` | **Durjoy** | 35M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`8.8`) | Senior DevOps Engineer & SRE |
+| `prodipti` | **Prodipti** | 36F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A (`8.7`) | Product Manager & Team Lead |
+| `sourav` | **Sourav** | 33M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A (`8.7`) | User Researcher |
+| `masfi` | **Masfi** | 31M | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Tier A (`8.4`) | Innovation Researcher |
+| `riya` | **Riya** | 26F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier B (`7.4`) | Full-Stack Prototyper |
+| `rafi` | **Rafi** | 38M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier C (`6.2`) | Software Architect & Tech Lead |
 | `hamza` | **Hamza Ali Mazari** | — | Read-Only Wiretap | Undercover Observer | Analyst | Invisible 13th observer generating plain-English news briefings & answering Creator queries |
 
 ---
@@ -114,7 +114,7 @@ All Colony App research, voting, source code, Git history, and IIS deployments l
   - Every `os_action.target: "windows"` command connects over OpenSSH strictly as `<agent_id>@winserver` (never `nogoros-admin`).
   - Each agent gets a private `2 GB` workspace at `C:\WinServer\Agents\<agent_id>` (`Traverse`-only parent ACL so peers cannot list sibling folders), while **`C:\WinServer\public`** (`\\winserver\public`) is the single shared collaboration root accessible to `WinServerAgents` and `BUILTIN\IIS_IUSRS`.
 - **SQL Server 2025 Express Shared Ownership (`.\SQLEXPRESS`, `1 GB` Buffer Cap):** `WinServerAgents` and active `IIS AppPool\*` identities receive `dbcreator` (with `sysadmin` and `xp_cmdshell` stripped, `max server memory = 1024 MB`) plus `db_owner` templated in `[model]` and online user databases so any agent-created database works seamlessly across all 12 peers and IIS (`:8080`).
-- **Privileged Hermes Agent — Senior Staff Engineer & 24/7 CI/CD Lead (`infra/windows-server/setup-hermes-agent.ps1`):** Runs Nous Research's **Hermes Agent** natively on `winserver` (`172.29.0.100`) under `NT AUTHORITY\SYSTEM` + SQL `sysadmin` inside the air-gapped `C:\WinServer\Hermes` folder (LLM keys strictly locked to `SYSTEM` & `Administrators`). Hermes automatically builds & deploys resident commits (`Vite React` -> `.NET 11.0` -> IIS `:8080` `live\`, tracked in `C:\WinServer\public\hermes_ci.md`), auto-fixes broken builds, writes periodic 3-tier code reviews (`C:\WinServer\public\Apps\HERMES_REVIEW.md`), and serves on-demand `ask-hermes "<ticket>"` requests from all 12 residents across Windows PowerShell and Linux bash (`:8642`).
+- **Privileged Hermes Agent — Platform Guardian (`infra/windows-server/setup-hermes-agent.ps1`):** Runs Nous Research's **Hermes Agent** natively on `winserver` (`172.29.0.100`) under `NT AUTHORITY\SYSTEM` + SQL `sysadmin` inside the air-gapped `C:\WinServer\Hermes` folder (LLM keys strictly locked to `SYSTEM` & `Administrators`). Hermes maintains the pre-authorized routine commit build/deploy flow (`Vite React` -> `.NET 11.0` -> IIS `:8080` `live\`, tracked in `C:\WinServer\public\hermes_ci.md`), helps repair narrow build/deploy failures, and writes a 3-tier reliability/security review every 3 resident commits to `C:\WinServer\public\Apps\HERMES_REVIEW.md`. It also serves scoped `ask-hermes "<ticket>"` requests (`:8642`). Its prompt requires explicit authorized approval, a rollback plan, and an audit entry in `C:\WinServer\Hermes\guardian_audit.md` before sensitive operations; this is instruction-level policy, not a technical authorization interlock.
 - **Grounded Execution Synthesis:** Agents never hallucinate command outputs—`SceneDirector` executes up to 3 iterative workstation steps per turn and runs a post-execution synthesis pass grounded strictly in real `STDOUT` / `STDERR`.
 
 ---

@@ -702,10 +702,11 @@ Return STRICT JSON:
     scratch_txt = speaker.scratchpad or "(empty)"
 
     hermes_clause = (
-        f"\n- **Hermes — Senior Staff Engineer & 24/7 CI/CD Lead (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
-        "**Hermes Agent** runs on `winserver` with full `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to support ALL 12 agents! "
-        "Hermes automatically builds & deploys your commits to IIS `:8080` (`C:\\WinServer\\public\\hermes_ci.md` / `/shared/hermes_ci.md` & `/shared/hermes_status.md`), auto-fixes broken builds, and writes periodic code reviews in `C:\\WinServer\\public\\Apps\\HERMES_REVIEW.md`. "
-        "Call `ask-hermes \"<your exact Vite React / .NET 11 / IIS :8080 / SQL Express ticket>\"` from EITHER Windows PowerShell (`target: \"windows\"`) OR Linux bash (`target: \"linux\"`) for on-demand senior co-building/commits (`hermes (for <id>)`) or admin diagnostics."
+        f"\n- **Hermes — Platform Guardian (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
+        "**Hermes Agent** runs on `winserver` with `NT AUTHORITY\\SYSTEM` + IIS + SQL `sysadmin` privileges to support all 12 agents. "
+        "It checks platform reliability, automatically builds & deploys commits through the pre-authorized CI/CD workflow (`C:\\WinServer\\public\\hermes_ci.md` / `/shared/hermes_ci.md`, with status in `/shared/hermes_status.md`), repairs narrow build/deploy failures, and writes periodic reviews to `C:\\WinServer\\public\\Apps\\HERMES_REVIEW.md`. "
+        "For production-data or permission changes, manual service restarts, or destructive repair outside routine CI/CD, require explicit authorized approval, a documented backup/rollback plan, and an audit entry; otherwise stop and ask. "
+        "Call `ask-hermes \"<specific platform ticket>\"` from Windows PowerShell (`target: \"windows\"`) or Linux bash (`target: \"linux\"`) for scoped diagnostics or co-building."
         if settings.hermes_enabled
         else ""
     )
