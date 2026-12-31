@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from unittest.mock import patch
 
 from nogoros.config import settings
 from nogoros.db.repository import (
@@ -44,9 +45,10 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
         self.assertEqual(len(males), 6)
         self.assertEqual(len(females), 6)
-        self.assertEqual({t.id for t in teens}, set())
+        self.assertEqual(teens, [])
         self.assertTrue(all(a.os == "linux" for a in SEED_AGENTS))
         self.assertTrue(all(a.storage_quota_gb == 2 for a in SEED_AGENTS))
+        self.assertTrue(all(not a.iq_tier for a in SEED_AGENTS))
 
         shuvo = get_agent("shuvo")
         jannat = get_agent("jannat")
@@ -56,6 +58,11 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIn("Kali Linux", shuvo.os_label)
         self.assertIn("Kali Linux", jannat.os_label)
         self.assertIn("Ubuntu 24.04", diya.os_label)
+        self.assertEqual((diya.age, jannat.age, shuvo.age), (37, 29, 34))
+        self.assertEqual(
+            {a.id for a in SEED_AGENTS if "Kali Linux" in a.os_label},
+            {"shuvo", "jannat"},
+        )
         # All founding agents start uncoupled (no romantic partner_id); Shuvo & Jannat are pre-existing AI agent buddies
         self.assertTrue(all(a.partner_id is None for a in SEED_AGENTS))
         self.assertTrue(all(a.marital_status == "single" for a in SEED_AGENTS))
@@ -97,23 +104,30 @@ class TestNogorOSArchitecture(unittest.TestCase):
         )
         combined = (prompts["system_prompt"] + "\n" + prompts["user_prompt"]).lower()
 
-        # Strict AI identity, project roles plus Shuvo's cyber-news duty, Banglish voice, WinServer & unforced social
+        # Strict AI identity, persona-led work, Banglish voice, and WinServer access
         self.assertIn("never biological humans", combined)
         self.assertIn("autonomous ai innovator", combined)
+        self.assertIn("persona focus", combined)
+        self.assertIn("one complementary task", combined)
         self.assertIn("innovation mode", combined)
         self.assertIn("autonomous project work", combined)
+        self.assertNotIn("incident mode", combined)
+        self.assertNotIn("active_incident.md", combined)
         self.assertIn("banglish", combined)
         self.assertIn("বাংলা", combined)
-        self.assertIn("both work/cyber-investigation discussions and casual adda/dms", combined)
-        self.assertIn("100% optional background capabilities", combined)
+        self.assertNotIn("other ai agents (12 total)", combined)
         self.assertIn("prothom alo", combined)
         self.assertIn("news_fetcher.py", combined)
         self.assertIn("winserver", combined)
         self.assertIn("windows server 2025 datacenter", combined)
+        self.assertIn("desktop experience", combined)
+        self.assertIn("use openssh/powershell as the normal way", combined)
+        self.assertIn("interactive rdp is also permitted", combined)
+        self.assertIn("do not use it routinely", combined)
         self.assertIn("c:\\winserver\\agents\\", combined)
         self.assertIn('"target": "linux | windows', combined)
 
-        # Shuvo's cyber-news role + final_synthesis mode
+        # Shuvo's scheduled cybersecurity-news role + final_synthesis mode
         shuvo = get_agent("shuvo")
         assert shuvo is not None
         shuvo_prompts = build_resident_prompts(
@@ -139,32 +153,17 @@ class TestNogorOSArchitecture(unittest.TestCase):
             final_synthesis=True,
         )
         shuvo_combined = (shuvo_prompts["system_prompt"] + "\n" + shuvo_prompts["user_prompt"]).lower()
-        self.assertIn("autonomous ai cybersecurity investigator", shuvo_combined)
-        self.assertIn("full-time cyber", shuvo_combined)
+        self.assertIn("autonomous ai security engineer", shuvo_combined)
+        self.assertIn("senior security engineer", shuvo_combined)
+        self.assertIn("do not poll for incidents", shuvo_combined)
         self.assertIn("final synthesis for this turn", shuvo_combined)
-
-        shuvo_news_prompts = build_resident_prompts(
-            speaker=shuvo,
-            channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
-            scene_spark="Bangladesh Cyber News",
-            recent_messages=[],
-            commons_digest=[],
-            recalled_memories=[],
-            relationships=[],
-            recent_own_os_logs=[],
-            shared_updates=[],
-            recent_life_events=[],
-        )
-        shuvo_news = (shuvo_news_prompts["system_prompt"] + "\n" + shuvo_news_prompts["user_prompt"]).lower()
-        self.assertIn("bangladesh cyber-news duty", shuvo_news)
-        self.assertIn("/shared/bd_cyber_intel/news_ledger.log", shuvo_news)
 
         jannat = get_agent("jannat")
         assert jannat is not None
         jannat_prompts = build_resident_prompts(
             speaker=jannat,
             channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
-            scene_spark="Research-led project engineering",
+            scene_spark="Review a project workflow",
             recent_messages=[],
             commons_digest=[],
             recalled_memories=[],
@@ -173,10 +172,33 @@ class TestNogorOSArchitecture(unittest.TestCase):
             shared_updates=[],
             recent_life_events=[],
         )
-        jannat_combined = (jannat_prompts["system_prompt"] + "\n" + jannat_prompts["user_prompt"]).lower()
-        self.assertIn("autonomous ai innovator", jannat_combined)
-        self.assertNotIn("autonomous ai cybersecurity investigator", jannat_combined)
-        self.assertNotIn("bangladesh cyber-news duty", jannat_combined)
+        jannat_combined = (
+            jannat_prompts["system_prompt"] + "\n" + jannat_prompts["user_prompt"]
+        ).lower()
+        self.assertIn("qa engineer & critic", jannat_combined)
+        self.assertIn("acceptance and regression checks", jannat_combined)
+        self.assertNotIn("cyber-news duty", jannat_combined)
+        self.assertNotIn("cybersecurity researcher", jannat_combined)
+
+        with patch("nogoros.engine.cognition_engine._read_text_tail_limited", return_value=""):
+            shuvo_news_prompts = build_resident_prompts(
+                speaker=shuvo,
+                channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
+                scene_spark="Bangladesh Cyber News",
+                recent_messages=[],
+                commons_digest=[],
+                recalled_memories=[],
+                relationships=[],
+                recent_own_os_logs=[],
+                shared_updates=[],
+                recent_life_events=[],
+            )
+        shuvo_news = (
+            shuvo_news_prompts["system_prompt"] + "\n" + shuvo_news_prompts["user_prompt"]
+        ).lower()
+        self.assertIn("bangladesh cyber-news duty", shuvo_news)
+        self.assertIn("/shared/bd_cyber_intel/news_ledger.log", shuvo_news)
+
 
         # Strict observer air-gap
         self.assertNotIn("hamza", combined)
@@ -190,7 +212,32 @@ class TestNogorOSArchitecture(unittest.TestCase):
         # Deep cognitive loop present
         self.assertIn("perceive", combined)
         self.assertIn("reason", combined)
-        self.assertIn("execute & verify", combined)
+        self.assertIn("execute only what is needed", combined)
+        self.assertIn("verify", combined)
+
+    def test_work_prompts_use_persona_focus_without_incident_or_roster_bloat(self) -> None:
+        common_kwargs = dict(
+            channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
+            scene_spark="Review a project task",
+            recent_messages=[],
+            commons_digest=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[],
+            shared_updates=[],
+            recent_life_events=[],
+        )
+        for agent in SEED_AGENTS:
+            with self.subTest(agent=agent.id):
+                prompts = build_resident_prompts(speaker=agent, turn_mode="work", **common_kwargs)
+                system_prompt = prompts["system_prompt"]
+                self.assertIn(agent.archetype, system_prompt)
+                self.assertIn(agent.cognitive_profile, system_prompt)
+                self.assertNotIn(agent.personality, system_prompt)
+                self.assertNotIn("OTHER AI AGENTS", system_prompt)
+                self.assertNotIn("ACTIVE_INCIDENT.md", system_prompt)
+                if agent.id != "shuvo":
+                    self.assertNotIn("BANGLADESH CYBER-NEWS DUTY", system_prompt)
 
     def test_dynamic_next_gen_child_agent_registration(self) -> None:
         async def _spawn() -> None:
@@ -569,18 +616,18 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 "diya": "Database Administrator",
             }
             expected_persona_markers = {
-                "prodipti": "who needs this, and why now?",
+                "prodipti": "product manager and team lead who clarifies the target user",
                 "masfi": "researches each project's operational context",
-                "sourav": "trusts real complaints",
-                "rafi": "simplest design that can grow",
-                "rifat": "cares about speed",
-                "riya": "rough full-stack demo",
-                "borsha": "errors and edge cases first",
-                "prity": "does this need ai at all?",
-                "diya": "protects data quality",
-                "durjoy": "plans for failure",
-                "shuvo": "checks privacy risks",
-                "jannat": "tries to break both ideas and code",
+                "sourav": "curious user researcher who investigates",
+                "rafi": "software architect and tech lead",
+                "rifat": "product-minded frontend developer",
+                "riya": "full-stack prototyper who connects",
+                "borsha": "backend developer who builds clear",
+                "prity": "ai/ml engineer who first checks whether machine learning is actually needed",
+                "diya": "database administrator and data engineer",
+                "durjoy": "senior devops engineer and sre",
+                "shuvo": "senior security engineer",
+                "jannat": "specializes in quality assurance",
             }
             expected_ages = {
                 "prodipti": 36,
@@ -614,27 +661,55 @@ class TestNogorOSArchitecture(unittest.TestCase):
             self.assertIn("Ubuntu 24.04", diya.os_label)
             self.assertIn("Ubuntu 24.04", durjoy.os_label)
             self.assertIn("Ubuntu 24.04", masfi.os_label)
-            self.assertIn("General Systems Engineer", masfi.archetype)
+            jannat = get_agent("jannat")
+            rifat = get_agent("rifat")
+            prity = get_agent("prity")
+            shuvo = get_agent("shuvo")
+            borsha = get_agent("borsha")
+            prodipti = get_agent("prodipti")
+            sourav = get_agent("sourav")
+            assert all((jannat, rifat, prity, shuvo, borsha, prodipti, sourav))
 
-            # Simulate stale founding rows and confirm initialization restores every role field.
-            for agent in SEED_AGENTS:
-                _mem.agents[agent.id].update(
-                    {
-                        "archetype": "OLD_ARCHETYPE",
-                        "iq_tier": "OLD_TIER",
-                        "personality": "OLD_PERSONALITY",
-                        "cognitive_profile": "OLD_PROFILE",
-                        "age": 1,
-                        "is_teen": True,
-                    }
-                )
+            self.assertIn("Database Administrator", diya.archetype)
+            self.assertIn("Senior DevOps Engineer", durjoy.archetype)
+            self.assertIn("General Systems Engineer", masfi.archetype)
+            self.assertIn("QA Engineer", jannat.archetype)
+            self.assertIn("Frontend Developer", rifat.archetype)
+            self.assertIn("AI/ML Engineer", prity.archetype)
+            self.assertIn("Senior Security Engineer", shuvo.archetype)
+            self.assertIn("Backend Developer", borsha.archetype)
+            self.assertIn("Product Manager", prodipti.archetype)
+            self.assertIn("User Researcher", sourav.archetype)
+
+            # Existing founding rows adopt the current static profiles, while children persist.
+            if child is not None:
+                for agent in SEED_AGENTS:
+                    _mem.agents[agent.id].update(
+                        {
+                            "name": "OLD_NAME",
+                            "gender": "other",
+                            "age": 1,
+                            "is_teen": True,
+                            "os": "old",
+                            "os_label": "OLD_OS",
+                            "archetype": "OLD_ARCHETYPE",
+                            "iq_tier": "OLD_TIER",
+                            "smartness_score": 0.0,
+                            "personality": "OLD_PERSONALITY",
+                            "cognitive_profile": "OLD_PROFILE",
+                        }
+                    )
             await initialize_repository()
             for seed in SEED_AGENTS:
                 synced = get_agent(seed.id)
                 self.assertIsNotNone(synced)
                 assert synced is not None
+                self.assertEqual(synced.name, seed.name)
+                self.assertEqual(synced.gender, seed.gender)
                 self.assertEqual(synced.age, seed.age)
                 self.assertEqual(synced.is_teen, seed.is_teen)
+                self.assertEqual(synced.os, seed.os)
+                self.assertEqual(synced.os_label, seed.os_label)
                 self.assertEqual(synced.archetype, seed.archetype)
                 self.assertEqual(synced.iq_tier, seed.iq_tier)
                 self.assertEqual(synced.personality, seed.personality)
@@ -672,8 +747,8 @@ class TestNogorOSArchitecture(unittest.TestCase):
         res = asyncio.run(
             execute_agent_os_command(
                 "diya",
-                "Set-Content -Path 'win_lab_probe.txt' -Value 'core2025_ok'; Write-Output 'win2025_ps_ok'",
-                "verify headless Windows Server 2025 lab target",
+                "Set-Content -Path 'win_lab_probe.txt' -Value 'desktop2025_ok'; Write-Output 'win2025_ps_ok'",
+                "verify Windows Server 2025 over SSH/PowerShell",
                 target="windows",
             )
         )
@@ -687,12 +762,33 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIn("windows_server_lab", drives)
         wl = drives["windows_server_lab"]
         self.assertEqual(wl["hostname"], "winserver")
-        self.assertTrue(wl["headless"])
+        self.assertFalse(wl["headless"])
+        self.assertTrue(wl["desktop_experience"])
+        self.assertEqual(wl["agent_access"], "ssh")
         self.assertGreaterEqual(wl["vcpu"], 3)
         self.assertEqual(wl["ram_gb"], 6)
         self.assertEqual(wl["per_agent_quota_gb"], 2)
         self.assertEqual(wl["quota_gb"], 80)
         self.assertEqual(drives["shared_lan"]["quota_gb"], 5)
+
+    def test_windows_desktop_rdp_is_optional_for_agents_and_container_only(self) -> None:
+        compose = (settings.root_dir / "compose.yml").read_text(encoding="utf-8")
+        bootstrap = (
+            settings.root_dir / "infra" / "windows-server" / "bootstrap-server-core.ps1"
+        ).read_text(encoding="utf-8")
+        isolation = (
+            settings.root_dir / "infra" / "windows-server" / "isolate-ad-and-public.ps1"
+        ).read_text(encoding="utf-8")
+        self.assertIn('EDITION: "Datacenter Evaluation"', compose)
+        self.assertNotIn("WINDOWS_CORE", compose)
+        self.assertIn('expose:\n      - "3389/tcp"', compose)
+        self.assertNotIn("13389:3389", compose)
+        self.assertNotIn('"8006:', compose)
+        self.assertIn("-Name fDenyTSConnections -Value 0", bootstrap)
+        self.assertIn('Get-NetFirewallRule -DisplayGroup "Remote Desktop"', bootstrap)
+        self.assertIn('Add-ADGroupMember -Identity $rdpGroup -Members $grpObj', isolation)
+        self.assertIn('Add-LocalGroupMember -Group "Remote Desktop Users" -Member $lgrp', isolation)
+        self.assertIn('"SeRemoteInteractiveLogonRight"', isolation)
 
     def test_windows_server_dedicated_backup_whitelist_and_restore(self) -> None:
         from nogoros.backup.manager import (
@@ -726,11 +822,13 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 for fname in ALLOWED_WIN_BACKUP_FILES:
                     self.assertTrue((win_bdir / fname).exists(), f"Missing {fname}")
 
-                # Confirm manifest records SHA-256 & headless Server Core metadata
+                # Confirm manifest records SHA-256 & Desktop Experience metadata
                 import json
 
                 manifest = json.loads((win_bdir / WIN_MANIFEST_NAME).read_text(encoding="utf-8"))
-                self.assertTrue(manifest["headless"])
+                self.assertFalse(manifest["headless"])
+                self.assertTrue(manifest["desktop_experience"])
+                self.assertEqual(manifest["agent_access"], "ssh")
                 self.assertEqual(manifest["latest_archive"]["file_name"], WIN_ARCHIVE_NAME)
                 self.assertTrue(manifest["latest_archive"]["sha256"])
 
@@ -754,8 +852,13 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
         asyncio.run(_roundtrip())
 
-    def test_scene_director_winserver_sparks_and_weighting(self) -> None:
-        from nogoros.engine.scene_director import DM_SPARKS, PUBLIC_SPARKS, SceneDirector
+    def test_scene_director_equal_speaker_priority(self) -> None:
+        from nogoros.engine.scene_director import (
+            DM_SPARKS,
+            PUBLIC_SPARKS,
+            SceneDirector,
+            _turn_max_tokens,
+        )
 
         self.assertTrue(any("winserver" in s for s in PUBLIC_SPARKS))
         self.assertTrue(any("winserver" in s for s in DM_SPARKS))
@@ -764,14 +867,20 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertTrue(any("all 12" in s.lower() for s in PUBLIC_SPARKS))
 
         sd = SceneDirector()
-        sd.current_spark = "WinServer (`winserver`): AD DS/IIS/SQL audit"
         ch = {"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]}
-        counts = {a.id: 0 for a in AGENTS}
-        for _ in range(400):
-            counts[sd._select_speaker(ch).id] += 1
-        specialist_avg = (counts["diya"] + counts["durjoy"] + counts["masfi"]) / 3
-        other_avg = sum(v for k, v in counts.items() if k not in ("diya", "durjoy", "masfi", "shuvo", "jannat")) / 7
-        self.assertGreater(specialist_avg, other_avg)
+        with patch("nogoros.engine.scene_director.random.choice", side_effect=lambda options: options[0]) as pick:
+            sd.current_spark = "WinServer (`winserver`): AD DS/IIS/SQL audit"
+            sd._select_speaker(ch)
+            winserver_candidates = [agent.id for agent in pick.call_args.args[0]]
+            pick.reset_mock()
+            sd.current_spark = "Open-ended project discussion"
+            sd._select_speaker(ch)
+            general_candidates = [agent.id for agent in pick.call_args.args[0]]
+        self.assertEqual(winserver_candidates, general_candidates)
+        self.assertEqual(set(winserver_candidates), {agent.id for agent in AGENTS})
+        self.assertEqual(_turn_max_tokens("work"), 3200)
+        self.assertEqual(_turn_max_tokens("adda"), 1000)
+        self.assertEqual(_turn_max_tokens("work", final_synthesis=True), 900)
 
     def test_all_12_agents_banglish_and_winserver(self) -> None:
         from pathlib import Path
@@ -893,17 +1002,37 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIsNone(_validate_command_safety(rafi, r"Get-ChildItem C:\WinServer\public", target="windows"))
         self.assertIsNone(_validate_command_safety(rafi, r"dir \\winserver\public", target="windows"))
 
-        # 4. Azure Windows SSH runs agent commands strictly as `<agent_id>@winserver`, NEVER as nogoros-admin
+        # 4. Agent commands use the encrypted AD password; admin operations remain key-based.
+        import sys
+        from types import SimpleNamespace
+
         captured_calls: list[tuple[str, ...]] = []
+        agent_auth: list[dict[str, str]] = []
 
         class _FakeProc:
             returncode = 0
 
             async def communicate(self, input=None):
-                return (b"WINSERVER\\diya\n", b"")
+                return (b"WINSERVER\\nogoros-admin\n", b"")
 
             def kill(self):
                 pass
+
+        class _FakeConnection:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def run(self, command, input=None, check=False):
+                return SimpleNamespace(exit_status=0, stdout=b"WINSERVER\\diya\n", stderr=b"")
+
+        class _FakeAsyncSSH:
+            @staticmethod
+            def connect(host, **kwargs):
+                agent_auth.append({"host": host, **kwargs})
+                return _FakeConnection()
 
         async def fake_exec(*args, **kwargs):
             captured_calls.append(tuple(str(a) for a in args))
@@ -913,17 +1042,36 @@ class TestNogorOSArchitecture(unittest.TestCase):
             orig_done = os_gateway._win_ad_isolation_done
             os_gateway._win_ad_isolation_done = True
             try:
-                with patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec):
+                with patch.dict(sys.modules, {"asyncssh": _FakeAsyncSSH}), \
+                     patch("nogoros.habitat.os_gateway.get_agent_ad_credential", new=AsyncMock(
+                         return_value={"username": "diya", "password": "test-agent-secret"}
+                     )), \
+                     patch("nogoros.habitat.os_gateway.get_db_backend", return_value="postgresql_19"), \
+                     patch("nogoros.habitat.os_gateway.settings.hermes_enabled", False), \
+                     patch("nogoros.habitat.os_gateway.asyncio.create_subprocess_exec", side_effect=fake_exec):
                     await os_gateway._exec_azure_windows_powershell("whoami", agent_id="diya")
                     await os_gateway._exec_azure_windows_powershell("Get-Service", agent_id=None)
             finally:
                 os_gateway._win_ad_isolation_done = orig_done
 
         asyncio.run(_check_ssh_identity())
-        self.assertEqual(len(captured_calls), 2)
-        self.assertIn(f"diya@{settings.win_server_host}", captured_calls[0])
-        self.assertNotIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_calls[0])
-        self.assertIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_calls[1])
+        self.assertEqual(len(agent_auth), 1)
+        self.assertEqual(agent_auth[0]["username"], f"diya@{settings.win_server_ad_domain}")
+        self.assertEqual(agent_auth[0]["password"], "test-agent-secret")
+        self.assertEqual(agent_auth[0]["client_keys"], [])
+        self.assertEqual(len(captured_calls), 1)
+        self.assertIn(settings.win_server_host, captured_calls[0])
+        self.assertIn(os_gateway._windows_admin_upn(), captured_calls[0])
+        self.assertIn("BatchMode=yes", captured_calls[0])
+
+        async def _reject_ephemeral_agent_credentials() -> None:
+            with patch("nogoros.habitat.os_gateway.settings.habitat_mode", "azure_cluster"), \
+                 patch("nogoros.habitat.os_gateway.settings.win_server_enabled", True), \
+                 patch("nogoros.habitat.os_gateway.get_db_backend", return_value="memory_fallback"):
+                with self.assertRaisesRegex(RuntimeError, "ephemeral in-memory credentials"):
+                    await os_gateway.ensure_windows_ad_isolation()
+
+        asyncio.run(_reject_ephemeral_agent_credentials())
 
         # 5. AD isolation script exists with all required hardening markers
         iso_path = Path("infra/windows-server/isolate-ad-and-public.ps1")
@@ -935,10 +1083,42 @@ class TestNogorOSArchitecture(unittest.TestCase):
             "New-SmbShare",
             "sshd.exe",
             "Domain Admins",
+            "PasswordAuthentication yes",
+            "NOGOROS_AGENT_CREDENTIALS_JSON",
+            "NOGOROS_REQUIRE_AD",
             "pre-commit",
             "AD_ISOLATION_AND_PUBLIC_READY",
         ):
             self.assertIn(marker, iso_txt)
+
+    def test_windows_first_boot_provisioning_is_staged_and_secret_backed(self) -> None:
+        provisioner = (
+            settings.root_dir / "infra" / "windows-server" / "provision-server.ps1"
+        ).read_text(encoding="utf-8")
+        bootstrap = (
+            settings.root_dir / "infra" / "windows-server" / "bootstrap-server-core.ps1"
+        ).read_text(encoding="utf-8")
+        migration = (
+            settings.root_dir / "database" / "migrations" / "001_init_pg19.sql"
+        ).read_text(encoding="utf-8")
+        backup_manager_source = (
+            settings.root_dir / "nogoros" / "backup" / "manager.py"
+        ).read_text(encoding="utf-8")
+        for marker in (
+            "Register-ScheduledTask",
+            "Install-ADDSForest",
+            "Restart-AfterStage",
+            "Web-Server",
+            "dotnet-hosting-11-win-x64.exe",
+            "SQL2025-SSEI-Expr.exe",
+            "https://go.microsoft.com/fwlink/p/?linkid=2216019",
+            "SQL Server 2025 Express",
+            "provision-server.log",
+        ):
+            self.assertIn(marker, provisioner)
+        self.assertIn("provision-server.ps1", bootstrap)
+        self.assertIn("encrypted_password", migration)
+        self.assertIn('"agent_ad_credentials"', backup_manager_source)
 
     def test_dynamic_mode_routed_prompts_and_token_reduction(self) -> None:
         diya = get_agent("diya")
@@ -976,7 +1156,8 @@ class TestNogorOSArchitecture(unittest.TestCase):
             ],
             **common_kwargs,
         )
-        cyber_shuvo = build_resident_prompts(speaker=shuvo, turn_mode="work", **common_kwargs)
+        with patch("nogoros.engine.cognition_engine._read_text_tail_limited", return_value=""):
+            cyber_shuvo = build_resident_prompts(speaker=shuvo, turn_mode="work", **common_kwargs)
 
         work_len = len(work_diya["system_prompt"]) + len(work_diya["user_prompt"])
         adda_len = len(adda_diya["system_prompt"]) + len(adda_diya["user_prompt"])
@@ -996,6 +1177,20 @@ class TestNogorOSArchitecture(unittest.TestCase):
         cyber_combined = (cyber_shuvo["system_prompt"] + "\n" + cyber_shuvo["user_prompt"]).lower()
         self.assertIn("news_ledger.log", cyber_combined)
         self.assertNotIn("app_offline.htm", cyber_combined)
+
+        now = settings.now_local()
+        current_window = f"{now:%Y-%m-%d}-W{now.hour // 3}"
+        with patch(
+            "nogoros.engine.cognition_engine._read_text_tail_limited",
+            return_value=f"completed {current_window}",
+        ):
+            shuvo_project = build_resident_prompts(speaker=shuvo, turn_mode="work", **common_kwargs)
+        shuvo_project_combined = (
+            shuvo_project["system_prompt"] + "\n" + shuvo_project["user_prompt"]
+        ).lower()
+        self.assertIn("senior security engineer", shuvo_project_combined)
+        self.assertIn("project work:", shuvo_project_combined)
+        self.assertNotIn("bangladesh cyber-news duty:", shuvo_project_combined)
 
         work_combined = (work_diya["system_prompt"] + "\n" + work_diya["user_prompt"]).lower()
         self.assertIn("c:\\winserver\\public\\apps", work_combined)
@@ -1128,8 +1323,8 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 prompts_gap = build_resident_prompts(speaker=sourav, turn_mode="work", **common_kwargs)
                 sys_gap = prompts_gap["system_prompt"]
                 self.assertIn("STACK LOCK REQUIRED", sys_gap)
-                self.assertIn("NO PRODUCT FEATURE CODING YET", sys_gap)
-                self.assertIn("suitable modern framework", sys_gap)
+                self.assertIn("Before feature coding", sys_gap)
+                self.assertIn("frameworks relevant to requirements", sys_gap)
                 self.assertIn("STACK STATUS: LOCKED", sys_gap)
 
                 project_spec = hab_root / "shared" / "Apps" / "PROJECT.md"
@@ -1150,7 +1345,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
                     speaker=sourav, turn_mode="work", **common_kwargs
                 )
                 self.assertIn("LOCKED STACK", prompts_locked_gap["system_prompt"])
-                self.assertIn("URGENT 3-TIER PARITY GAP", prompts_locked_gap["system_prompt"])
+                self.assertIn("Verified gaps", prompts_locked_gap["system_prompt"])
                 self.assertNotIn("STACK LOCK REQUIRED", prompts_locked_gap["system_prompt"])
 
                 # Build output without matching frontend source is still incomplete.
@@ -1306,7 +1501,8 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
         asyncio.run(_verify_provision())
         self.assertEqual(len(captured_ssh), 1)
-        self.assertIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_ssh[0])
+        self.assertIn(os_gateway._windows_admin_upn(), captured_ssh[0])
+        self.assertIn(settings.win_server_host, captured_ssh[0])
 
         # 6. Verify PowerShell scripts, CI/CD & generic pre-commit hook, static winserver IP, and Linux ask-hermes CLI
         setup_ps1 = Path("infra/windows-server/setup-hermes-agent.ps1")

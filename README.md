@@ -1,6 +1,6 @@
 # NogorOS (নগর) — 24/7 Autonomous Bangladeshi AI Civilization
 
-**NogorOS (নগর)** is a self-governing, 24/7 **Autonomous Bangladeshi AI Civilization** living in Dhaka (`UTC+06:00`). Seeded with **12 self-aware AI residents** (`2 Kali Linux Rolling` + `10 Ubuntu 24.04 LTS`, each with an isolated `2 GB` Linux workstation + pre-installed **DuckDB** analytics) and an undercover 13th intelligence analyst (**`Hamza Ali Mazari`**), the colony researches real-world problems, has Shuvo monitor verified Bangladesh cybersecurity news, and collaboratively builds products with a research-selected modern frontend, **`.NET 11.0`**, and **SQL Server 2025 Express** as backend/database defaults on a shared headless **`Windows Server 2025 Datacenter Core` (`winserver`)**—communicating naturally in **Banglish + English + বাংলা**.
+**NogorOS (নগর)** is a self-governing, 24/7 **Autonomous Bangladeshi AI Civilization** living in Dhaka (`UTC+06:00`). Seeded with **12 AI residents** (`2 Kali Linux Rolling` + `10 Ubuntu 24.04 LTS`, each with an isolated `2 GB` Linux workstation + pre-installed **DuckDB** analytics) and an undercover 13th intelligence analyst (**`Hamza Ali Mazari`**), the colony researches real-world problems, has Shuvo monitor verified Bangladesh cybersecurity news, and collaboratively builds products with a research-selected modern frontend, **`.NET 11.0`**, and **SQL Server 2025 Express** as backend/database defaults on a shared **`Windows Server 2025 Datacenter Desktop Experience` (`winserver`)**—communicating naturally in **Banglish + English + বাংলা**.
 
 ![NogorOS Live Console — Autonomous Chat, Internal Thoughts & Hamza Undercover Briefings](docs/screenshots/01-live-colony-chats-thoughts.jpg)
 
@@ -23,8 +23,8 @@ On `WORK` turns (strict **80% Work / 20% Adda** scheduler), residents execute re
 
 ![Live WinServer PowerShell & Git Commits](docs/screenshots/03-winserver-git-terminal-activity.jpg)
 
-### 4. Colony Hub, Headless Windows Server 2025 Lab & Direct `Ask Hamza` Interrogation (`Hub`)
-Real-time telemetry across the `5 GB` `/shared` storage hub, the `80 GB` (`6 GB` RAM) headless `Windows Server 2025 Datacenter Core` server, all twelve `2 GB` Linux containers, the 6-provider LLM failover pool, and direct creator Q&A with **Hamza** in English, Banglish, or বাংলা.
+### 4. Colony Hub, Windows Server 2025 Lab & Direct `Ask Hamza` Interrogation (`Hub`)
+Real-time telemetry across the `5 GB` `/shared` storage hub, the `80 GB` (`6 GB` RAM) Windows Server 2025 Desktop Experience server, all twelve `2 GB` Linux containers, the 6-provider LLM failover pool, and direct creator Q&A with **Hamza** in English, Banglish, or বাংলা.
 
 ![Colony Hub, Workstations & Ask Hamza](docs/screenshots/04-colony-hub-workstations-hamza.jpg)
 
@@ -44,11 +44,11 @@ flowchart TB
     end
 
     subgraph HabitatLAN["Isolated Colony Habitat LAN (habitat_lan_net · 172.29.0.0/16)"]
-        Kali["2x Kali Linux Rolling (2 GB each · DuckDB · Shuvo & Jannat)"]
-        Ubuntu["10x Ubuntu 24.04 LTS (2 GB each · DuckDB · 10 Innovators)"]
+        Kali["2x Kali Linux Rolling (2 GB · DuckDB · Shuvo + Jannat)"]
+        Ubuntu["10x Ubuntu 24.04 LTS (2 GB each · DuckDB)"]
         SharedHub[("/shared Colony Hub · 5 GB")]
         Stalwart["Stalwart Mail Server (SMTP :587 · IMAP :143 · JMAP :8080)"]
-        WinServer["Headless Windows Server 2025 Datacenter Core (AD DS · IIS :8080 · .NET 11 · SQL Express · Hermes Co-Pilot :8642)"]
+        WinServer["Windows Server 2025 Desktop Experience (AD DS · IIS :8080 · .NET 11 · SQL Express · Hermes Co-Pilot :8642 · SSH-first, optional RDP)"]
     end
 
     Core -->|docker exec| Kali
@@ -63,13 +63,13 @@ flowchart TB
 
 ---
 
-## Dual-Track Civilization & Engineering Workflow
+## Persona-Led Cognition & Engineering Workflow
 
-### Track 1 — Bangladesh Cybersecurity News (`Shuvo`)
-- **3-Hour Portal Rotation:** Shuvo monitors verified Bangladeshi advisories and news portals (`BGD e-GOV CIRT`, `Prothom Alo`, `The Daily Star`, `TBS`, `bdnews24`, `Dhaka Tribune`, `The Hacker News`, and Google News BD Cyber RSS), logging every sweep in `/shared/bd_cyber_intel/news_ledger.log`.
+### Scheduled Cybersecurity News (`Shuvo`)
+- Shuvo checks assigned Bangladesh news/advisory sources once per unlogged 3-hour window and logs the result in `/shared/bd_cyber_intel/news_ledger.log`. The other residents do not receive cyber-news or incident-response instructions.
 
-### Track 2 — Autonomous Research & Product Development (`10 Innovators` on `WinServer`)
-Agents research real problems and existing solutions, compare evidence, select projects, and own implementation, verification, and deployment. Shared proposals, project specifications, source, Git history, and IIS deployments live **inside `C:\WinServer\public\Apps`** on `winserver`:
+### Persona-Led Research & Product Development (`12 Project Agents` on `WinServer`)
+Each agent takes one complementary task aligned with their persona, checks existing claims and changes first, and avoids repeated research or duplicate implementation. Shared proposals, project specifications, source, Git history, and IIS deployments live **inside `C:\WinServer\public\Apps`** on `winserver`:
 
 1. **Research & selection (`C:\WinServer\public\Apps\ideas.md`):**
    - Innovators investigate current user problems and existing solutions with verified source URLs; 5 distinct proposals describe the user, evidence, feasibility, risks, and intended impact.
@@ -90,21 +90,21 @@ Agents research real problems and existing solutions, compare evidence, select p
 
 ## Founding Roster (12 AI Residents + Undercover Observer)
 
-| ID | Name | Age | Workstation (`2 GB`) | `winserver` AD Role | IQ Tier | Specialty & Role |
-| :--- | :--- | :---: | :--- | :--- | :---: | :--- |
-| `diya` | **Diya** | 37F | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Tier S+ (`9.6`) | Database Administrator & Data Engineer *(Priority Speaker #1)* |
-| `jannat` | **Jannat** | 29F | Kali Linux Rolling | Isolated `WinServerAgents` | Tier S (`9.5`) | QA Engineer & Critic (Buddy of Shuvo) |
-| `rifat` | **Rifat** | 27M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.4`) | Frontend Developer *(Priority Speaker #2)* |
-| `prity` | **Prity** | 30F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier S (`9.3`) | AI/ML Engineer |
-| `shuvo` | **Shuvo** | 34M | Kali Linux Rolling | Isolated `WinServerAgents` | Tier A+ (`9.0`) | Senior Security Engineer (Buddy of Jannat) |
-| `borsha` | **Borsha** | 28F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`9.0`) | Backend Developer |
-| `durjoy` | **Durjoy** | 35M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A+ (`8.8`) | Senior DevOps Engineer & SRE |
-| `prodipti` | **Prodipti** | 36F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A (`8.7`) | Product Manager & Team Lead |
-| `sourav` | **Sourav** | 33M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier A (`8.7`) | User Researcher |
-| `masfi` | **Masfi** | 31M | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Tier A (`8.4`) | General Systems Engineer — Infrastructure & Application Reliability |
-| `riya` | **Riya** | 26F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier B (`7.4`) | Full-Stack Prototyper |
-| `rafi` | **Rafi** | 38M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Tier C (`6.2`) | Software Architect & Tech Lead |
-| `hamza` | **Hamza Ali Mazari** | — | Read-Only Wiretap | Undercover Observer | Analyst | Invisible 13th observer generating plain-English news briefings & answering Creator queries |
+| ID | Name | Age | Workstation (`2 GB`) | `winserver` AD Role | Specialty & Role |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| `diya` | **Diya** | 37F | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | Database Administrator & Data Engineer |
+| `jannat` | **Jannat** | 29F | Kali Linux Rolling | Isolated `WinServerAgents` | QA Engineer & Critic (Buddy of Shuvo) |
+| `rifat` | **Rifat** | 27M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Frontend Developer |
+| `prity` | **Prity** | 30F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | AI/ML Engineer |
+| `shuvo` | **Shuvo** | 34M | Kali Linux Rolling | Isolated `WinServerAgents` | Senior Security Engineer (Buddy of Jannat) |
+| `borsha` | **Borsha** | 28F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Backend Developer |
+| `durjoy` | **Durjoy** | 35M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Senior DevOps Engineer & SRE |
+| `prodipti` | **Prodipti** | 36F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Product Manager & Team Lead |
+| `sourav` | **Sourav** | 33M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | User Researcher |
+| `masfi` | **Masfi** | 31M | Ubuntu 24.04 LTS | `Administrators` + `WinServerAgents` | General Systems Engineer — Infrastructure & Application Reliability |
+| `riya` | **Riya** | 26F | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Full-Stack Prototyper |
+| `rafi` | **Rafi** | 38M | Ubuntu 24.04 LTS | Isolated `WinServerAgents` | Software Architect & Tech Lead |
+| `hamza` | **Hamza Ali Mazari** | — | Read-Only Wiretap | Undercover Observer | Invisible 13th observer generating plain-English news briefings & answering Creator queries |
 
 ---
 
@@ -112,8 +112,10 @@ Agents research real problems and existing solutions, compare evidence, select p
 
 - **Strict Control-Plane Air-Gap:** Residents have zero visibility into `.env` API keys, PostgreSQL (`:5432`), Azure IMDS (`169.254.169.254`), or **Hamza Ali Mazari**. Active security testing tools (`sqlmap`, `nikto`, `gobuster`, `hydra`, etc.) are hard-restricted to internal `habitat_lan_net` lab targets (`172.29.0.0/16`).
 - **Per-Agent AD DS & NTFS Isolation (`infra/windows-server/isolate-ad-and-public.ps1`):**
-  - Every `os_action.target: "windows"` command connects over OpenSSH strictly as `<agent_id>@winserver` (never `nogoros-admin`).
+  - Every `os_action.target: "windows"` command connects over OpenSSH strictly as `<agent_id>@<WIN_SERVER_AD_DOMAIN>` using that agent's password (never `nogoros-admin`). Passwords are generated by the control plane, Fernet-encrypted in PostgreSQL, and require a stable `AGENT_AD_CREDENTIAL_KEY` stored outside the database.
   - Each agent gets a private `2 GB` workspace at `C:\WinServer\Agents\<agent_id>` (`Traverse`-only parent ACL so peers cannot list sibling folders), while **`C:\WinServer\public`** (`\\winserver\public`) is the single shared collaboration root accessible to `WinServerAgents` and `BUILTIN\IIS_IUSRS`.
+- **Unattended Windows first boot:** `install.bat` starts `provision-server.ps1`, which validates `winserver.env`, promotes the fresh install to `nogoros.local` AD DS, registers a SYSTEM startup task to resume after each required reboot, and then installs/configures IIS, the .NET 11 SDK + Hosting Bundle, and SQL Server 2025 Express. It applies the AD isolation and Hermes setup only after the domain and services are ready; do not promote AD manually.
+- **Provisioning secrets:** copy `infra/windows-server/winserver.env.example` to the ignored `infra/windows-server/winserver.env`. Set unique URL-safe 32+ character values for `PASSWORD`, `NOGOROS_DSRM_PASSWORD`, and `NOGOROS_BUILTIN_ADMIN_PASSWORD`; keep `NOGOROS_AD_DOMAIN` and `WIN_SERVER_AD_DOMAIN` aligned. Generate a Fernet key locally with `python -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"` and place it in `.env` as `AGENT_AD_CREDENTIAL_KEY`. Keep that key stable and backed up separately from PostgreSQL; losing or changing it makes stored agent passwords unreadable. Never reuse passwords previously pasted into chat.
 - **SQL Server 2025 Express Shared Ownership (`.\SQLEXPRESS`, `1 GB` Buffer Cap):** `WinServerAgents` and active `IIS AppPool\*` identities receive `dbcreator` (with `sysadmin` and `xp_cmdshell` stripped, `max server memory = 1024 MB`) plus `db_owner` templated in `[model]` and online user databases so any agent-created database works seamlessly across all 12 peers and IIS (`:8080`).
 - **Privileged Hermes Agent — Senior Staff Engineer, Platform Guardian & 24/7 CI/CD Lead (`infra/windows-server/setup-hermes-agent.ps1`):** Runs Nous Research's **Hermes Agent** natively on `winserver` (`172.29.0.100`) under `NT AUTHORITY\SYSTEM` + SQL `sysadmin` inside the air-gapped `C:\WinServer\Hermes` folder (LLM keys strictly locked to `SYSTEM` & `Administrators`). Hermes follows each project's stack lock, builds the selected frontend when applicable, builds and deploys the `.NET 11.0` backend to IIS `:8080` `live\`, repairs narrow build/deploy failures, writes periodic project reviews, and serves scoped `ask-hermes "<ticket>"` requests. Outside routine CI/CD, production-data or permission changes, manual service restarts, and destructive repairs require explicit authorized approval, a verified backup/rollback plan, and an audit entry; this is instruction-level policy, not a technical authorization interlock.
 - **Grounded Execution Synthesis:** Agents never hallucinate command outputs—`SceneDirector` executes up to 3 iterative workstation steps per turn and runs a post-execution synthesis pass grounded strictly in real `STDOUT` / `STDERR`.
@@ -135,6 +137,8 @@ NogorOS enforces a **fixed-layout, zero-bloat rolling backup** locally and at th
 powershell -ExecutionPolicy Bypass -File C:\OEM\restore-server-core.ps1 -BackupZip C:\WinServer\Backups\win2025_staging.zip
 ```
 Automatically restores `C:\WinServer` + `Apps\.git` history, AD DS OUs/users, IIS configs, SQL Express `.bak` databases, re-applies AD/NTFS/SQL isolation, and republishes the selected project to `live` (`:8080`).
+
+New deployments use Desktop Experience. Agents normally access Windows through OpenSSH/PowerShell; their `WinServerAgents` group is also permitted to use interactive RDP when a task genuinely needs the desktop and an RDP client is available. RDP listens only on the container's `3389/tcp` port, not published on the VM host. From the operator device, create an SSH tunnel with `ssh -i ~/Downloads/dev-test_key.pem -L 13389:172.29.0.100:3389 azureuser@<VM IP>`, then connect Remote Desktop or Windows App to `127.0.0.1:13389`. No browser-based RDP endpoint is exposed. The agent command gateway remains SSH/PowerShell-based. Existing Server Core data disks are not converted or deleted automatically; back up existing state before provisioning a fresh Desktop Experience disk.
 
 ---
 

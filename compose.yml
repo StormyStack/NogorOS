@@ -40,6 +40,7 @@ services:
       HABITAT_EXECUTION_MODE: azure_cluster
       HABITAT_STORAGE_ROOT: /mnt/data/habitat
       BACKUP_LOCAL_DIR: /mnt/data/backups
+      WIN_SERVER_AD_DOMAIN: ${WIN_SERVER_AD_DOMAIN:-nogoros.local}
       WIN_SERVER_SSH_KEY_PATH: ${WIN_SERVER_SSH_KEY_PATH:-/mnt/data/ssh/win2025_key}
     volumes:
       - /mnt/data/habitat:/mnt/data/habitat
@@ -73,7 +74,7 @@ services:
       - control_plane_net
 
   # ==========================================================================
-  # 4A. KALI LINUX ROLLING WORKSTATIONS — Hacker Couple (Shuvo & Jannat)
+  # 4A. KALI LINUX ROLLING WORKSTATION — Shuvo
   # ==========================================================================
   linux-shuvo:
     build:
@@ -90,6 +91,9 @@ services:
     networks:
       - habitat_lan_net
 
+  # ==========================================================================
+  # 4B. SECOND KALI LINUX WORKSTATION — Jannat (QA, root, 2 GB)
+  # ==========================================================================
   linux-jannat:
     build:
       context: ./infra/linux-habitat
@@ -105,9 +109,6 @@ services:
     networks:
       - habitat_lan_net
 
-  # ==========================================================================
-  # 4B. UBUNTU 24.04 LTS WORKSTATIONS — All Other 10 AI Residents (root, 2 GB)
-  # ==========================================================================
   linux-diya:
     build:
       context: ./infra/linux-habitat
@@ -259,8 +260,8 @@ services:
       - habitat_lan_net
 
   # ==========================================================================
-  # 5. SHARED HEADLESS WINDOWS SERVER 2025 DATACENTER (SERVER CORE — NO GUI)
-  #    Free 180-day Microsoft Evaluation License ($0 cost) · CLI/PowerShell only
+  # 5. SHARED WINDOWS SERVER 2025 DATACENTER DESKTOP EXPERIENCE
+  #    Agents normally use SSH/PowerShell; optional RDP stays container-only and the operator tunnels in.
   #    General-purpose Windows Server (WinServer) reachable by all 12 AI agents on habitat_lan_net
   # ==========================================================================
   winserver:
@@ -268,25 +269,25 @@ services:
     container_name: nogoros_winserver
     hostname: winserver
     restart: unless-stopped
+    env_file:
+      - ./infra/windows-server/winserver.env
     environment:
       VERSION: ${WIN_SERVER_IMAGE_VERSION:-2025}
-      EDITION: "Datacenter Evaluation (Server Core — Headless, No GUI)"
+      EDITION: "Datacenter Evaluation"
       CPU_CORES: ${WIN_SERVER_CPUS:-3}
       RAM_SIZE: ${WIN_SERVER_RAM:-6G}
       RAM_CHECK: "N"
       DISK_SIZE: ${WIN_SERVER_DISK_SIZE:-80G}
-      USERNAME: ${WIN_SERVER_ADMIN_USER:-nogoros-admin}
-      PASSWORD: ${WIN_SERVER_ADMIN_PASSWORD:-change_me_win2025_lab_password}
       LANGUAGE: "English"
       REGION: "en-US"
       KEYBOARD: "en-US"
-      # Strict Server Core headless mode (no Desktop Experience / GUI)
-      WINDOWS_CORE: "Y"
     devices:
       - /dev/kvm
       - /dev/net/tun
     cap_add:
       - NET_ADMIN
+    expose:
+      - "3389/tcp"
     cpus: ${WIN_SERVER_CPUS:-3}
     mem_limit: ${WIN_SERVER_RAM_LIMIT:-7g}
     volumes:

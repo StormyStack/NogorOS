@@ -17,7 +17,11 @@ from nogoros.backup.r2_client import r2_client
 from nogoros.config import settings
 from nogoros.db.pool import get_db_backend, get_pool
 from nogoros.db.repository import _mem, _row_to_persona, _serialize_row
-from nogoros.habitat.os_gateway import ensure_habitat_directories, seed_shared_snapshot
+from nogoros.habitat.os_gateway import (
+    _windows_admin_upn,
+    ensure_habitat_directories,
+    seed_shared_snapshot,
+)
 from nogoros.personas import AGENTS, sync_runtime_agents
 
 _SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "venv", ".git", "downloads", "temp", "bin", "obj", ".vs"}
@@ -36,7 +40,7 @@ SCRIPTS_ARCHIVE_NAME = "agent_scripts_latest.tar.gz"
 POINTER_NAME = "latest_pointer.json"
 JSON_DUMP_MAGIC = b"BABEL_JSON_DUMP_V1\n"
 
-# Dedicated Windows Server 2025 Datacenter Core backup layout
+# Dedicated Windows Server 2025 backup layout
 WIN_BACKUP_SUBDIR = "windows_server"
 WIN_ARCHIVE_NAME = "win2025_core_state_latest.tar.gz"
 WIN_PREV_ARCHIVE_NAME = "win2025_core_state_prev_1.tar.gz"
@@ -140,7 +144,7 @@ def _build_scripts_archive_bytes() -> Tuple[bytes, int]:
 
 
 def _collect_windows_server_files() -> List[Tuple[str, Path]]:
-    """Collects Windows Server 2025 Core lab state, exports, scripts, and logs."""
+    """Collects Windows Server 2025 lab state, exports, scripts, and logs."""
     ensure_habitat_directories()
     win_root = settings.win_server_storage_dir
     collected: List[Tuple[str, Path]] = []
@@ -249,10 +253,11 @@ async def _scp_pull_windows_zip(local_zip: Path) -> Tuple[bool, str]:
     """
     local_zip.parent.mkdir(parents=True, exist_ok=True)
     tmp_zip = local_zip.with_name(f".{local_zip.name}.tmp")
-    remote_host = f"{settings.win_server_admin_user}@{settings.win_server_host}"
+    remote_host = settings.win_server_host
 
     base_opts = [
         "-o", "BatchMode=yes",
+        "-o", f"User={_windows_admin_upn()}",
         "-o", "StrictHostKeyChecking=no",
         "-o", "ConnectTimeout=10",
         "-P", str(settings.win_server_ssh_port),
@@ -289,7 +294,7 @@ async def _scp_pull_windows_zip(local_zip: Path) -> Tuple[bool, str]:
 
 async def _run_windows_prebackup_hook() -> Dict[str, Any]:
     """
-    Runs the headless Windows Server 2025 Core application- & VSS-consistent
+    Runs the Windows Server 2025 application- & VSS-consistent
     pre-backup export script on WinServer (when running in azure_cluster).
     Captures AD DS/GPO, IIS config, SQL Express .bak, service configs,
     Security/Sysmon .evtx logs, and C:\\WinServer\\ workspace files.
@@ -350,6 +355,13 @@ async def _export_full_db_payload() -> Dict[str, Any]:
         async with pool.acquire() as conn:
             return {
                 "agents": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM agents ORDER BY generation ASC, id ASC")],
+                "agent_ad_credentials": [
+                    _serialize_row(r)
+                    for r in await conn.fetch(
+                        "SELECT agent_id, ad_username, encrypted_password, updated_at "
+                        "FROM agent_ad_credentials ORDER BY agent_id ASC"
+                    )
+                ],
                 "channels": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM channels")],
                 "messages": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM messages ORDER BY id ASC")],
                 "os_command_logs": [_serialize_row(r) for r in await conn.fetch("SELECT * FROM os_command_logs ORDER BY id ASC")],
@@ -408,7 +420,8 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                 await conn.execute(
                     "TRUNCATE hamza_chats, hamza_reports, mail_accounts, shared_file_events, life_events, "
                     "relationship_memories, agent_tools, knowledge_facts, "
-                    "agent_memories, messages, os_command_logs, relationships, channels, agents, settings RESTART IDENTITY CASCADE"
+                    "agent_memories, messages, os_command_logs, relationships, channels, "
+                    "agent_ad_credentials, agents, settings RESTART IDENTITY CASCADE"
                 )
                 for st_row in db_payload.get("settings", []):
                     await conn.execute(
@@ -444,6 +457,22 @@ async def _apply_full_db_payload(db_payload: Dict[str, Any]) -> None:
                         ag.get("marital_status", "single"), ag.get("personality", ""),
                         ag.get("cognitive_profile", ""), json.dumps(ag.get("long_term_goals", [])),
                         ag.get("scratchpad", ""),
+                    )
+                for credential in db_payload.get("agent_ad_credentials", []):
+                    await conn.execute(
+                        """
+                        INSERT INTO agent_ad_credentials
+                        (agent_id, ad_username, encrypted_password, updated_at)
+                        VALUES ($1,$2,$3,$4::timestamptz)
+                        ON CONFLICT (agent_id) DO UPDATE SET
+                          ad_username = EXCLUDED.ad_username,
+                          encrypted_password = EXCLUDED.encrypted_password,
+                          updated_at = EXCLUDED.updated_at
+                        """,
+                        credential["agent_id"],
+                        credential["ad_username"],
+                        credential["encrypted_password"],
+                        _parse_iso_dt(credential.get("updated_at")),
                     )
                 for ch in db_payload.get("channels", []):
                     await conn.execute(
@@ -1111,7 +1140,9 @@ class FixedLayoutBackupManager:
                 win_manifest = {
                     "hostname": settings.win_server_host,
                     "edition": settings.win_server_edition,
-                    "headless": True,
+                    "headless": False,
+                    "desktop_experience": True,
+                    "agent_access": "ssh",
                     "updated_at": now.isoformat(),
                     "backup_strategy": "3-2-1 rolling retention + application/VSS-consistent pre-backup PowerShell hook",
                     "captured_scopes": [

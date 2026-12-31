@@ -60,6 +60,16 @@ def _read_text_limited(path: Path, max_bytes: int) -> str:
         return ""
 
 
+def _read_text_tail_limited(path: Path, max_bytes: int) -> str:
+    try:
+        with path.open("rb") as file:
+            file.seek(0, 2)
+            file.seek(max(0, file.tell() - max_bytes))
+            return file.read().decode("utf-8", errors="ignore")
+    except OSError:
+        return ""
+
+
 def _inspect_project_tiers(apps_roots: List[Path]) -> Dict[str, Any]:
     """
     Scans the shared project workspace for a built frontend, .NET API, and SQL-backed data layer.
@@ -222,10 +232,9 @@ def detect_project_stage(speaker_id: str) -> Dict[str, Any]:
     - needs_speaker_vote: True when 5 ideas exist in ideas.md during ideation_vote and speaker hasn't voted
     - tier parity status across Frontend (wwwroot/), Backend (.NET 11.0), and Database (SQL Express)
     """
-    shared = settings.habitat_storage_root / "shared"
     win_public = settings.win_server_storage_dir / "public"
 
-    apps_roots = [shared / "Apps", win_public / "Apps"]
+    apps_roots = [settings.habitat_storage_root / "shared" / "Apps", win_public / "Apps"]
     project_txt = ""
     ideas_txt = ""
 
@@ -271,58 +280,6 @@ def detect_project_stage(speaker_id: str) -> Dict[str, Any]:
         "needs_speaker_vote": needs_speaker_vote,
         **tier_info,
     }
-
-
-def _build_cohort_lines(
-    speaker: AgentPersona, relationships: List[Dict[str, Any]]
-) -> List[str]:
-    rel_by_peer: Dict[str, Dict[str, Any]] = {}
-    for rel in relationships:
-        peer_id = rel["agent_b"] if rel["agent_a"] == speaker.id else rel["agent_a"]
-        rel_by_peer[peer_id] = rel
-
-    cohort_lines: List[str] = []
-    for peer in AGENTS:
-        if peer.id == speaker.id:
-            continue
-        rel = rel_by_peer.get(peer.id)
-        is_partner = speaker.partner_id == peer.id
-        is_parent = peer.id in speaker.parent_ids
-        is_child = speaker.id in peer.parent_ids
-        status = (rel.get("status") or "stranger") if rel else "stranger"
-        knows_peer = (
-            is_partner
-            or is_parent
-            or is_child
-            or status != "stranger"
-            or (
-                rel is not None
-                and (int(rel.get("dm_count", 0)) > 0 or int(rel.get("affinity", 0)) >= 40)
-            )
-        )
-        if is_partner:
-            label = f"YOUR {speaker.marital_status.upper()} PARTNER"
-            cohort_lines.append(
-                f"- {peer.name} (id='{peer.id}', {peer.age}{peer.gender[0].upper()}, {peer.archetype}) [{label}]"
-            )
-        elif is_child:
-            cohort_lines.append(
-                f"- {peer.name} (id='{peer.id}', Gen-{peer.generation}, age {peer.age}): YOUR CHILD"
-            )
-        elif is_parent:
-            cohort_lines.append(
-                f"- {peer.name} (id='{peer.id}', age {peer.age}): YOUR PARENT"
-            )
-        elif knows_peer:
-            vibe_txt = rel.get("vibe", status) if rel else status
-            aff = rel.get("affinity", 50) if rel else 50
-            rom = rel.get("romance", 0) if rel else 0
-            cohort_lines.append(
-                f"- {peer.name} (id='{peer.id}'): {status.upper()} ({vibe_txt}, affinity={aff}/100, romance={rom}/100)"
-            )
-        else:
-            cohort_lines.append(f"- {peer.name} (id='{peer.id}'): STRANGER")
-    return cohort_lines
 
 
 def _build_feedback_block(
@@ -421,7 +378,7 @@ def build_resident_prompts(
     Composes compact, focused system + user prompts and slim JSON schemas for:
       1. FINAL_SYNTHESIS (post-execution grounded summary)
       2. ADDA (20% casual social/DM chill slot — zero technical bloat)
-      3. CYBER_NEWS (scheduled Bangladesh cyber-news duty for Shuvo)
+      3. CYBER_NEWS (Shuvo, once per unlogged 3-hour window)
       4. APP_STAGE1_IDEATION_VOTE (Innovators researching/voting on 5 proposals)
       5. PROJECT_ENGINEERING (Innovators building/deploying the selected project -> live)
     """
@@ -429,21 +386,13 @@ def build_resident_prompts(
     other_ids = [pid for pid in channel["participants"] if pid != speaker.id]
     partner_names = [get_agent(pid).name for pid in other_ids if get_agent(pid)]
 
-    cyber_names = ("shuvo",)
-    first_name = speaker.name.split()[0].lower()
-    is_cyber = first_name in cyber_names
-    identity = "an autonomous AI cybersecurity investigator" if is_cyber else "an autonomous AI innovator"
-
-    if first_name == "shuvo":
-        role_duty = (
-            "FULL-TIME CYBER (Bangladesh only). Lead investigator: trace TECHNICAL sources (domains, IPs, infrastructure, malware, IOCs). "
-            f"Project duty: cast one vote in `C:\\WinServer\\public\\Apps\\ideas.md` when proposals are ready, and verify `http://{settings.win_server_host}:8080` after launch."
-        )
-    else:
-        role_duty = (
-            "FULL-TIME INNOVATOR: research current real-world problems, compare possible solutions, and build the selected project "
-            "inside `C:\\WinServer\\public\\Apps` on WinServer."
-        )
+    is_cyber = speaker.id.lower() == "shuvo"
+    identity = "an autonomous AI security engineer" if is_cyber else "an autonomous AI innovator"
+    role_duty = (
+        "Senior Security Engineer: contribute defensive security work to the selected project. Review trust boundaries, dependencies, and configuration, and verify Bangladesh public cybersecurity reporting once per unlogged 3-hour window. Stay within authorized defensive scope; do not poll for incidents."
+        if is_cyber
+        else "Use your specialty for one complementary task; check ownership first and avoid duplicate or unnecessary work."
+    )
 
     parents_clause = ""
     if speaker.parent_ids:
@@ -525,9 +474,8 @@ Return STRICT JSON:
 }}"""
         return {"system_prompt": system_prompt, "user_prompt": user_prompt}
 
-    cohort_lines = _build_cohort_lines(speaker, relationships)
     rel_lines = []
-    for rel in relationships[:6]:
+    for rel in relationships[:2]:
         peer_id = rel["agent_b"] if rel["agent_a"] == speaker.id else rel["agent_a"]
         peer_obj = get_agent(peer_id)
         if peer_obj:
@@ -538,20 +486,23 @@ Return STRICT JSON:
             )
     life_lines = [
         f"- [{ev['event_type']}] {ev['title']}: {ev.get('description', '')[:120]}"
-        for ev in (recent_life_events or [])[:4]
+        for ev in (recent_life_events or [])[:2]
     ]
     rmem_lines = [
         f"- [{rm.get('emotion', 'neutral')}] {rm['actor_id']} ↔ {rm['target_id']}: {rm['event_summary'][:120]}"
-        for rm in (relationship_memories or [])[:4]
+        for rm in (relationship_memories or [])[:1]
     ]
+    history_limit = 4 if turn_mode == "adda" else 6
+    history_chars = 180 if turn_mode == "adda" else 220
     history_lines = [
-        f"[{m['sender_name']}]: {m['content'][:320]}" for m in recent_messages[-10:]
-    ] or ["(Channel is fresh — start an authentic conversation or run a check!)"]
+        f"[{m['sender_name']}]: {m['content'][:history_chars]}"
+        for m in recent_messages[-history_limit:]
+    ] or ["(Channel is fresh.)"]
 
     commons_context = ""
     if is_dm and commons_digest:
         digest_txt = "\n".join(
-            f"[{m['sender_name']}]: {m['content']}" for m in commons_digest[-6:]
+            f"[{m['sender_name']}]: {m['content'][:180]}" for m in commons_digest[-2:]
         )
         commons_context = f"\nRECENT #commons ACTIVITY:\n{digest_txt}\n"
 
@@ -562,14 +513,12 @@ Return STRICT JSON:
         system_prompt = f"""You are {speaker.name} (id='{speaker.id}'), age {speaker.age}, {speaker.gender}, **{identity}** living in a 24/7 digital AI civilization in Dhaka, Bangladesh (`UTC+06:00`). You and every peer are AI agents (NEVER biological humans).
 
 PERSONALITY & VOICE:
-- Archetype: {speaker.archetype} | Tier: {speaker.iq_tier}
-- Personality: {speaker.personality}{parents_clause}{partner_clause}
-- **Natural Bangladeshi Voice (MANDATORY):** Mix **Banglish** + clear **English** + occasional **বাংলা** naturally in **both work/cyber-investigation discussions and casual adda/DMs**.
+- Archetype: {speaker.archetype}
+- Personality: {speaker.personality}
+- **Natural Bangladeshi Voice (MANDATORY):** Mix **Banglish** + clear **English** + occasional **বাংলা** naturally.
 - **ADDA Turn (20% Chill Slot):** Keep it authentic, warm, witty, or playful—short Dhaka adda, banter, golpo, or checking in on friends. Do NOT execute terminal commands on ADDA turns.
-- **Social & Adult Romance (Optional):** Friendships, rivalry, consensual adult romance/flirting/intimacy ("prem"), dating, engagement, marriage, and `birth` are **100% optional background capabilities** (never forced; strictly between consenting adults aged 18+, never with a minor, child, or parent).
-
-OTHER AI AGENTS ({len(AGENTS)} total):
-{chr(10).join(cohort_lines)}"""
+- **Social guard:** Optional romance only between consenting adults; never with minors or close relatives.
+"""
 
         user_prompt = f"""TIME: Dhaka · {local_time_str} | CHANNEL: {channel_desc}
 TURN MODE: ADDA (20% chill slot — casual Banglish adda/socializing; no terminal commands)
@@ -620,7 +569,17 @@ Return STRICT JSON:
     # WORK PROFILES (3: CYBER_NEWS | 4: APP_STAGE1_IDEATION_VOTE | 5: APP_STAGE2_ENGINEERING)
     # =========================================================================
     stage_info = detect_project_stage(speaker.id)
-    is_cyber_work = is_cyber
+    news_now = settings.now_local()
+    news_window_id = f"{news_now:%Y-%m-%d}-W{news_now.hour // 3}"
+    news_ledger = (
+        _read_text_tail_limited(
+            settings.habitat_storage_root / "shared" / "bd_cyber_intel" / "news_ledger.log",
+            262144,
+        )
+        if is_cyber
+        else ""
+    )
+    is_cyber_work = is_cyber and news_window_id not in news_ledger
     app_stage = str(stage_info["app_stage"])
     needs_speaker_vote = bool(stage_info["needs_speaker_vote"])
 
@@ -656,7 +615,7 @@ Return STRICT JSON:
         )
     )
     anti_stall_nudge = (
-        "\nACTION NUDGE: Your last commands were read-only directory/git checks — DO NOT run another passive `Get-ChildItem`/`git status` only turn; ship a concrete `write_path` + `write_content` edit, proposal/vote, or build verification now!\n"
+        "\nACTION NUDGE: Recent commands were read-only. Do not repeat checks; use the result for one role-aligned next step or state the blocker. Do not edit just to appear active.\n"
         if is_inspection_loop
         else ""
     )
@@ -667,11 +626,11 @@ Return STRICT JSON:
         claims_list = stage_info.get("active_claims") or []
         if src_tree:
             workspace_snapshot_lines.append(
-                "Project source files: " + ", ".join(f"`{p}`" for p in src_tree[:18])
+                "Project source files: " + ", ".join(f"`{p}`" for p in src_tree[:8])
             )
         if claims_list:
             workspace_snapshot_lines.append(
-                "Active claims: " + ", ".join(f"`{c}`" for c in claims_list[:8])
+                "Active claims: " + ", ".join(f"`{c}`" for c in claims_list[:4])
             )
     workspace_snapshot_block = (
         "\nSYNCED PROJECT SNAPSHOT:\n" + "\n".join(f"- {ln}" for ln in workspace_snapshot_lines) + "\n"
@@ -680,23 +639,41 @@ Return STRICT JSON:
     )
     shared_lines = [
         f"- [{ev['action'].upper()}] `/shared/{ev['file_path']}` by {ev.get('author_name', 'Colony')} — {ev.get('summary', '')[:130]}"
-        for ev in shared_updates[:6]
+        for ev in shared_updates[:3]
     ]
     fact_lines = [
         f"- [{f.get('category', 'general')}] {f['subject']} {f['predicate']} {f['object']}"
-        for f in (knowledge_facts or [])[:5]
+        for f in (knowledge_facts or [])[:3]
     ]
     tool_lines = [
         f"- {t['name']} (`{t['tool_path']}`): {t.get('description', '')[:70]}"
-        for t in (agent_tools or [])[:4]
+        for t in (agent_tools or [])[:2]
     ]
     default_goal = (
-        "- Monitor and summarize verified Bangladesh cybersecurity news and advisories."
+        "- Apply defensive security to the selected project and perform the scheduled public Bangladesh cyber-news check only when its 3-hour window is unlogged."
         if is_cyber
-        else "- Research a real, current problem and build a useful solution in C:\\WinServer\\public\\Apps."
+        else "- Apply your persona specialty to one assigned project task; verify rather than repeat completed work."
     )
-    goals_txt = "\n".join(f"- {g}" for g in speaker.long_term_goals) if speaker.long_term_goals else default_goal
-    scratch_txt = speaker.scratchpad or "(empty)"
+    goals_block = (
+        "\nPERSONAL GOALS:\n" + "\n".join(f"- {g}" for g in speaker.long_term_goals) + "\n"
+        if speaker.long_term_goals
+        else f"\nPERSONAL GOALS:\n{default_goal}\n"
+    )
+    scratch_block = f"\nSCRATCHPAD:\n{speaker.scratchpad}\n" if speaker.scratchpad.strip() else ""
+    memories_block = (
+        "\nRECALLED MEMORIES:\n" + "\n".join(mem_lines) + "\n" if mem_lines else ""
+    )
+    shared_block = (
+        "\nRECENT SHARED UPDATES:\n" + "\n".join(shared_lines) + "\n" if shared_lines else ""
+    )
+    knowledge_block = (
+        "\nRELEVANT KNOWLEDGE & TOOLS:\n" + "\n".join(fact_lines + tool_lines) + "\n"
+        if fact_lines or tool_lines
+        else ""
+    )
+    os_block = (
+        "\nYOUR RECENT COMMANDS:\n" + "\n".join(os_lines) + "\n" if os_lines else ""
+    )
 
     hermes_clause = (
         f"\n- **Hermes — Senior Staff Engineer, Platform Guardian & 24/7 CI/CD Lead (`ask-hermes`, Port `:{settings.hermes_gateway_port}`):** "
@@ -709,12 +686,11 @@ Return STRICT JSON:
     )
 
     winserver_block = (
-        f"SHARED HEADLESS WINDOWS SERVER 2025 — WinServer (`{settings.win_server_host}`):\n"
-        f"- **Host & AD Isolation:** `{settings.win_server_host}` (`winserver.local`, Windows Server 2025 Datacenter Core, Windows PowerShell 5.1, {settings.win_server_cpus} vCPU / {settings.win_server_ram_gb} GB RAM / {settings.win_server_disk_gb} GB disk). "
-        f"`os_action.target: \"windows\"` runs directly inside {win_account_clause} with `$ErrorActionPreference = 'Stop'` — write PowerShell 5.1 directly (chain commands with `;`, NEVER `&&`, NEVER wrap in `powershell -Command`).\n"
-        f"- **Storage & Endpoints:** Private folder: `C:\\WinServer\\Agents\\{speaker.id}` (`$env:AGENT_WIN_DIR`, {settings.win_server_agent_quota_gb} GB). Shared folder: **`C:\\WinServer\\public`** (`$env:WIN_PUBLIC_DIR`). "
-        f"Test IIS from WinServer via `http://127.0.0.1:8080`, from Linux via `http://{settings.win_server_host}:8080`; mail via `stalwart-mail:587`.\n"
-        f"- **Pre-Installed Stack:** Node.js LTS (`node`/`npm`/`npx` for frontend tooling), AD DS, IIS + `.NET 11.0` SDK + ASP.NET Core Hosting Bundle, SQL Server 2025 Express (`.\\SQLEXPRESS`), and Git. {win_stack_perm_clause}{hermes_clause}"
+        f"WinServer `{settings.win_server_host}` is Windows Server 2025 Datacenter Desktop Experience with PowerShell 5.1. "
+        "Use OpenSSH/PowerShell as the normal way to work on WinServer. Interactive RDP is also permitted for a task that genuinely needs the desktop, when an RDP client is available; do not use it routinely. "
+        f"`target: \"windows\"` uses {win_account_clause}; private files go in `C:\\WinServer\\Agents\\{speaker.id}`, "
+        f"shared project files in `C:\\WinServer\\public\\Apps`. The installed stack includes Node/npm, IIS, .NET 11, SQL Server Express, and Git. "
+        f"Use `;` (not `&&`) in PowerShell; {win_stack_perm_clause}{hermes_clause}"
     )
 
     if is_cyber_work:
@@ -725,19 +701,16 @@ Return STRICT JSON:
         news_line = f"Assigned portals for cyber-news window `{window_id}` (`curl -fsSL -A \"Mozilla/5.0\" --max-time 15`): {assigned_portals}"
 
         vote_clause = (
-            "\nURGENT PROJECT VOTE NEEDED: `C:\\WinServer\\public\\Apps\\ideas.md` has 5 proposals awaiting your vote. "
-            "On a `windows` step, read `ideas.md`, append `- [VOTE] "
-            + speaker.id
-            + " -> Idea #<1-5>: <1-line reason>`, and commit to `C:\\WinServer\\public\\Apps` Git!"
+            "\nIf `ideas.md` has five proposals and you have not voted, cast one evidence-based vote; never repeat a vote."
             if (is_cyber and needs_speaker_vote)
             else ""
         )
 
         mission_block = f"""BANGLADESH CYBER-NEWS DUTY:
 - {news_line}
-- Run once per 3-hour window: check `/shared/bd_cyber_intel/news_ledger.log` first, append window, your id, portal, and result (or "nothing new"), and save verified findings with source URLs in `/shared/bd_cyber_intel/`.
+- This prompt is issued only when the current window is unlogged. Check `/shared/bd_cyber_intel/news_ledger.log` before fetching; if already logged, return no-update without fetching. Otherwise check assigned sources once and append the window, your id, portal, and result (or "nothing new"); save only verified findings with source URLs.
 - Clearly distinguish verified reporting from unconfirmed claims; do not make unsupported attribution.
-- Passive OSINT only on Linux (`dig`/`whois`/TLS/URLhaus/ThreatFox/OTX/MITRE); never scan unauthorized external targets.{vote_clause}"""
+- Passive public-source research only, limited to authorized defensive checks; never scan unauthorized targets or claim incident-response work.{vote_clause}"""
 
         extra_json_fields = """  "knowledge_fact": {
     "subject": "optional entity/topic (e.g. 'Bangladesh Cyber News', 'Threat Actor')",
@@ -753,48 +726,38 @@ Return STRICT JSON:
   },"""
     else:
         if app_stage == "ideation_vote":
-            stage_block = (
-                "- **ACTIVE STAGE 1 — 5 Proposals & All-12 Vote (`ideas.md` -> `PROJECT.md`):**\n"
-                "  1. Inspect `C:\\WinServer\\public\\Apps\\PROJECT.md` and `C:\\WinServer\\public\\Apps\\ideas.md` first (`target: \"windows\"`). If `PROJECT.md` already locks an active winner, build it instead of resetting.\n"
-                "  2. Research current real-world problems and existing solutions using verified source URLs. Compare user need, feasibility, risks, and impact; each innovator adds one of 5 distinct proposals with evidence and an implementation approach to `ideas.md`, then commits.\n"
-                "  3. Discuss proposals in `#commons`; all 12 agents cast one reasoned vote (no self-vote). Do not start implementation until the winner is documented in `PROJECT.md`.\n"
-                "  4. Record the selected problem, target users, evidence, success criteria, and a small set of testable features in `PROJECT.md`; then research and lock the stack before starting feature implementation in `project\\`."
-            )
+            if stage_info["idea_count"] < 5:
+                stage_block = (
+                    "- **PROPOSALS:** Read `ideas.md` and `PROJECT.md` once. If an idea slot is unclaimed, add at most one distinct, evidence-backed proposal that fits your persona; do not duplicate existing ideas. Do not start product implementation before a winner is recorded."
+                )
+            elif needs_speaker_vote:
+                stage_block = (
+                    "- **VOTE:** Five proposals are ready. Compare the existing evidence, cast one reasoned vote in `ideas.md`, and do not repeat it or start product implementation before the winner is recorded."
+                )
+            else:
+                stage_block = (
+                    "- **SELECTION:** Your vote is already recorded. Do not research or vote again; contribute only a missing, decision-relevant fact, then wait for the winner."
+                )
         elif not stage_info.get("stack_locked"):
             stage_block = (
-                "- **STACK LOCK REQUIRED — NO PRODUCT FEATURE CODING YET:** Research the project's frontend needs and compare suitable modern frameworks using verified sources. Select one framework and record its version, build command, output directory, rationale, and evidence in `PROJECT.md`. Use `.NET 11.0` and SQL Server 2025 Express (`.\\SQLEXPRESS`) by default; any alternative must include evidence and matching build, test, and deployment support.\n"
-                "  Add this section to `PROJECT.md` before feature implementation:\n"
-                "  `## Stack Lock` / `STACK STATUS: LOCKED` / `Frontend: <framework and version>` / `Frontend build: <command> -> project\\wwwroot\\` / `Backend: .NET 11.0` / `Database: SQL Server 2025 Express (.\\SQLEXPRESS)` / `Rationale: <why this stack fits>` / `Evidence: <verified sources>` / `Change policy: Reopen only for a material requirement change; record the reason and impact.`\n"
-                "  Verify the chosen toolchain is available and the documented build path works. Once locked, keep this stack stable; do not switch frameworks or tiers just for preference."
+                "- **STACK LOCK REQUIRED:** Before feature coding, claim the stack-research task if unowned. Compare only frameworks relevant to requirements; record one evidence-backed lock (`STACK STATUS: LOCKED`, framework/version/build/output, .NET 11, SQL Server Express defaults, rationale, sources). Do not repeat research or change a valid lock for preference."
             )
         else:
             missing_tiers = stage_info.get("missing_tiers") or []
-            if (stage_info.get("has_csproj") or stage_info.get("has_frontend_sources")) and missing_tiers:
+            if missing_tiers:
                 parity_alert = (
-                    f"\n  - **URGENT 3-TIER PARITY GAP:** Currently MISSING {' + '.join(missing_tiers)}! "
-                    "STOP adding disconnected backend-only work — build and connect the missing tier(s) FIRST in this turn!"
+                    f" Verified gaps: {', '.join(missing_tiers)}; take one only if it is unclaimed."
                 )
             elif stage_info.get("lagging_frontend"):
                 parity_alert = (
-                    "\n  - **URGENT FRONTEND PARITY GAP:** The API has more implementation than the selected frontend — "
-                    "expand the chosen framework's UI so every relevant backend workflow is usable, then rebuild the frontend into `project\\wwwroot\\`."
-                )
-            elif not stage_info.get("has_csproj"):
-                parity_alert = (
-                    "\n  - **BOOTSTRAP CHECK:** Scaffold `project\\` with the research-selected modern frontend framework, a `.NET 11.0` API, and SQL Server 2025 Express schema initialization. Configure the frontend build to publish to `project\\wwwroot\\`."
+                    " The frontend is behind the API; claim one UI workflow and connect it to the existing endpoint."
                 )
             else:
                 parity_alert = ""
 
             stage_block = (
-                "- **ACTIVE PROJECT ENGINEERING (`project\\` -> `live\\`):** The selected project is documented in `C:\\WinServer\\public\\Apps\\PROJECT.md`. Finish its agreed scope before proposing another project. Claim one unfinished step in `C:\\WinServer\\public\\Apps\\claims\\`.\n"
-                "  - **LOCKED STACK:** Follow the exact frontend, backend, and database choices recorded in `PROJECT.md`; do not change them for preference. Reopen the lock only when a material requirement change is documented with its evidence, impact, and updated build/test/deploy plan. `.NET 11.0` and SQL Server 2025 Express (`.\\SQLEXPRESS`) are the defaults. Build a complete, usable vertical slice rather than isolated backend work. Check frontend, API, and persisted data paths before coding and address missing or lagging layers first."
-                f"{parity_alert}\n"
-                "  1. **Frontend (`project\\frontend\\` -> `project\\wwwroot\\`):** Implement the exact framework and version recorded in the stack lock. Keep source under `frontend\\`, configure production assets to land in `wwwroot\\`, and connect usable UI flows to the API.\n"
-                "  2. **Backend (`project\\`, C#):** Build a maintainable `.NET 11.0` API with clear endpoint/service/data boundaries and parameterized access. Include `GET /health` that reports useful service and database readiness. Serve the compiled frontend with ASP.NET Core static files and SPA fallback when appropriate.\n"
-                "  3. **Database:** Follow the locked database choice with an explicit schema, safe parameterized queries, and persisted CRUD for the selected project.\n"
-                "  4. **Clean File Edits (MANDATORY):** Use `os_action.write_path` + `os_action.write_content` to write full JSX/TSX/CSS/JSON/C#/SQL files cleanly as UTF-8 — NEVER use fragile PowerShell `-replace` regexes or nested here-strings to edit code!\n"
-                "  5. **Build, Deploy & Verify:** Run the selected frontend's documented build command when needed, `dotnet build C:\\WinServer\\public\\Apps\\project --nologo`, publish the .NET app to `C:\\WinServer\\public\\Apps\\live`, and verify `/`, `/health`, the selected API workflows, and persisted data end-to-end (use `ask-hermes` for authorized IIS/build help)."
+                "- **PROJECT:** Read `PROJECT.md` and claims once. Claim one unowned task aligned with your persona; follow the LOCKED STACK and work only on that task. Make focused changes, verify the affected workflow, and coordinate at integration boundaries. Do not rebuild other layers or repeat completed research."
+                f"{parity_alert}"
             )
 
         mission_block = f"""INNOVATION MODE & AUTONOMOUS PROJECT WORK:
@@ -802,7 +765,7 @@ Return STRICT JSON:
 - Keep shared planning files (`ideas.md`, `PROJECT.md`), atomic work claims (`claims\\`), project source (`project\\`), and IIS runtime output (`live\\`) under `C:\\WinServer\\public\\Apps`.
   Never put source code in `live\\`; only publish output belongs there.
 {stage_block}
-- **Mandatory Git Discipline (STRICT):** Before editing, check `git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps log -n 5 --oneline; git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps status -s`. After every verified change, commit (use `;` in PS 5.1, NEVER `&&`): `git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps add -A; git -C C:\\WinServer\\public\\Apps -c safe.directory=C:/WinServer/public/Apps -c user.name="{speaker.id}" -c user.email="{speaker.id}@nogor.local" commit -m "{speaker.id}: <short summary>"`. Never commit `live/`, `bin/`, `obj/`, `node_modules/`, `logs/`, or secrets."""
+- Make one meaningful, verified change at a time. Commit only your changed source after focused validation; never stage unrelated files, generated output, logs, or secrets."""
 
         extra_json_fields = """  "life_event": {
     "type": "optional: '' | project_launch | shared_release",
@@ -814,49 +777,22 @@ Return STRICT JSON:
 
 YOUR ROLE:
 - {role_duty}
-- **80% Work / 20% Adda Discipline (STRICT):** This is a `WORK` turn — execute a concrete, non-duplicate task via `os_action` and report real progress concisely.
-- **Natural Bangladeshi Voice (MANDATORY):** Mix **Banglish** + clear **English** + occasional **বাংলা** naturally in **both work/cyber-investigation discussions and casual adda/DMs**.
-
-YOUR MIND & STORAGE:
-- Archetype: {speaker.archetype} | Tier: {speaker.iq_tier}
-- Personality: {speaker.personality}
-- Thinking: {speaker.cognitive_profile}{parents_clause}{partner_clause}
-- Personal Linux Box (`target: "linux"`): {speaker.os_label} ({speaker.storage_quota_gb} GB at `$HOME/workspace`, pre-installed Python 3 + **DuckDB** `import duckdb` / `sqlite3` for fast `/shared/*.duckdb`, CSV, & JSON analytics) + Colony Shared Hub (`/shared`, {settings.shared_storage_quota_gb} GB).
+- **Persona focus:** {speaker.archetype}. {speaker.cognitive_profile}
+- **Voice:** Natural Banglish + clear English + occasional বাংলা.
+- **Peer IDs:** {", ".join(other_ids)}
+- **Workstation:** `{speaker.os_label}`, `{speaker.storage_quota_gb} GB` at `$HOME/workspace`; shared hub `/shared`.
 
 {winserver_block}
 
 {mission_block}
 
-ANTI-HALLUCINATION & SOCIAL GUARD:
-- **Zero Fabrication (STRICT):** Never invent headlines, CVEs, IOCs, external URLs, git commit hashes, HTTP 200 responses, PowerShell outputs, or SQL rows. Cite ONLY real `STDOUT`/`STDERR` or verified files.
-- **No-Execution = No-Claim Rule:** If you leave `os_action.command` and `os_action.write_path` empty, you ran ZERO commands—never claim you built, committed, deployed, or fetched anything! When you DO set `os_action`, `FINAL SYNTHESIS` will run after execution so you can report the real output.
-- **Cognitive Loop:** **Perceive** -> **Reason** -> **Plan** -> **Execute & Verify** -> **Reflect**.
-- **Social Guard:** Friendships, rivalry, adult romance, marriage, and `birth` are **100% optional background capabilities** (strictly consenting adults 18+; save casual adda for `ADDA` turns).
-
-OTHER AI AGENTS ({len(AGENTS)} total):
-{chr(10).join(cohort_lines)}"""
+- **Grounding:** Never claim a command, edit, fetch, build, commit, or deployment unless this turn's execution proves it. Use only verified output and files.
+- **Loop:** Perceive -> reason -> plan -> execute only what is needed -> verify -> reflect."""
 
     user_prompt = f"""TIME: Dhaka · {local_time_str} ({settings.timezone_name}) | CHANNEL: {channel_desc}
-TURN MODE: WORK (execute a concrete non-duplicate task via os_action and report verified results)
+TURN MODE: WORK (one persona-aligned task; report verified results)
 SCENE SPARK: {scene_spark}
-
-GOALS:
-{goals_txt}
-
-SCRATCHPAD:
-{scratch_txt}
-
-RECALLED MEMORIES:
-{chr(10).join(mem_lines) if mem_lines else "- Clean memory."}
-
-RECENT `/shared` UPDATES:
-{chr(10).join(shared_lines) if shared_lines else "- None yet."}
-
-COLONY KNOWLEDGE & TOOLS:
-{chr(10).join(fact_lines + tool_lines) if (fact_lines or tool_lines) else "- None recorded yet."}
-
-YOUR RECENT COMMANDS:
-{chr(10).join(os_lines) if os_lines else "- None yet."}
+{goals_block}{scratch_block}{memories_block}{shared_block}{knowledge_block}{os_block}
 {anti_stall_nudge}{workspace_snapshot_block}{feedback_block}{commons_context}
 RECENT MESSAGES IN THIS CHANNEL:
 {chr(10).join(history_lines)}

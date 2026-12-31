@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from nogoros.config import settings
+from nogoros.db.ad_credentials import ensure_agent_ad_credentials, get_agent_ad_credential
+from nogoros.db.pool import get_db_backend
 from nogoros.personas import AGENTS, SEED_AGENTS, AgentPersona, get_agent
 
 logger = logging.getLogger(__name__)
@@ -143,10 +145,10 @@ def ensure_windows_lab_directories() -> Path:
     readme = win_dir / "README_WIN2025_LAB.txt"
     if not readme.exists():
         readme.write_text(
-            "=== SHARED HEADLESS WINDOWS SERVER 2025 DATACENTER CORE LAB ===\n"
+            "=== SHARED WINDOWS SERVER 2025 DATACENTER DESKTOP EXPERIENCE LAB ===\n"
             f"Hostname: {settings.win_server_host}\n"
             f"Edition: {settings.win_server_edition}\n"
-            "Mode: Strictly headless CLI/PowerShell (NO Desktop Experience / NO GUI)\n"
+            "Agent access: OpenSSH/PowerShell by default; optional interactive RDP is permitted when a task needs the desktop and an RDP client is available.\n"
             "License: Free 180-day Microsoft Evaluation ($0 cost)\n"
             f"Resources: {settings.win_server_cpus} vCPU | {settings.win_server_ram_gb} GB RAM | "
             f"{settings.win_server_disk_gb} GB thin-provisioned storage ({settings.win_server_agent_quota_gb} GB per agent)\n"
@@ -556,7 +558,7 @@ async def execute_agent_os_command(
             res = {
                 "exit_code": 127,
                 "stdout": "",
-                "stderr": "Windows Server 2025 Core (winserver) is disabled by configuration.",
+                "stderr": "Windows Server 2025 (winserver) is disabled by configuration.",
             }
         elif settings.habitat_mode == "azure_cluster":
             if not _initial_win_sync_done:
@@ -665,6 +667,13 @@ def _ssh_base_args(binary: str = "ssh") -> List[str]:
     return args
 
 
+def _windows_admin_upn() -> str:
+    username = settings.win_server_admin_user
+    if "@" in username:
+        return username
+    return f"{username}@{settings.win_server_ad_domain}"
+
+
 def _is_syncable_shared_file(rel_posix: str, size_bytes: int) -> bool:
     if not rel_posix:
         return False
@@ -743,12 +752,17 @@ async def sync_shared_files_to_windows(rel_paths: List[str]) -> Dict[str, Any]:
         )
         await _exec_azure_windows_powershell(mkdir_ps, agent_id=None)
 
-        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/WinServer/public"
+        remote_prefix = f"{settings.win_server_host}:C:/WinServer/public"
         sem = asyncio.Semaphore(_SHARED_SCP_CONCURRENCY)
 
         async def _push_one(rel: str, fp: Path) -> bool:
             async with sem:
-                scp_args = _ssh_base_args("scp") + [str(fp), f"{remote_prefix}/{rel}"]
+                scp_args = _ssh_base_args("scp") + [
+                    "-o",
+                    f"User={_windows_admin_upn()}",
+                    str(fp),
+                    f"{remote_prefix}/{rel}",
+                ]
                 return await _run_scp(scp_args)
 
         results = await asyncio.gather(*(_push_one(rel, fp) for rel, fp in eligible))
@@ -843,7 +857,7 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
             return {"pulled": 0}
 
         entries = raw if isinstance(raw, list) else ([raw] if isinstance(raw, dict) else [])
-        remote_prefix = f"{settings.win_server_admin_user}@{settings.win_server_host}:C:/WinServer/public"
+        remote_prefix = f"{settings.win_server_host}:C:/WinServer/public"
         remote_apps_rels: set[str] = set()
         pull_targets: List[tuple[str, Path]] = []
 
@@ -880,7 +894,12 @@ async def sync_shared_from_windows() -> Dict[str, Any]:
 
             async def _pull_one(rel: str, local_fp: Path) -> bool:
                 async with sem:
-                    scp_args = _ssh_base_args("scp") + [f"{remote_prefix}/{rel}", str(local_fp)]
+                    scp_args = _ssh_base_args("scp") + [
+                        "-o",
+                        f"User={_windows_admin_upn()}",
+                        f"{remote_prefix}/{rel}",
+                        str(local_fp),
+                    ]
                     return await _run_scp(scp_args)
 
             pull_results = await asyncio.gather(*(_pull_one(r, lfp) for r, lfp in pull_targets))
@@ -918,32 +937,36 @@ async def _exec_admin_windows_script_stdin(
     """
     import base64
 
-    prefix_parts: List[str] = []
+    env_values: Dict[str, str] = {}
     if extra_env_agent:
         safe_extra = re.sub(r"[^a-z0-9_]", "", extra_env_agent.lower())
         if safe_extra:
-            prefix_parts.append(f"$env:NOGOROS_EXTRA_AGENT = '{safe_extra}'")
+            env_values["NOGOROS_EXTRA_AGENT"] = safe_extra
     if extra_env:
         for env_k, env_v in extra_env.items():
-            if re.match(r"^[A-Z_][A-Z0-9_]*$", env_k) and env_v:
-                b64_v = base64.b64encode(str(env_v).encode("utf-8")).decode("ascii")
-                prefix_parts.append(
-                    f"$env:{env_k} = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64_v}'))"
-                )
-    prefix = ("; ".join(prefix_parts) + "; ") if prefix_parts else ""
+            if re.match(r"^[A-Z_][A-Z0-9_]*$", env_k) and env_v is not None:
+                env_values[env_k] = str(env_v)
 
     runner = (
-        f"{prefix}"
         "$ProgressPreference = 'SilentlyContinue'; "
         "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; "
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-        "$sb = [ScriptBlock]::Create([Console]::In.ReadToEnd()); "
+        "$request = [Console]::In.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop; "
+        "foreach ($entry in $request.environment.PSObject.Properties) { "
+        "Set-Item -Path ('Env:' + $entry.Name) -Value ([string]$entry.Value) }; "
+        "$sb = [ScriptBlock]::Create([string]$request.script); "
         "& $sb"
     )
     encoded_runner = base64.b64encode(runner.encode("utf-16le")).decode("ascii")
-    payload = script_text.encode("utf-8")
+    payload = json.dumps(
+        {"environment": env_values, "script": script_text},
+        ensure_ascii=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
     ssh_args = _ssh_base_args("ssh") + [
-        f"{settings.win_server_admin_user}@{settings.win_server_host}",
+        "-l",
+        _windows_admin_upn(),
+        settings.win_server_host,
         "powershell",
         "-NoProfile",
         "-NonInteractive",
@@ -980,6 +1003,11 @@ async def ensure_windows_ad_isolation(extra_agent_id: Optional[str] = None) -> b
     global _win_ad_isolation_done
     if not (settings.habitat_mode == "azure_cluster" and settings.win_server_enabled):
         return True
+    if get_db_backend() != "postgresql_19":
+        raise RuntimeError(
+            "Windows agent AD credentials require the PostgreSQL backend; "
+            "refusing to use ephemeral in-memory credentials."
+        )
 
     async with _win_ad_isolation_lock:
         if _win_ad_isolation_done and not extra_agent_id:
@@ -999,8 +1027,22 @@ async def ensure_windows_ad_isolation(extra_agent_id: Optional[str] = None) -> b
             return False
 
         script_text = script_path.read_text(encoding="utf-8")
+        agent_ids = [agent.id for agent in AGENTS]
+        if extra_agent_id:
+            agent_ids.append(extra_agent_id)
+        credentials = await ensure_agent_ad_credentials(agent_ids)
+        password_map = {
+            agent_id: credential["password"]
+            for agent_id, credential in credentials.items()
+        }
         res = await _exec_admin_windows_script_stdin(
-            script_text, extra_env_agent=extra_agent_id, timeout_sec=120.0
+            script_text,
+            extra_env_agent=extra_agent_id,
+            extra_env={
+                "NOGOROS_AGENT_CREDENTIALS_JSON": json.dumps(password_map, separators=(",", ":")),
+                "NOGOROS_REQUIRE_AD": "true",
+            },
+            timeout_sec=120.0,
         )
         if res.get("exit_code") == 0 and "AD_ISOLATION_AND_PUBLIC_READY" in (res.get("stdout") or ""):
             _win_ad_isolation_done = True
@@ -1103,8 +1145,8 @@ async def _exec_azure_windows_powershell(
     write_content: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Executes non-interactive PowerShell over OpenSSH on headless WinServer.
-    - When agent_id is set: connects STRICTLY as the isolated AD user `<agent_id>@winserver`
+    Executes non-interactive PowerShell over OpenSSH on WinServer.
+    - When agent_id is set: connects STRICTLY as the isolated AD UPN `<agent_id>@<domain>`
       (NEVER as nogoros-admin), enforces the 5 GB personal folder quota, enables fail-fast
       `$ErrorActionPreference = 'Stop'`, and optionally streams `write_content` over stdin
       to `write_path` in the exact same SSH round-trip before running `cmd`.
@@ -1120,7 +1162,6 @@ async def _exec_azure_windows_powershell(
         await ensure_windows_ad_isolation()
         if settings.hermes_enabled:
             await ensure_windows_hermes_agent()
-        ssh_user = safe_id
         quota_bytes = settings.win_server_agent_quota_gb * (1024**3)
         is_cleanup = "1" if (
             cmd and re.search(r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE)
@@ -1163,14 +1204,56 @@ async def _exec_azure_windows_powershell(
         )
     else:
         safe_id = ""
-        ssh_user = settings.win_server_admin_user
         wrapped_cmd = cmd
 
     encoded = base64.b64encode(wrapped_cmd.encode("utf-16le")).decode("ascii")
 
     async def _run_ssh_once() -> Dict[str, Any]:
+        remote_command = (
+            "powershell -NoProfile -NonInteractive -OutputFormat Text "
+            f"-EncodedCommand {encoded}"
+        )
+        if agent_id is not None:
+            import asyncssh
+
+            credential = await get_agent_ad_credential(safe_id)
+            try:
+                async with asyncssh.connect(
+                    settings.win_server_host,
+                    port=settings.win_server_ssh_port,
+                    username=f"{credential['username']}@{settings.win_server_ad_domain}",
+                    password=credential["password"],
+                    client_keys=[],
+                    known_hosts=None,
+                    login_timeout=8,
+                    encoding=None,
+                ) as conn:
+                    result = await asyncio.wait_for(
+                        conn.run(remote_command, input=stdin_bytes, check=False),
+                        timeout=timeout_sec,
+                    )
+                exit_code = result.exit_status
+                stderr = result.stderr.decode("utf-8", errors="replace").strip()
+                if exit_code is None and not stderr:
+                    stderr = "SSH command completed without an exit status."
+                return {
+                    "exit_code": int(exit_code) if exit_code is not None else 255,
+                    "stdout": result.stdout.decode("utf-8", errors="replace").strip(),
+                    "stderr": stderr,
+                }
+            except asyncio.TimeoutError:
+                return {
+                    "exit_code": 124,
+                    "stdout": "",
+                    "stderr": f"Windows Server PowerShell command timed out ({int(timeout_sec)}s limit).",
+                }
+            except asyncssh.Error as exc:
+                return {"exit_code": 255, "stdout": "", "stderr": str(exc)}
+
         ssh_args = _ssh_base_args("ssh") + [
-            f"{ssh_user}@{settings.win_server_host}",
+            "-l",
+            _windows_admin_upn(),
+            settings.win_server_host,
             "powershell",
             "-NoProfile",
             "-NonInteractive",
@@ -1537,7 +1620,9 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
             "hostname": settings.win_server_host,
             "edition": settings.win_server_edition,
             "os": "windows",
-            "headless": True,
+            "headless": False,
+            "desktop_experience": True,
+            "agent_access": "ssh",
             "hermes_copilot_enabled": settings.hermes_enabled,
             "hermes_gateway_port": settings.hermes_gateway_port,
             "license": "Free 180-day Microsoft Evaluation ($0)",

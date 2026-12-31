@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS agents (
   os                TEXT NOT NULL DEFAULT 'linux',
   os_label          TEXT NOT NULL DEFAULT 'Ubuntu 24.04 LTS (root)',
   storage_quota_gb  SMALLINT NOT NULL DEFAULT 2,
-  iq_tier           TEXT NOT NULL DEFAULT 'Autonomous Mind',
+  iq_tier           TEXT NOT NULL DEFAULT '',
   smartness_score   REAL NOT NULL DEFAULT 8.5,
   archetype         TEXT NOT NULL DEFAULT '',
   partner_id        TEXT DEFAULT NULL,
@@ -39,6 +39,14 @@ CREATE TABLE IF NOT EXISTS agents (
   long_term_goals   JSONB NOT NULL DEFAULT '[]'::jsonb,
   scratchpad        TEXT NOT NULL DEFAULT '',
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- AD passwords are encrypted by the application before persistence.
+CREATE TABLE IF NOT EXISTS agent_ad_credentials (
+  agent_id          TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+  ad_username       TEXT NOT NULL,
+  encrypted_password TEXT NOT NULL,
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

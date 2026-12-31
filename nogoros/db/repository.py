@@ -63,7 +63,7 @@ def _row_to_persona(row: Dict[str, Any]) -> AgentPersona:
         os=row.get("os", "linux"),
         os_label=row.get("os_label", "Ubuntu 24.04 LTS (root)"),
         storage_quota_gb=int(row.get("storage_quota_gb", settings.agent_storage_quota_gb)),
-        iq_tier=row.get("iq_tier", "Autonomous Mind"),
+        iq_tier=row.get("iq_tier", ""),
         smartness_score=float(row.get("smartness_score", 8.5)),
         archetype=row.get("archetype", ""),
         partner_id=row.get("partner_id"),
@@ -171,47 +171,45 @@ async def initialize_repository() -> dict:
                 for a in SEED_AGENTS:
                     await _insert_agent_pg(conn, a)
             else:
-                # Ensure founding agents use their unique /static/avatars/<id>.svg portraits
-                # and sync updated role definitions without touching generated children.
+                # Sync founding persona profiles while preserving relationship and memory state.
                 for a in SEED_AGENTS:
                     await conn.execute(
                         """
                         UPDATE agents
-                        SET storage_quota_gb = $2,
+                        SET name = $2,
+                            gender = $3,
+                            age = $4,
+                            is_teen = $5,
+                            os = $6,
+                            os_label = $7,
+                            storage_quota_gb = $8,
+                            archetype = $9,
+                            iq_tier = $10,
+                            smartness_score = $11,
+                            personality = $12,
+                            cognitive_profile = $13,
                             avatar = CASE
-                              WHEN avatar IS NULL OR avatar NOT LIKE '/static/avatars/%' THEN $3
+                              WHEN avatar IS NULL OR avatar NOT LIKE '/static/avatars/%' THEN $14
                               ELSE avatar
                             END,
-                            updated_at = NOW()
-                        WHERE id = $1 AND (storage_quota_gb <> $2 OR avatar IS NULL OR avatar NOT LIKE '/static/avatars/%')
-                        """,
-                        a.id,
-                        int(settings.agent_storage_quota_gb),
-                        a.avatar,
-                    )
-                    await conn.execute(
-                        """
-                        UPDATE agents
-                        SET age = $2,
-                            is_teen = $3,
-                            archetype = $4,
-                            iq_tier = $5,
-                            smartness_score = $6,
-                            personality = $7,
-                            cognitive_profile = $8,
                             updated_at = NOW()
                         WHERE id = $1
                         """,
                         a.id,
+                        a.name,
+                        a.gender,
                         int(a.age),
                         bool(a.is_teen),
+                        a.os,
+                        a.os_label,
+                        int(settings.agent_storage_quota_gb),
                         a.archetype,
                         a.iq_tier,
                         float(a.smartness_score),
                         a.personality,
                         a.cognitive_profile,
+                        a.avatar,
                     )
-
             rows = await conn.fetch("SELECT * FROM agents ORDER BY generation ASC, created_at ASC, id ASC")
             personas = [_row_to_persona(_serialize_row(r)) for r in rows]
             sync_runtime_agents(personas)
@@ -256,11 +254,15 @@ async def initialize_repository() -> dict:
         else:
             for a in SEED_AGENTS:
                 if a.id in _mem.agents:
-                    _mem.agents[a.id]["storage_quota_gb"] = int(settings.agent_storage_quota_gb)
                     _mem.agents[a.id].update(
                         {
+                            "name": a.name,
+                            "gender": a.gender,
                             "age": int(a.age),
                             "is_teen": bool(a.is_teen),
+                            "os": a.os,
+                            "os_label": a.os_label,
+                            "storage_quota_gb": int(settings.agent_storage_quota_gb),
                             "archetype": a.archetype,
                             "iq_tier": a.iq_tier,
                             "smartness_score": float(a.smartness_score),
