@@ -674,6 +674,49 @@ def _windows_admin_upn() -> str:
     return f"{username}@{settings.win_server_ad_domain}"
 
 
+async def _run_asyncssh_password(
+    username: str,
+    password: str,
+    remote_command: str,
+    stdin_bytes: Optional[bytes] = None,
+    timeout_sec: float = 75.0,
+) -> Dict[str, Any]:
+    import asyncssh
+
+    try:
+        async with asyncssh.connect(
+            settings.win_server_host,
+            port=settings.win_server_ssh_port,
+            username=username,
+            password=password,
+            client_keys=[],
+            known_hosts=None,
+            login_timeout=8,
+            encoding=None,
+        ) as conn:
+            result = await asyncio.wait_for(
+                conn.run(remote_command, input=stdin_bytes, check=False),
+                timeout=timeout_sec,
+            )
+        exit_code = result.exit_status
+        stderr = result.stderr.decode("utf-8", errors="replace").strip()
+        if exit_code is None and not stderr:
+            stderr = "SSH command completed without an exit status."
+        return {
+            "exit_code": int(exit_code) if exit_code is not None else 255,
+            "stdout": result.stdout.decode("utf-8", errors="replace").strip(),
+            "stderr": stderr,
+        }
+    except asyncio.TimeoutError:
+        return {
+            "exit_code": 124,
+            "stdout": "",
+            "stderr": f"Windows Server PowerShell command timed out ({int(timeout_sec)}s limit).",
+        }
+    except asyncssh.Error as exc:
+        return {"exit_code": 255, "stdout": "", "stderr": str(exc)}
+
+
 def _is_syncable_shared_file(rel_posix: str, size_bytes: int) -> bool:
     if not rel_posix:
         return False
@@ -963,6 +1006,18 @@ async def _exec_admin_windows_script_stdin(
         ensure_ascii=True,
         separators=(",", ":"),
     ).encode("utf-8")
+    if settings.win_server_admin_password:
+        remote_command = (
+            "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass "
+            f"-OutputFormat Text -EncodedCommand {encoded_runner}"
+        )
+        return await _run_asyncssh_password(
+            username=_windows_admin_upn(),
+            password=settings.win_server_admin_password,
+            remote_command=remote_command,
+            stdin_bytes=payload,
+            timeout_sec=timeout_sec,
+        )
     ssh_args = _ssh_base_args("ssh") + [
         "-l",
         _windows_admin_upn(),
@@ -1154,6 +1209,9 @@ async def _exec_azure_windows_powershell(
     """
     import base64
 
+    if "ask-hermes" in cmd.lower() and timeout_sec < 180.0:
+        timeout_sec = 180.0
+
     stdin_bytes: Optional[bytes] = None
     if agent_id is not None:
         safe_id = re.sub(r"[^a-z0-9_]", "", str(agent_id).lower())
@@ -1214,41 +1272,23 @@ async def _exec_azure_windows_powershell(
             f"-EncodedCommand {encoded}"
         )
         if agent_id is not None:
-            import asyncssh
-
             credential = await get_agent_ad_credential(safe_id)
-            try:
-                async with asyncssh.connect(
-                    settings.win_server_host,
-                    port=settings.win_server_ssh_port,
-                    username=f"{credential['username']}@{settings.win_server_ad_domain}",
-                    password=credential["password"],
-                    client_keys=[],
-                    known_hosts=None,
-                    login_timeout=8,
-                    encoding=None,
-                ) as conn:
-                    result = await asyncio.wait_for(
-                        conn.run(remote_command, input=stdin_bytes, check=False),
-                        timeout=timeout_sec,
-                    )
-                exit_code = result.exit_status
-                stderr = result.stderr.decode("utf-8", errors="replace").strip()
-                if exit_code is None and not stderr:
-                    stderr = "SSH command completed without an exit status."
-                return {
-                    "exit_code": int(exit_code) if exit_code is not None else 255,
-                    "stdout": result.stdout.decode("utf-8", errors="replace").strip(),
-                    "stderr": stderr,
-                }
-            except asyncio.TimeoutError:
-                return {
-                    "exit_code": 124,
-                    "stdout": "",
-                    "stderr": f"Windows Server PowerShell command timed out ({int(timeout_sec)}s limit).",
-                }
-            except asyncssh.Error as exc:
-                return {"exit_code": 255, "stdout": "", "stderr": str(exc)}
+            return await _run_asyncssh_password(
+                username=f"{credential['username']}@{settings.win_server_ad_domain}",
+                password=credential["password"],
+                remote_command=remote_command,
+                stdin_bytes=stdin_bytes,
+                timeout_sec=timeout_sec,
+            )
+
+        if settings.win_server_admin_password:
+            return await _run_asyncssh_password(
+                username=_windows_admin_upn(),
+                password=settings.win_server_admin_password,
+                remote_command=remote_command,
+                stdin_bytes=stdin_bytes,
+                timeout_sec=timeout_sec,
+            )
 
         ssh_args = _ssh_base_args("ssh") + [
             "-l",

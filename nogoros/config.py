@@ -122,6 +122,7 @@ class AppConfig:
     win_server_winrm_port: int = int(os.getenv("WIN_SERVER_WINRM_PORT", "5985"))
     win_server_ad_domain: str = os.getenv("WIN_SERVER_AD_DOMAIN", "nogoros.local").strip()
     win_server_admin_user: str = os.getenv("WIN_SERVER_ADMIN_USER", "nogoros-admin").strip()
+    win_server_admin_password: str = os.getenv("WIN_SERVER_ADMIN_PASSWORD", "").strip() or os.getenv("PASSWORD", "").strip()
     win_server_ssh_key_path: str = os.getenv("WIN_SERVER_SSH_KEY_PATH", "").strip()
     agent_ad_credential_key: str = os.getenv("AGENT_AD_CREDENTIAL_KEY", "").strip()
     win_server_cpus: int = int(os.getenv("WIN_SERVER_CPUS", "3"))
