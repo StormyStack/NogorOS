@@ -665,14 +665,16 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertEqual(wl["quota_gb"], 80)
         self.assertEqual(drives["shared_lan"]["quota_gb"], 5)
 
-    def test_windows_desktop_rdp_is_loopback_only_and_agents_remain_ssh_only(self) -> None:
+    def test_windows_desktop_rdp_is_container_only_and_agents_remain_ssh_only(self) -> None:
         compose = (settings.root_dir / "compose.yml").read_text(encoding="utf-8")
         bootstrap = (
             settings.root_dir / "infra" / "windows-server" / "bootstrap-server-core.ps1"
         ).read_text(encoding="utf-8")
         self.assertIn('EDITION: "Datacenter Evaluation"', compose)
         self.assertNotIn("WINDOWS_CORE", compose)
-        self.assertIn('"127.0.0.1:13389:3389/tcp"', compose)
+        self.assertIn('expose:\n      - "3389/tcp"', compose)
+        self.assertNotIn("13389:3389", compose)
+        self.assertNotIn('"8006:', compose)
         self.assertIn("-Name fDenyTSConnections -Value 0", bootstrap)
         self.assertIn('Get-NetFirewallRule -DisplayGroup "Remote Desktop"', bootstrap)
 

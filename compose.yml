@@ -260,7 +260,7 @@ services:
 
   # ==========================================================================
   # 5. SHARED WINDOWS SERVER 2025 DATACENTER DESKTOP EXPERIENCE
-  #    Agents use SSH/PowerShell only; operator RDP is bound to host loopback.
+  #    Agents use SSH/PowerShell only; operator reaches container RDP through SSH tunneling.
   #    General-purpose Windows Server (WinServer) reachable by all 12 AI agents on habitat_lan_net
   # ==========================================================================
   winserver:
@@ -285,8 +285,8 @@ services:
       - /dev/net/tun
     cap_add:
       - NET_ADMIN
-    ports:
-      - "127.0.0.1:13389:3389/tcp"
+    expose:
+      - "3389/tcp"
     cpus: ${WIN_SERVER_CPUS:-3}
     mem_limit: ${WIN_SERVER_RAM_LIMIT:-7g}
     volumes:

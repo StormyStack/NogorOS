@@ -1,6 +1,6 @@
 ﻿# ============================================================================
 # NogorOS — Windows Server 2025 Datacenter Desktop Experience Bootstrap
-# Agents use OpenSSH/PowerShell; operator RDP is published on host loopback only.
+# Agents use OpenSSH/PowerShell; operator RDP is reached through SSH tunneling to container port 3389.
 # Enables OpenSSH Server, owner RDP, WinRM/PowerShell Remoting & C:\WinServer\ structure.
 # ============================================================================
 $ErrorActionPreference = "Continue"
@@ -118,5 +118,5 @@ if (Test-Path "C:\OEM\setup-hermes-agent.ps1") {
     & "C:\OEM\setup-hermes-agent.ps1"
 }
 
-Write-Output "READY: WinServer (Windows Server 2025 Datacenter Desktop Experience; agents use SSH/PowerShell; operator RDP via host loopback)"
+Write-Output "READY: WinServer (Windows Server 2025 Datacenter Desktop Experience; agents use SSH/PowerShell; operator RDP via SSH tunnel to container port 3389)"
 Write-Output "Roles available for unattended CLI install: AD-Domain-Services, DNS, AD-Certificate, Web-Server (IIS), SQL Server Express, Exchange Server (Eval), FS-FileServer (SMB), Sysmon"

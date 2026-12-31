@@ -136,7 +136,7 @@ powershell -ExecutionPolicy Bypass -File C:\OEM\restore-server-core.ps1 -BackupZ
 ```
 Automatically restores `C:\WinServer` + `Apps\.git` history, AD DS OUs/users, IIS configs, SQL Express `.bak` databases, re-applies AD/NTFS/SQL isolation, and republishes the selected project to `live` (`:8080`).
 
-New deployments use Desktop Experience. Agents still access Windows only through OpenSSH/PowerShell; RDP is for the operator and is published on host loopback port `13389` (remote operator access should use an SSH tunnel). Existing Server Core data disks are not converted or deleted automatically; back up existing state before provisioning a fresh Desktop Experience disk.
+New deployments use Desktop Experience. Agents still access Windows only through OpenSSH/PowerShell; operator RDP is available only on the container's `3389/tcp` port, not published on the VM host. From the operator device, create an SSH tunnel with `ssh -i ~/Downloads/dev-test_key.pem -L 13389:172.29.0.100:3389 azureuser@<VM IP>`, then connect Remote Desktop or Windows App to `127.0.0.1:13389`. No browser-based RDP endpoint is exposed. Existing Server Core data disks are not converted or deleted automatically; back up existing state before provisioning a fresh Desktop Experience disk.
 
 ---
 
