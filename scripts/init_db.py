@@ -48,7 +48,7 @@ async def drop_legacy_tables_if_pg() -> None:
               lexicon, grammar_rules, hamza_chats, hamza_reports,
               mail_accounts, relationship_memories, agent_tools, knowledge_facts,
               shared_file_events, life_events, agent_memories,
-              messages, os_command_logs, relationships, channels, agents, settings
+              messages, os_command_logs, relationships, channels, agent_ad_credentials, agents, settings
             CASCADE;
             """
         )

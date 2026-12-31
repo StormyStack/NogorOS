@@ -151,7 +151,7 @@ async def reset_repository_state() -> dict:
                 TRUNCATE hamza_chats, hamza_reports, mail_accounts, shared_file_events, life_events,
                          relationship_memories, agent_tools, knowledge_facts,
                          agent_memories, messages, os_command_logs, relationships,
-                         channels, agents, settings
+                         channels, agent_ad_credentials, agents, settings
                 RESTART IDENTITY CASCADE
                 """
             )

@@ -257,7 +257,7 @@ try {
         Restart-AfterStage "AD DS forest promotion"
     }
     if ($domain.DNSRoot -ine $config["NOGOROS_AD_DOMAIN"]) {
-        throw "Existing AD domain '$($domain.DNSRoot)' does not match configured domain '$($config['NOGOROS_AD_DOMAIN'])."
+        throw "Existing AD domain '$($domain.DNSRoot)' does not match configured domain '$($config['NOGOROS_AD_DOMAIN'])'."
     }
     Ensure-DomainAccounts -Configuration $config -DomainName $domain.DNSRoot
 
@@ -373,7 +373,7 @@ try {
             }
             if (
                 $scriptName -eq "isolate-ad-and-public.ps1" -and
-                $scriptOutput -notcontains "AD_ISOLATION_AND_PUBLIC_READY"
+                -not ($scriptOutput -match "AD_ISOLATION_AND_PUBLIC_READY")
             ) {
                 throw "AD isolation script did not report its completion marker."
             }
