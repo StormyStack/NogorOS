@@ -97,12 +97,11 @@ class TestNogorOSArchitecture(unittest.TestCase):
         )
         combined = (prompts["system_prompt"] + "\n" + prompts["user_prompt"]).lower()
 
-        # Strict AI identity, dual-track roles (innovators + cyber leads), Banglish voice, WinServer & unforced social
+        # Strict AI identity, project roles plus Shuvo's cyber-news duty, Banglish voice, WinServer & unforced social
         self.assertIn("never biological humans", combined)
         self.assertIn("autonomous ai innovator", combined)
         self.assertIn("innovation mode", combined)
         self.assertIn("autonomous project work", combined)
-        self.assertIn("incident mode", combined)
         self.assertIn("banglish", combined)
         self.assertIn("বাংলা", combined)
         self.assertIn("both work/cyber-investigation discussions and casual adda/dms", combined)
@@ -114,7 +113,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIn("c:\\winserver\\agents\\", combined)
         self.assertIn('"target": "linux | windows', combined)
 
-        # Cyber lead role check (Shuvo) + final_synthesis mode
+        # Shuvo's cyber-news role + final_synthesis mode
         shuvo = get_agent("shuvo")
         assert shuvo is not None
         shuvo_prompts = build_resident_prompts(
@@ -143,6 +142,41 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIn("autonomous ai cybersecurity investigator", shuvo_combined)
         self.assertIn("full-time cyber", shuvo_combined)
         self.assertIn("final synthesis for this turn", shuvo_combined)
+
+        shuvo_news_prompts = build_resident_prompts(
+            speaker=shuvo,
+            channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
+            scene_spark="Bangladesh Cyber News",
+            recent_messages=[],
+            commons_digest=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[],
+            shared_updates=[],
+            recent_life_events=[],
+        )
+        shuvo_news = (shuvo_news_prompts["system_prompt"] + "\n" + shuvo_news_prompts["user_prompt"]).lower()
+        self.assertIn("bangladesh cyber-news duty", shuvo_news)
+        self.assertIn("/shared/bd_cyber_intel/news_ledger.log", shuvo_news)
+
+        jannat = get_agent("jannat")
+        assert jannat is not None
+        jannat_prompts = build_resident_prompts(
+            speaker=jannat,
+            channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
+            scene_spark="Research-led project engineering",
+            recent_messages=[],
+            commons_digest=[],
+            recalled_memories=[],
+            relationships=[],
+            recent_own_os_logs=[],
+            shared_updates=[],
+            recent_life_events=[],
+        )
+        jannat_combined = (jannat_prompts["system_prompt"] + "\n" + jannat_prompts["user_prompt"]).lower()
+        self.assertIn("autonomous ai innovator", jannat_combined)
+        self.assertNotIn("autonomous ai cybersecurity investigator", jannat_combined)
+        self.assertNotIn("bangladesh cyber-news duty", jannat_combined)
 
         # Strict observer air-gap
         self.assertNotIn("hamza", combined)
