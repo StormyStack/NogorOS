@@ -882,15 +882,26 @@ if (Test-Path (Join-Path $PublicApps ".git")) {
 }
 
 # ----------------------------------------------------------------------------
-# 6. Publish Universal `ask-hermes` CLI for All 12 Agents (Windows PATH + public\bin)
+# 6. Publish Universal `ask-guardian` CLI + Official `hermes` CLI for All 12 Agents
 # ----------------------------------------------------------------------------
-Write-Output "[6/7] Installing universal ask-hermes CLI helper into C:\WinServer\public\bin & Windows PATH..."
+Write-Output "[6/7] Installing universal ask-guardian CLI helper & official hermes-agent CLI..."
 
-$askHermesPs1 = Join-Path $PublicBinDir "ask-hermes.ps1"
-$askHermesCmd = Join-Path $PublicBinDir "ask-hermes.cmd"
-$sysShimCmd   = Join-Path $env:SystemRoot "System32\ask-hermes.cmd"
+$askGuardianPs1 = Join-Path $PublicBinDir "ask-guardian.ps1"
+$askGuardianCmd = Join-Path $PublicBinDir "ask-guardian.cmd"
+$sysShimCmd     = Join-Path $env:SystemRoot "System32\ask-guardian.cmd"
 
-$askHermesBody = @'
+# Remove legacy ask-hermes shims if present
+foreach ($legacyShim in @(
+    (Join-Path $PublicBinDir "ask-hermes.ps1"),
+    (Join-Path $PublicBinDir "ask-hermes.cmd"),
+    (Join-Path $env:SystemRoot "System32\ask-hermes.cmd")
+)) {
+    if (Test-Path -LiteralPath $legacyShim) {
+        Remove-Item -LiteralPath $legacyShim -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$askGuardianBody = @'
 param(
     [Parameter(ValueFromRemainingArguments=$true)]
     [string[]]$PromptParts
@@ -903,7 +914,7 @@ if (-not $prompt -and [Console]::IsInputRedirected) {
     $prompt = ([Console]::In.ReadToEnd()).Trim()
 }
 if (-not $prompt) {
-    Write-Output "Usage: ask-hermes `"<describe IIS / .NET 11 / SQL Express / EventLog / WinServer admin task>`""
+    Write-Output "Usage: ask-guardian `"<describe IIS / .NET 11 / SQL Express / EventLog / WinServer admin task>`""
     exit 1
 }
 
@@ -961,11 +972,21 @@ try {
     exit 1
 }
 '@
-[System.IO.File]::WriteAllText($askHermesPs1, $askHermesBody, $Utf8NoBom)
+[System.IO.File]::WriteAllText($askGuardianPs1, $askGuardianBody, $Utf8NoBom)
 
-$cmdWrapper = "@echo off`r`npowershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"C:\WinServer\public\bin\ask-hermes.ps1`" %*`r`n"
-[System.IO.File]::WriteAllText($askHermesCmd, $cmdWrapper, $AsciiNoBom)
+$cmdWrapper = "@echo off`r`npowershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"C:\WinServer\public\bin\ask-guardian.ps1`" %*`r`n"
+[System.IO.File]::WriteAllText($askGuardianCmd, $cmdWrapper, $AsciiNoBom)
 [System.IO.File]::WriteAllText($sysShimCmd, $cmdWrapper, $AsciiNoBom)
+
+# Install official hermes-agent CLI (hermesagent.com) so residents can also invoke `hermes` directly
+if (-not (Get-Command hermes -ErrorAction SilentlyContinue)) {
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-Expression (Invoke-RestMethod -Uri "https://hermesagent.com/install.ps1" -UseBasicParsing)
+    } catch {
+        Write-Output "Official hermes-agent CLI install warning: $($_.Exception.Message)"
+    }
+}
 
 # Ensure C:\WinServer\public\bin is in Machine PATH for all SSH sessions
 $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
