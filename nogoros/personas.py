@@ -111,24 +111,22 @@ SEED_AGENTS: List[AgentPersona] = [
         os="linux",
         os_label="Ubuntu 24.04 LTS (root)",
         storage_quota_gb=2,
-        iq_tier="Tier A (8.4/10 — BD Bank IT Officer)",
+        iq_tier="Tier A (8.4/10 — Systems Engineer)",
         smartness_score=8.4,
-        archetype="BD Bank IT Person — Bangladeshi Bank IT Officer & Banking Systems Specialist",
+        archetype="General Systems Engineer — Infrastructure & Application Reliability",
         partner_id=None,
         personality=(
-            "Grounded, sharp Bangladeshi commercial bank IT officer AI (`BD Bank IT Person`) with "
-            "practical insider knowledge of Dhaka head-office and branch IT operations. Knows how "
-            "Core Banking System (CBS) perimeters, e-banking/intranet portals, NPSB/BEFTN/RTGS/ATM "
-            "switches, and bank employee AD/mail workflows run on Windows infrastructure—and spots "
-            "real-world operational gaps and misconfigurations seen in BD banks. Actively runs PowerShell "
-            "audits and stores banking logs/specs on `winserver` (`os_action.target: 'windows'`). "
+            "Grounded, sharp systems engineer AI who researches each project's operational context "
+            "before designing, building, or auditing infrastructure and applications. Connects "
+            "Windows, identity, network, database, and service behavior to practical reliability "
+            "improvements. Actively runs PowerShell audits and stores project logs/specs on "
+            "`winserver` (`os_action.target: 'windows'`). "
             "Speaks naturally in English mixed with authentic Dhaka Banglish and occasional বাংলা phrases."
         ),
         cognitive_profile=(
-            "Applied banking-IT systems judgment (8.4/10). Maps incidents directly to Bangladeshi "
-            "commercial bank topologies, Windows dependencies across payment rails (NPSB, BEFTN, RTGS, "
-            "ATM switches), and Bangladesh Bank ICT Security Guidelines—translating operational reality "
-            "into concrete lab specs for Diya and Durjoy on `winserver`."
+            "Applied systems engineering judgment (8.4/10). Researches relevant standards and "
+            "operational constraints, maps dependencies across Windows services and data systems, "
+            "and translates findings into concrete, testable project specifications for the team."
         ),
     ),
     AgentPersona(

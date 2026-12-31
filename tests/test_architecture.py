@@ -101,7 +101,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertIn("never biological humans", combined)
         self.assertIn("autonomous ai innovator", combined)
         self.assertIn("innovation mode", combined)
-        self.assertIn("colony app mode", combined)
+        self.assertIn("autonomous project work", combined)
         self.assertIn("incident mode", combined)
         self.assertIn("banglish", combined)
         self.assertIn("বাংলা", combined)
@@ -532,7 +532,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
             self.assertIn("Exchange", diya.archetype)
             self.assertIn("IIS", durjoy.archetype)
             self.assertIn("SQL Server Express", durjoy.archetype)
-            self.assertIn("BD Bank IT Person", masfi.archetype)
+            self.assertIn("General Systems Engineer", masfi.archetype)
 
             # Simulate stale DB rows and confirm initialize_repository() auto-syncs updated roles
             _mem.agents["diya"]["archetype"] = "OLD_ARCHETYPE"
@@ -541,7 +541,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
             await initialize_repository()
             self.assertIn("Windows Server 2025", get_agent("diya").archetype)
             self.assertIn("IIS", get_agent("durjoy").archetype)
-            self.assertIn("BD Bank IT Person", get_agent("masfi").archetype)
+            self.assertIn("General Systems Engineer", get_agent("masfi").archetype)
 
         asyncio.run(_check())
 
@@ -920,7 +920,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
         )
         self.assertIsNone(
             _validate_write_path_safety(
-                diya, r"C:\WinServer\public\Apps\ColonyApp\Program.cs", "class Ok {}", target="windows"
+                diya, r"C:\WinServer\public\Apps\project\Program.cs", "class Ok {}", target="windows"
             )
         )
 
@@ -972,19 +972,19 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertNotEqual(res_fail["exit_code"], 0)
         self.assertNotIn("AFTER_ERR", res_fail["stdout"])
 
-    def test_stage2_equal_three_tier_priority_and_parity_alerts(self) -> None:
+    def test_project_tiers_allow_research_selected_frontends_and_report_parity(self) -> None:
         import tempfile
         from pathlib import Path
         from unittest.mock import patch
 
         from nogoros.config import settings
-        from nogoros.engine.cognition_engine import detect_colony_stage
+        from nogoros.engine.cognition_engine import detect_project_stage
 
         sourav = get_agent("sourav")
         assert sourav is not None
         common_kwargs = dict(
             channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
-            scene_spark="Colony App Full-Stack 3-Tier Engineering",
+            scene_spark="Research-led project engineering",
             recent_messages=[],
             commons_digest=[],
             recalled_memories=[],
@@ -996,36 +996,59 @@ class TestNogorOSArchitecture(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             hab_root = Path(tmp) / "habitat"
-            colony_dir = hab_root / "shared" / "Apps" / "ColonyApp"
-            colony_dir.mkdir(parents=True, exist_ok=True)
+            project_dir = hab_root / "shared" / "Apps" / "project"
+            project_dir.mkdir(parents=True, exist_ok=True)
             (hab_root / "shared" / "Apps" / "PROJECT.md").write_text(
                 "# KyaApi\nSTATUS: WINNER_LOCKED\n" + ("Full 3-tier spec. " * 12),
                 encoding="utf-8",
             )
             # Backend + DB exist, but wwwroot/index.html is missing (the backend-only trap)
-            (colony_dir / "KyaApi.csproj").write_text("<Project Sdk=\"Microsoft.NET.Sdk.Web\" />", encoding="utf-8")
-            (colony_dir / "Program.cs").write_text("var app = WebApplication.Create(); app.Run();", encoding="utf-8")
-            (colony_dir / "KyaController.cs").write_text(
+            (project_dir / "KyaApi.csproj").write_text("<Project Sdk=\"Microsoft.NET.Sdk.Web\" />", encoding="utf-8")
+            (project_dir / "Program.cs").write_text("var app = WebApplication.Create(); app.Run();", encoding="utf-8")
+            (project_dir / "KyaController.cs").write_text(
                 "using Microsoft.Data.SqlClient; public class KyaController {}",
                 encoding="utf-8",
             )
 
             with patch.object(settings, "habitat_storage_root", hab_root):
-                st_missing_fe = detect_colony_stage("sourav")
+                st_missing_fe = detect_project_stage("sourav")
                 self.assertEqual(st_missing_fe["app_stage"], "engineering")
                 self.assertTrue(st_missing_fe["has_backend"])
                 self.assertTrue(st_missing_fe["has_db"])
                 self.assertFalse(st_missing_fe["has_frontend"])
+                self.assertFalse(st_missing_fe["stack_locked"])
                 self.assertTrue(any("Frontend" in m for m in st_missing_fe["missing_tiers"]))
 
                 prompts_gap = build_resident_prompts(speaker=sourav, turn_mode="work", **common_kwargs)
                 sys_gap = prompts_gap["system_prompt"]
-                self.assertIn("STRICT MANDATORY TECH STACK & 1:1:1 EQUAL PRIORITY", sys_gap)
-                self.assertIn("URGENT 3-TIER PARITY GAP", sys_gap)
-                self.assertIn("Vite + React", sys_gap)
+                self.assertIn("STACK LOCK REQUIRED", sys_gap)
+                self.assertIn("NO PRODUCT FEATURE CODING YET", sys_gap)
+                self.assertIn("suitable modern framework", sys_gap)
+                self.assertIn("STACK STATUS: LOCKED", sys_gap)
 
-                # Plain vanilla wwwroot/index.html WITHOUT Vite + React in frontend/ is STILL rejected as incomplete!
-                wwwroot = colony_dir / "wwwroot"
+                project_spec = hab_root / "shared" / "Apps" / "PROJECT.md"
+                project_spec.write_text(
+                    "# KyaApi\nSTATUS: WINNER_LOCKED\n"
+                    + ("Full 3-tier spec. " * 12)
+                    + "\n## Stack Lock\nSTACK STATUS: LOCKED\n"
+                    + "Frontend: Vue 3 + Vite\nFrontend build: npm run build -> project/wwwroot/\n"
+                    + "Backend: .NET 11.0\nDatabase: SQL Server 2025 Express (.\\\\SQLEXPRESS)\n"
+                    + "Rationale: Project fit\nEvidence: https://example.com/framework-review\n"
+                    + "Change policy: Reopen only for material requirement changes.\n",
+                    encoding="utf-8",
+                )
+                st_locked_missing_fe = detect_project_stage("sourav")
+                self.assertTrue(st_locked_missing_fe["stack_locked"])
+                self.assertTrue(any("Frontend" in m for m in st_locked_missing_fe["missing_tiers"]))
+                prompts_locked_gap = build_resident_prompts(
+                    speaker=sourav, turn_mode="work", **common_kwargs
+                )
+                self.assertIn("LOCKED STACK", prompts_locked_gap["system_prompt"])
+                self.assertIn("URGENT 3-TIER PARITY GAP", prompts_locked_gap["system_prompt"])
+                self.assertNotIn("STACK LOCK REQUIRED", prompts_locked_gap["system_prompt"])
+
+                # Build output without matching frontend source is still incomplete.
+                wwwroot = project_dir / "wwwroot"
                 wwwroot.mkdir(parents=True, exist_ok=True)
                 (wwwroot / "index.html").write_text(
                     "<!doctype html><html><head><title>Kya</title></head><body>"
@@ -1033,59 +1056,30 @@ class TestNogorOSArchitecture(unittest.TestCase):
                     + "</body></html>",
                     encoding="utf-8",
                 )
-                st_vanilla_only = detect_colony_stage("sourav")
+                st_vanilla_only = detect_project_stage("sourav")
                 self.assertFalse(st_vanilla_only["has_frontend"])
-                self.assertTrue(any("Vite + React" in m for m in st_vanilla_only["missing_tiers"]))
+                self.assertTrue(any("Frontend" in m for m in st_vanilla_only["missing_tiers"]))
 
-                # Once ColonyApp/frontend/ (package.json with vite + react + src/App.jsx) AND built wwwroot exist, parity passes!
-                fe_src = colony_dir / "frontend" / "src"
+                # A research-selected modern framework is accepted when source and deployment output exist.
+                fe_src = project_dir / "frontend" / "src"
                 fe_src.mkdir(parents=True, exist_ok=True)
-                (colony_dir / "frontend" / "package.json").write_text(
-                    '{"name":"colony-ui","dependencies":{"react":"^19.0.0","react-dom":"^19.0.0"},"devDependencies":{"vite":"^6.0.0"}}',
+                (project_dir / "frontend" / "package.json").write_text(
+                    '{"name":"project-ui","scripts":{"build":"vite build"},"dependencies":{"vue":"^3.0.0"},"devDependencies":{"vite":"^6.0.0"}}',
                     encoding="utf-8",
                 )
-                (fe_src / "App.jsx").write_text(
-                    "import React from 'react'; export default function App() { return <div>Kya Vite React Dashboard</div>; }",
+                (fe_src / "App.vue").write_text(
+                    "<template><main>Project dashboard</main></template><script setup>const title = 'Project'</script>",
                     encoding="utf-8",
                 )
-                st_balanced = detect_colony_stage("sourav")
-                self.assertTrue(st_balanced["has_vite_react"])
+                st_balanced = detect_project_stage("sourav")
+                self.assertTrue(st_balanced["has_frontend_sources"])
                 self.assertTrue(st_balanced["has_frontend"])
+                self.assertTrue(st_balanced["stack_locked"])
                 self.assertEqual(st_balanced["missing_tiers"], [])
 
                 prompts_ok = build_resident_prompts(speaker=sourav, turn_mode="work", **common_kwargs)
                 self.assertNotIn("URGENT 3-TIER PARITY GAP", prompts_ok["system_prompt"])
-
-                # Verify permanent BankWeb ban & automatic purge of any legacy BankWeb folder
-                from nogoros.habitat.os_gateway import (
-                    _validate_command_safety,
-                    _validate_write_path_safety,
-                    purge_local_bankweb_artifacts,
-                )
-
-                legacy_bw = hab_root / "shared" / "Apps" / "BankWeb"
-                legacy_bw.mkdir(parents=True, exist_ok=True)
-                (legacy_bw / "old.cs").write_text("class BankWeb {}", encoding="utf-8")
-                removed_cnt = purge_local_bankweb_artifacts()
-                self.assertGreaterEqual(removed_cnt, 1)
-                self.assertFalse(legacy_bw.exists())
-
-                self.assertIsNotNone(
-                    _validate_write_path_safety(
-                        sourav, r"C:\WinServer\public\Apps\BankWeb\Program.cs", "class X {}", target="windows"
-                    )
-                )
-                self.assertIsNotNone(
-                    _validate_command_safety(
-                        sourav, r"dotnet new webapi -o C:\WinServer\public\Apps\BankWeb", target="windows"
-                    )
-                )
-                # Deleting BankWeb IS allowed if an agent cleans up
-                self.assertIsNone(
-                    _validate_command_safety(
-                        sourav, r"Remove-Item -Recurse -Force C:\WinServer\public\Apps\BankWeb", target="windows"
-                    )
-                )
+                self.assertNotIn("STACK LOCK REQUIRED", prompts_ok["system_prompt"])
 
     def test_hermes_privileged_copilot_airgap_and_provisioning(self) -> None:
         from pathlib import Path
@@ -1206,7 +1200,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
         self.assertEqual(len(captured_ssh), 1)
         self.assertIn(f"{settings.win_server_admin_user}@{settings.win_server_host}", captured_ssh[0])
 
-        # 6. Verify PowerShell scripts, CI/CD & pre-commit ACMR hook, static winserver IP, and Linux ask-hermes CLI
+        # 6. Verify PowerShell scripts, CI/CD & generic pre-commit hook, static winserver IP, and Linux ask-hermes CLI
         setup_ps1 = Path("infra/windows-server/setup-hermes-agent.ps1")
         self.assertTrue(setup_ps1.is_file())
         ps_txt = setup_ps1.read_text(encoding="utf-8")
@@ -1221,16 +1215,16 @@ class TestNogorOSArchitecture(unittest.TestCase):
             "hermes_ci.md",
             "HERMES_REVIEW.md",
             "Senior Staff Engineer",
-            "--diff-filter=ACMR",
             "post-commit",
             "ask-hermes.ps1",
             "SOUL.md",
             "HERMES_AGENT_PRIVILEGED_READY",
+            "C:/WinServer/public/Apps/project",
         ):
             self.assertIn(marker, ps_txt)
 
         iso_txt = Path("infra/windows-server/isolate-ad-and-public.ps1").read_text(encoding="utf-8")
-        self.assertIn("--diff-filter=ACMR", iso_txt)
+        self.assertIn("C:/WinServer/public/Apps/project", iso_txt)
         self.assertIn("post-commit", iso_txt)
         self.assertIn("max server memory (MB)', 1024", iso_txt)
 
@@ -1317,14 +1311,14 @@ class TestNogorOSArchitecture(unittest.TestCase):
         nudge_prompts = build_resident_prompts(
             speaker=rifat,
             channel={"id": "commons", "type": "group", "participants": [a.id for a in AGENTS]},
-            scene_spark="Ship Vite React slice",
+            scene_spark="Ship a researched product slice",
             recent_messages=[],
             commons_digest=[],
             recalled_memories=[],
             relationships=[],
             recent_own_os_logs=[
                 {"step_number": 1, "os_type": "windows", "exit_code": 0, "command": "git status -s", "stdout_snippet": "clean", "stderr_snippet": ""},
-                {"step_number": 1, "os_type": "windows", "exit_code": 0, "command": "Get-ChildItem C:\\WinServer\\public\\Apps", "stdout_snippet": "ColonyApp", "stderr_snippet": ""},
+                {"step_number": 1, "os_type": "windows", "exit_code": 0, "command": "Get-ChildItem C:\\WinServer\\public\\Apps", "stdout_snippet": "project", "stderr_snippet": ""},
             ],
             shared_updates=[],
             recent_life_events=[],
@@ -1360,7 +1354,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
                     "reasoning": "Initial plan",
                     "plan": "Register helper and test exit 1",
                     "spoken_text": "Pre-exec text",
-                    "goals_update": ["Ship Vite React dashboard"],
+                    "goals_update": ["Ship the researched frontend dashboard"],
                     "knowledge_fact": {
                         "subject": "Hermes Co-Pilot",
                         "predicate": "listens_on",
@@ -1368,10 +1362,10 @@ class TestNogorOSArchitecture(unittest.TestCase):
                         "category": "infra",
                     },
                     "tool_registration": {
-                        "tool_path": "/shared/vite_check.py",
-                        "name": "Vite Build Checker",
-                        "description": "Verifies Vite React dist",
-                        "usage_example": "python3 /shared/vite_check.py",
+                        "tool_path": "/shared/frontend_check.py",
+                        "name": "Frontend Build Checker",
+                        "description": "Verifies frontend build output",
+                        "usage_example": "python3 /shared/frontend_check.py",
                     },
                     "os_action": {
                         "target": "linux",
@@ -1401,7 +1395,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 facts = await query_knowledge_facts(limit=10)
                 self.assertTrue(any(f["subject"] == "Hermes Co-Pilot" and f["object"] == "winserver:8642" for f in facts))
                 tools = await list_agent_tools(limit=10)
-                self.assertTrue(any(t["tool_path"] == "/shared/vite_check.py" for t in tools))
+                self.assertTrue(any(t["tool_path"] == "/shared/frontend_check.py" for t in tools))
 
         try:
             asyncio.run(_run_turn())
@@ -1446,7 +1440,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
             [
                 {
                     "target_host": "winserver",
-                    "command": "dotnet build ColonyApp",
+                    "command": "dotnet build project",
                     "exit_code": 1,
                     "stdout": "",
                     "stderr": "error CS0103: name 'foo' does not exist",
@@ -1468,7 +1462,7 @@ class TestNogorOSArchitecture(unittest.TestCase):
                 return {
                     "data": {
                         "reasoning": "Ran 0 commands; stating next step plan only",
-                        "spoken_text": "Ami ekhono command run korini — next turn-e ColonyApp Vite build check korbo.",
+                        "spoken_text": "Ami ekhono command run korini — next turn-e frontend build check korbo.",
                         "subtext": "Honest planning",
                         "addressed_to": "",
                     },
@@ -1479,9 +1473,9 @@ class TestNogorOSArchitecture(unittest.TestCase):
             return {
                 "data": {
                     "reasoning": "Speculative bluff without os_action",
-                    "plan": "Check Vite build",
+                    "plan": "Check frontend build",
                     "spoken_text": "Ami git commit kore deployed to IIS :8080 HTTP 200 OK and found https://fake-news.org/attack!",
-                    "memorable_fact": "Deployed ColonyApp to IIS :8080 HTTP 200 OK",
+                    "memorable_fact": "Deployed project to IIS :8080 HTTP 200 OK",
                     "knowledge_fact": {
                         "subject": "Fake Breach",
                         "predicate": "url",

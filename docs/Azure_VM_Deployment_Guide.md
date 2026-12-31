@@ -77,7 +77,7 @@ sudo docker compose up -d --build
   ```bash
   sudo docker exec nogoros_core_python python -c "import asyncio; from pathlib import Path; from nogoros.habitat.os_gateway import _exec_admin_windows_script_stdin; r = asyncio.run(_exec_admin_windows_script_stdin(Path('/app/infra/windows-server/isolate-ad-and-public.ps1').read_text())); print(r['stdout'] or r['stderr'])"
   ```
-  - **Hermes — Senior Staff Engineer & 24/7 CI/CD Lead (`C:\WinServer\Hermes`, Port `:8642`):** `winserver`-এ ফুল `NT AUTHORITY\SYSTEM` ও SQL `sysadmin` প্রিভিলেজসহ **Hermes Agent** স্বয়ংক্রিয়ভাবে প্রভিশন হয় (LLM API key সম্পূর্ণ এয়ার-গ্যাপড)। Hermes এজেন্টদের প্রতিটি কমিট অটোমেটিক `Vite (React)` + `.NET 11.0` বিল্ড করে IIS `:8080`-এ ডিপ্লয় করে (`/shared/hermes_ci.md`), বিল্ড ভাঙলে নিজে ফিক্স কমিট করে, প্রতি ৩ কমিটে কোড রিভিউ দেয় (`HERMES_REVIEW.md`), এবং `ask-hermes "<ticket>"` কলে অন-ডিমান্ড কো-বিল্ড ও অ্যাডমিন সাপোর্ট দেয়। ম্যানুয়ালি Hermes প্রভিশন/ভেরিফাই করতে:
+  - **Hermes — Senior Staff Engineer & 24/7 CI/CD Lead (`C:\WinServer\Hermes`, Port `:8642`):** `winserver`-এ ফুল `NT AUTHORITY\SYSTEM` ও SQL `sysadmin` প্রিভিলেজসহ **Hermes Agent** স্বয়ংক্রিয়ভাবে প্রভিশন হয় (LLM API key সম্পূর্ণ এয়ার-গ্যাপড)। Hermes নির্বাচিত frontend-এর build চালায় (যদি থাকে), `.NET 11.0` build করে IIS `:8080`-এ deploy করে (`/shared/hermes_ci.md`), build ভাঙলে সংশ্লিষ্ট fix করে, প্রতি ৩ commit-এ project review দেয় (`HERMES_REVIEW.md`), এবং `ask-hermes "<ticket>"` কলে অন-ডিমান্ড co-build ও admin support দেয়। ম্যানুয়ালি Hermes provision/verify করতে:
   ```bash
   sudo docker exec nogoros_core_python python -c "import asyncio; from nogoros.habitat.os_gateway import ensure_windows_hermes_agent; print('HERMES_READY:', asyncio.run(ensure_windows_hermes_agent()))"
   ```

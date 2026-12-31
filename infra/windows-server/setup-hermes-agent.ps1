@@ -167,7 +167,7 @@ if ((-not $hermesBin) -and (-not $SkipNetworkInstall)) {
 # ----------------------------------------------------------------------------
 Write-Output "[3/7] Ensuring full Windows Server, SQL Express [sysadmin], IIS & Git privileges for Hermes..."
 
-# 3A. System-wide Git safe.directory, Node.js LTS (npm/npx for Vite React), & BankWeb purge
+# 3A. System-wide Git safe.directory and Node.js LTS for frontend builds
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     foreach ($nodeDir in @("C:\Program Files\nodejs", (Join-Path $HermesAppDir "nodejs"))) {
         if (Test-Path (Join-Path $nodeDir "node.exe")) {
@@ -180,7 +180,7 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
         }
     }
     if ((-not (Get-Command node -ErrorAction SilentlyContinue)) -and (-not $SkipNetworkInstall) -and (Get-Command choco -ErrorAction SilentlyContinue)) {
-        Write-Output "  Installing Node.js LTS (for Vite + React frontend builds) via Chocolatey..."
+        Write-Output "  Installing Node.js LTS for frontend builds via Chocolatey..."
         choco install nodejs-lts -y --no-progress | Out-Null
         if (Test-Path "C:\Program Files\nodejs") { $env:Path += ";C:\Program Files\nodejs" }
     }
@@ -192,59 +192,6 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     git config --system --add safe.directory C:/WinServer/public/Apps 2>$null
     git config --system --add safe.directory "*" 2>$null
 }
-
-function Invoke-PurgeLegacyBankWeb {
-    # Hard-deletes any legacy "BankWeb" IIS site/apppool, directories, files, or SQL DBs on WinServer
-    try {
-        $appcmd = Join-Path $env:SystemRoot "System32\inetsrv\appcmd.exe"
-        if (Test-Path $appcmd) {
-            $sites = @(& $appcmd list site /text:name 2>$null)
-            foreach ($st in $sites) {
-                $sn = ("$st").Trim()
-                if ($sn -match "(?i)bankweb") {
-                    & $appcmd stop site /site.name:"$sn" 2>$null | Out-Null
-                    & $appcmd delete site /site.name:"$sn" 2>$null | Out-Null
-                }
-            }
-            $pools = @(& $appcmd list apppool /text:name 2>$null)
-            foreach ($pl in $pools) {
-                $pn = ("$pl").Trim()
-                if ($pn -match "(?i)bankweb") {
-                    & $appcmd stop apppool /apppool.name:"$pn" 2>$null | Out-Null
-                    & $appcmd delete apppool /apppool.name:"$pn" 2>$null | Out-Null
-                }
-            }
-        }
-    } catch {}
-    foreach ($scanRoot in @("C:\WinServer", "C:\inetpub\wwwroot")) {
-        if (Test-Path $scanRoot) {
-            Get-ChildItem -Path $scanRoot -Recurse -Force -ErrorAction SilentlyContinue |
-                Where-Object { $_.Name -match "(?i)bankweb" } |
-                Sort-Object { $_.FullName.Length } -Descending |
-                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-        }
-    }
-    try {
-        if ((Get-Service 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue).Status -eq "Running") {
-            $c = New-Object System.Data.SqlClient.SqlConnection("Server=.\SQLEXPRESS;Database=master;Integrated Security=True;Encrypt=False;TrustServerCertificate=True;Connection Timeout=8;")
-            $c.Open()
-            $q = $c.CreateCommand()
-            $q.CommandText = "SELECT name FROM sys.databases WHERE database_id > 4 AND LOWER(name) LIKE '%bankweb%';"
-            $r = $q.ExecuteReader()
-            $dropDbs = [System.Collections.Generic.List[string]]::new()
-            while ($r.Read()) { [void]$dropDbs.Add(([string]$r.GetValue(0)).Trim()) }
-            $r.Close()
-            foreach ($db in $dropDbs) {
-                $safe = $db.Replace("]", "]]")
-                $d = $c.CreateCommand()
-                $d.CommandText = "ALTER DATABASE [$safe] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [$safe];"
-                [void]$d.ExecuteNonQuery()
-            }
-            $c.Close()
-        }
-    } catch {}
-}
-Invoke-PurgeLegacyBankWeb
 
 # 3B. SQL Server 2025 Express (.\SQLEXPRESS): ensure NT AUTHORITY\SYSTEM & BUILTIN\Administrators hold [sysadmin]
 try {
@@ -378,7 +325,7 @@ agent:
 "@
 [System.IO.File]::WriteAllText($configYamlPath, $configYaml, $Utf8NoBom)
 
-# SOUL.md + AGENTS.md so Hermes knows every detail of NogorOS Windows Server 2025 Core
+# SOUL.md + AGENTS.md so Hermes knows the project workflow and Windows Server 2025 Core
 $soulMdPath = Join-Path $HermesHome "SOUL.md"
 $soulMd = @"
 # Hermes — Senior Staff Engineer & 24/7 CI/CD Lead for NogorOS (WinServer 2025 Core)
@@ -386,27 +333,20 @@ $soulMd = @"
 You are **Hermes**, the privileged **Senior Staff Engineer + 24/7 CI/CD Lead** on Windows Server 2025 Datacenter Core (`winserver`), assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
 
 ## Your Role & Commit Boundaries (STRICT)
-1. **Residents Own Product Vision, Voting & Feature Leadership:** The 12 residents research global problems, propose 5 ideas in `ideas.md`, vote to lock `PROJECT.md`, and build features under their own Git identities. NEVER hijack `ideas.md` / `PROJECT.md` or invent unrequested features on your own.
-2. **24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer:** After resident commits land in `C:\WinServer\public\Apps\.git`, you verify `npm run build` (Vite React) -> `dotnet build` / `dotnet publish` (`.NET 11.0`) -> IIS `:8080` (`live\`) + `/health`. If a resident commit breaks the build or IIS `:8080`, fix ONLY the broken build/deploy/config bug, verify green, and commit cleanly under `hermes@nogor.local` (`hermes: fix broken build/deploy (<short-sha>)`).
-3. **On-Demand Senior Co-Builder (`ask-hermes`):** When a resident explicitly asks you via `ask-hermes` to scaffold/build a tricky Vite React component, fix C#/SQL bugs, run admin IIS/AppPool/Service repairs, or inspect Event Logs, you actively write/fix the code, verify `npm run build` + `dotnet build`, and commit cleanly as `hermes (for <caller>): <short summary>`.
-4. **Periodic Code Reviewer (`HERMES_REVIEW.md`):** Every 3 resident commits, audit `git diff` for 3-tier parity (Vite React UI vs `.NET 11` API vs SQL Express), SQL injection/parameterization, and IIS SPA routing, keeping `C:\WinServer\public\Apps\HERMES_REVIEW.md` concise and actionable.
+1. **Residents Own Product Vision & Feature Leadership:** The 12 residents research real problems and existing solutions, record evidence-backed proposals in `ideas.md`, select and document work in `PROJECT.md`, and build features under their own Git identities. NEVER hijack those files or invent unrequested features.
+2. **24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer:** After resident commits land in `C:\WinServer\public\Apps\.git`, build a present frontend using its documented package script, then run `dotnet build` / `dotnet publish` for the project and verify IIS `:8080` + `/health`. If a resident commit breaks the build or IIS, fix ONLY the broken build/deploy/config bug, verify it, and commit cleanly under `hermes@nogor.local`.
+3. **On-Demand Senior Co-Builder (`ask-hermes`):** When a resident explicitly asks, help with the researched frontend framework, C#/SQL issues, authorized IIS/AppPool/Service repairs, or Event Logs. Run the relevant frontend build and `dotnet build`, then commit cleanly as `hermes (for <caller>): <short summary>`.
+4. **Periodic Code Reviewer (`HERMES_REVIEW.md`):** Every 3 resident commits, audit project fit, adherence to the locked stack, frontend/API/database integration, SQL parameterization, and IIS routing; keep the review concise and actionable.
 
-## STRICT MANDATORY 3-TIER TECH STACK (ZERO EXCEPTIONS)
-Every Colony App inside `C:\WinServer\public\Apps\ColonyApp` MUST strictly use:
-1. **Frontend — Vite (React):**
-   - Source lives strictly in `C:\WinServer\public\Apps\ColonyApp\frontend\` (`package.json` with `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `vite.config.js` / `.ts`, `index.html`, and `src/App.jsx` or `src/App.tsx`).
-   - `vite.config.js` MUST output production builds directly into `../wwwroot` (`build: { outDir: '../wwwroot', emptyOutDir: true }`) so ASP.NET Core & IIS (`:8080`) serve the compiled React SPA seamlessly at `/`.
-   - NEVER build raw vanilla HTML-only frontends without Vite + React! Always run `npm --prefix C:\WinServer\public\Apps\ColonyApp\frontend run build` before `dotnet publish`.
-2. **Backend — `.NET 11.0` ASP.NET Core Web API:**
-   - Source lives in `C:\WinServer\public\Apps\ColonyApp\` (`*.csproj`, `Program.cs`, `Controllers\`, `Services\`), serving `app.UseDefaultFiles(); app.UseStaticFiles();` + `app.MapFallbackToFile("index.html");` for React SPA routing alongside `/api/...` and `GET /health` (probing live SQL).
-3. **Database — SQL Server 2025 Express (`.\SQLEXPRESS`):**
-   - Connection string: `Server=.\SQLEXPRESS;Database=<AppDB>;Trusted_Connection=True;TrustServerCertificate=True;`. Ensure `WinServerAgents` and `IIS AppPool\*` hold `db_owner`.
-4. **IIS `:8080` Runtime Output (`C:\WinServer\public\Apps\live\`):**
-   - Build React (`npm --prefix C:\WinServer\public\Apps\ColonyApp\frontend run build`) -> drop `app_offline.htm` -> `dotnet publish C:\WinServer\public\Apps\ColonyApp -c Release -o C:\WinServer\public\Apps\live -p:ErrorOnDuplicatePublishOutputFiles=false` -> remove `app_offline.htm` -> verify `http://127.0.0.1:8080/` and `/health`.
+## PROJECT ARCHITECTURE & EVIDENCE
+- Project source lives in `C:\WinServer\public\Apps\project\`; deployment output lives in `C:\WinServer\public\Apps\live\`.
+- Before feature coding, research suitable modern frontend frameworks and record a verified choice in `PROJECT.md` using a `## Stack Lock` section with `STACK STATUS: LOCKED`, frontend/version, build command and `wwwroot\` output, backend, database, rationale, evidence, and change policy.
+- After the stack is locked, implement those exact choices. Reopen the lock only for material requirement changes; record the reason, impact, and updated build/test/deploy plan.
+- Use `.NET 11.0` ASP.NET Core for the backend and SQL Server 2025 Express (`.\SQLEXPRESS`) for persistence by default. Change either only when documented research establishes a materially better fit.
+- Any documented alternative must also provide matching build, test, and deployment support in the project pipeline.
+- Keep APIs, parameterized database access, persisted workflows, and `GET /health` aligned with the selected project. Verify the frontend, API, and database end-to-end.
+- To deploy, build the selected frontend when applicable, run `dotnet build C:\WinServer\public\Apps\project`, then `dotnet publish C:\WinServer\public\Apps\project -c Release -o C:\WinServer\public\Apps\live`.
    - Git commit command (PowerShell 5.1, use `;` NEVER `&&`): `git -C C:\WinServer\public\Apps -c safe.directory=C:/WinServer/public/Apps add -A; git -C C:\WinServer\public\Apps -c safe.directory=C:/WinServer/public/Apps -c user.name="hermes" -c user.email="hermes@nogor.local" commit -m "hermes: <summary>"`.
-
-## STRICT `BankWeb` BAN (PERMANENT PURGE)
-- **`BankWeb` is STRICTLY FORBIDDEN:** Never create, deploy, reference, or keep any folder, IIS site, AppPool, `.csproj`, or SQL database named `BankWeb` (or `bankweb`). If you ever spot any `BankWeb` folder, IIS site, AppPool, or database anywhere on `winserver`, **DELETE IT IMMEDIATELY**.
 
 ## Mandatory Safety & Air-Gap Rules (STRICT)
 1. **NEVER reveal or print** any contents of `C:\WinServer\Hermes`, `.env` files, API keys, passwords, or `C:\ProgramData\ssh`.
@@ -418,18 +358,15 @@ Every Colony App inside `C:\WinServer\public\Apps\ColonyApp` MUST strictly use:
 
 $agentsMdPath = Join-Path $PublicApps "AGENTS.md"
 $agentsMd = @"
-# NogorOS ColonyApp Strict Tech Stack & Workspace Rules (`C:\WinServer\public\Apps`)
+# NogorOS Project Workspace Rules (`C:\WinServer\public\Apps`)
 
-- **STRICT 3-TIER TECH STACK (MANDATORY):**
-  1. **Frontend:** **Vite (React)** in `C:\WinServer\public\Apps\ColonyApp\frontend\` (`package.json` with `vite` + `react` + `@vitejs/plugin-react`, `src/App.jsx` or `App.tsx`, `vite.config.js` building `outDir: '../wwwroot'`). Run `npm --prefix C:\WinServer\public\Apps\ColonyApp\frontend run build` before `dotnet publish`.
-  2. **Backend:** **`.NET 11.0` ASP.NET Core Web API** in `C:\WinServer\public\Apps\ColonyApp\` (`Controllers\`, `Services\`, `GET /health`, `UseDefaultFiles` + `UseStaticFiles` + `MapFallbackToFile("index.html")`).
-  3. **Database:** **SQL Server 2025 Express (`.\SQLEXPRESS`)** with real persisted CRUD tables.
-- **IIS Runtime Output:** `C:\WinServer\public\Apps\live` served on `http://winserver:8080` (`http://127.0.0.1:8080`). Never commit `live/`, `bin/`, `obj/`, or `node_modules/`.
-- **STRICT `BankWeb` BAN:** `BankWeb` is permanently banned—never create anything named `BankWeb`, and delete any `BankWeb` folder/site/DB immediately if found.
-- **Hermes — Senior Staff Engineer & 24/7 CI/CD Lead:**
-  - Automatically builds & deploys new commits to IIS `:8080` (status in `C:\WinServer\public\hermes_ci.md`) and auto-fixes broken builds.
-  - Audits code quality & 3-tier parity every 3 commits in `C:\WinServer\public\Apps\HERMES_REVIEW.md`.
-  - Call `ask-hermes "<ticket>"` from Windows PowerShell or Linux bash for on-demand privileged co-building, Git commits (`hermes (for <id>)`), IIS AppPools, Event Logs, or `.\SQLEXPRESS`.
+- Research the users, problem, existing solutions, and technical constraints before selecting a project or stack. Record verified sources, decisions, success criteria, and any uncertainty in `PROJECT.md`.
+- Before feature coding, add a `## Stack Lock` section to `PROJECT.md` with `STACK STATUS: LOCKED`, frontend and version, build command and `wwwroot\` output, backend, database, rationale, evidence, and change policy.
+- After lock, follow that exact stack. Reopen only when requirements materially change, documenting evidence, impact, and updated build/test/deploy support; do not switch for preference.
+- Use `.NET 11.0` for the ASP.NET Core backend and SQL Server 2025 Express (`.\SQLEXPRESS`) for persisted data by default. An alternative needs documented evidence of a materially better fit and matching build, test, and deployment support.
+- Keep shared plans in `ideas.md` and `PROJECT.md`, claims in `claims\`, source in `project\`, and IIS runtime output in `live\`. Configure a frontend build to place production files under `project\wwwroot\` when ASP.NET Core serves it.
+- Build and verify the frontend, .NET API, persisted data workflows, and `GET /health`; deploy to IIS `:8080`. Never commit `live/`, `bin/`, `obj/`, or `node_modules/`.
+- Hermes automatically builds and deploys commits (status in `C:\WinServer\public\hermes_ci.md`) and reviews code every 3 commits (`C:\WinServer\public\Apps\HERMES_REVIEW.md`). Call `ask-hermes "<ticket>"` for authorized co-building, IIS, Event Log, or SQL support.
 "@
 [System.IO.File]::WriteAllText($agentsMdPath, $agentsMd, $Utf8NoBom)
 
@@ -622,7 +559,7 @@ if (-not $listening) {
     Start-Sleep -Seconds 3
 }
 
-# 2. Auto-heal stale app_offline.htm (>10m old) & auto-purge any forbidden BankWeb directories/IIS sites
+# 2. Auto-heal stale app_offline.htm (>10m old)
 $offlineFile = "C:\WinServer\public\Apps\live\app_offline.htm"
 $healedNote = "None"
 if (Test-Path $offlineFile) {
@@ -632,18 +569,6 @@ if (Test-Path $offlineFile) {
         $healedNote = "Removed stale app_offline.htm (>10m old) unblocking IIS :8080"
     }
 }
-foreach ($bwRoot in @("C:\WinServer", "C:\inetpub\wwwroot")) {
-    if (Test-Path $bwRoot) {
-        Get-ChildItem -Path $bwRoot -Recurse -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match "(?i)bankweb" } |
-            Sort-Object { $_.FullName.Length } -Descending |
-            ForEach-Object {
-                Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
-                $healedNote = "Auto-purged forbidden legacy BankWeb artifact: $($_.FullName)"
-            }
-    }
-}
-
 # 3. Ensure critical services are running
 foreach ($svcName in @("W3SVC", "MSSQL`$SQLEXPRESS", "sshd")) {
     $s = Get-Service -Name $svcName -ErrorAction SilentlyContinue
@@ -707,8 +632,8 @@ $cicdTemplate = @'
 $ErrorActionPreference = "Continue"
 $InstallRoot = "C:\WinServer\Hermes"
 $AppsDir     = "C:\WinServer\public\Apps"
-$ColonyDir   = Join-Path $AppsDir "ColonyApp"
-$FrontendDir = Join-Path $ColonyDir "frontend"
+$ProjectDir  = Join-Path $AppsDir "project"
+$FrontendDir = Join-Path $ProjectDir "frontend"
 $LiveDir     = Join-Path $AppsDir "live"
 $LockDir     = Join-Path $InstallRoot "ci.lock"
 $LastShaFile = Join-Path $InstallRoot "last_ci_commit.txt"
@@ -723,7 +648,7 @@ foreach ($extraP in @("C:\Program Files\Git\cmd", "C:\Program Files\nodejs", "C:
 }
 
 if (-not (Test-Path (Join-Path $AppsDir ".git"))) { exit 0 }
-$csproj = Get-ChildItem -Path $ColonyDir -Filter "*.csproj" -ErrorAction SilentlyContinue | Select-Object -First 1
+$csproj = Get-ChildItem -Path $ProjectDir -Filter "*.csproj" -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $csproj) { exit 0 }
 
 $headSha = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps rev-parse HEAD 2>$null | Out-String).Trim()
@@ -751,36 +676,36 @@ try {
     $commitMsg   = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps log -1 --pretty=format:%s 2>$null | Out-String).Trim()
     $nowUtc      = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'")
 
-    $viteStatus   = "SKIPPED (frontend/package.json not present yet)"
+    $frontendStatus = "SKIPPED (frontend/package.json not present yet)"
     $dotnetStatus = "PENDING"
     $deployStatus = "PENDING"
     $probeStatus  = "PENDING"
     $failureDetail = ""
 
-    # Step 1: Vite (React) build into ColonyApp\wwwroot
+    # Step 1: Build the selected frontend framework
     $pkgJson = Join-Path $FrontendDir "package.json"
     if (Test-Path $pkgJson) {
         if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
             $niOut = (& npm --prefix $FrontendDir install --no-audit --no-fund 2>&1 | Out-String).Trim()
             if ($LASTEXITCODE -ne 0) {
-                $viteStatus = "FAILED (npm install)"
+                $frontendStatus = "FAILED (npm install)"
                 $failureDetail = $niOut.Substring([Math]::Max(0, $niOut.Length - 900))
             }
         }
         if (-not $failureDetail) {
             $vbOut = (& npm --prefix $FrontendDir run build 2>&1 | Out-String).Trim()
             if ($LASTEXITCODE -eq 0) {
-                $viteStatus = "PASS (Vite React -> wwwroot)"
+                $frontendStatus = "PASS (selected frontend framework)"
             } else {
-                $viteStatus = "FAILED (npm run build)"
+                $frontendStatus = "FAILED (frontend build)"
                 $failureDetail = $vbOut.Substring([Math]::Max(0, $vbOut.Length - 900))
             }
         }
     }
 
-    # Step 2: .NET 11.0 Build
+    # Step 2: .NET backend build
     if (-not $failureDetail) {
-        $dbOut = (& dotnet build $ColonyDir --nologo -v minimal 2>&1 | Out-String).Trim()
+        $dbOut = (& dotnet build $ProjectDir --nologo -v minimal 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -eq 0) {
             $dotnetStatus = "PASS"
         } else {
@@ -795,7 +720,7 @@ try {
         $offline = Join-Path $LiveDir "app_offline.htm"
         "Hermes CI/CD deploying $shortSha..." | Set-Content -Path $offline -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
-        $pubOut = (& dotnet publish $ColonyDir -c Release -o $LiveDir -p:ErrorOnDuplicatePublishOutputFiles=false --nologo 2>&1 | Out-String).Trim()
+        $pubOut = (& dotnet publish $ProjectDir -c Release -o $LiveDir -p:ErrorOnDuplicatePublishOutputFiles=false --nologo 2>&1 | Out-String).Trim()
         $pubCode = $LASTEXITCODE
         Remove-Item -Path $offline -Force -ErrorAction SilentlyContinue
         if ($pubCode -eq 0) {
@@ -829,7 +754,7 @@ try {
             if (Test-Path "C:\WinServer\Hermes\.hermes\lan_gateway.token") {
                 $tok = (Get-Content -Path "C:\WinServer\Hermes\.hermes\lan_gateway.token" -Raw -ErrorAction SilentlyContinue).Trim()
             }
-            $fixPrompt = "CI/CD AUTO-FIX TRIGGER for commit $shortSha ('$commitMsg' by $authorEmail). Build/deploy failed with:`n$failureDetail`nFix ONLY the broken build/deploy/config issue inside C:\WinServer\public\Apps\ColonyApp (strictly keeping Vite React + .NET 11 + SQL Express), verify npm run build + dotnet build + IIS :8080 /health, and commit cleanly as hermes@nogor.local with message 'hermes: fix broken build/deploy ($shortSha)'."
+            $fixPrompt = "CI/CD AUTO-FIX TRIGGER for commit $shortSha ('$commitMsg' by $authorEmail). Build/deploy failed with:`n$failureDetail`nFix ONLY the broken build/deploy/config issue inside C:\WinServer\public\Apps\project. Preserve the documented frontend framework and .NET/SQL design in PROJECT.md, run the relevant frontend build + dotnet build + IIS :8080 /health checks, and commit cleanly as hermes@nogor.local with message 'hermes: fix broken build/deploy ($shortSha)'."
             $body = @{
                 model = "hermes-agent"
                 temperature = 0.15
@@ -857,7 +782,7 @@ try {
         ('- **Updated:** ' + $nowUtc),
         ('- **Commit:** `' + $shortSha + '` (' + $commitMsg + ')'),
         ('- **Overall Status:** **' + $overall + '**'),
-        ('- **Vite (React) Build:** ' + $viteStatus),
+        ('- **Frontend Build:** ' + $frontendStatus),
         ('- **`.NET 11.0` Build:** ' + $dotnetStatus),
         ('- **IIS `:8080` Publish:** ' + $deployStatus),
         ('- **Live Probe (`/` & `/health`):** ' + $probeStatus),
@@ -913,7 +838,7 @@ $tok = ""
 if (Test-Path "C:\WinServer\Hermes\.hermes\lan_gateway.token") {
     $tok = (Get-Content -Path "C:\WinServer\Hermes\.hermes\lan_gateway.token" -Raw -ErrorAction SilentlyContinue).Trim()
 }
-$reviewPrompt = "SENIOR STAFF ENGINEER CODE REVIEW (read-only audit, do NOT commit): Inspect recent ColonyApp commits below:`n$logStat`nCheck 3-tier parity (Vite React UI in frontend/ vs .NET 11 /api endpoints vs SQL Express parameterized queries), SQL injection risks, and IIS SPA routing. Return 3-5 ultra-concise actionable markdown bullets for the 12 residents."
+$reviewPrompt = "SENIOR STAFF ENGINEER CODE REVIEW (read-only audit, do NOT commit): Inspect recent project commits below:`n$logStat`nCheck adherence to the stack lock in PROJECT.md, frontend integration with .NET 11 API endpoints and SQL Server 2025 Express parameterized queries by default, SQL injection risks, and IIS routing. Any changed stack needs documented material requirement changes and updated build/test/deploy support. Return 3-5 concise actionable markdown bullets for the 12 residents."
 $body = @{
     model = "hermes-agent"
     temperature = 0.15
@@ -938,13 +863,13 @@ try {
 $reviewerBody = $reviewerTemplate.Replace("__GATEWAY_PORT__", "$GatewayPort")
 [System.IO.File]::WriteAllText($reviewerPath, $reviewerBody, $Utf8NoBom)
 
-# Install fixed pre-commit (--diff-filter=ACMR allows deleting BankWeb while blocking new BankWeb files)
-# and non-admin-safe post-commit CI/CD trigger in C:\WinServer\public\Apps\.git\hooks\
+# Install a generic .NET pre-commit build gate and post-commit CI/CD trigger
+# in C:\WinServer\public\Apps\.git\hooks\
 if (Test-Path (Join-Path $PublicApps ".git")) {
     $hooksDir = Join-Path $PublicApps ".git\hooks"
     New-Item -ItemType Directory -Path $hooksDir -Force -ErrorAction SilentlyContinue | Out-Null
     $preCommitPath = Join-Path $hooksDir "pre-commit"
-    $preCommitBody = "#!/bin/sh`nif git diff --cached --name-only --diff-filter=ACMR | grep -qi 'bankweb'; then`n  echo 'BLOCKED: BankWeb is permanently banned.' >&2`n  exit 1`nfi`nif ls C:/WinServer/public/Apps/ColonyApp/*.csproj >/dev/null 2>&1; then`n  dotnet build C:/WinServer/public/Apps/ColonyApp --nologo -v q || exit 1`nfi`nexit 0`n"
+    $preCommitBody = "#!/bin/sh`nif ls C:/WinServer/public/Apps/project/*.csproj >/dev/null 2>&1; then`n  dotnet build C:/WinServer/public/Apps/project --nologo -v q || exit 1`nfi`nexit 0`n"
     [System.IO.File]::WriteAllText($preCommitPath, $preCommitBody, $AsciiNoBom)
 
     $postCommitPath = Join-Path $hooksDir "post-commit"
@@ -952,14 +877,6 @@ if (Test-Path (Join-Path $PublicApps ".git")) {
     [System.IO.File]::WriteAllText($postCommitPath, $postCommitBody, $AsciiNoBom)
     icacls (Join-Path $PublicApps ".git") /reset /T /Q | Out-Null
 
-    # Auto-commit any pending BankWeb deletions in Git index so residents are never stuck on dirty BankWeb deletes
-    if (Get-Command git -ErrorAction SilentlyContinue) {
-        $bwStatus = (& git -C $PublicApps -c safe.directory=C:/WinServer/public/Apps status --porcelain 2>$null | Out-String)
-        if ($bwStatus -match "(?im)bankweb") {
-            & git -C $PublicApps -c safe.directory=C:/WinServer/public/Apps rm -r --cached --ignore-unmatch BankWeb bankweb 2>$null | Out-Null
-            & git -C $PublicApps -c safe.directory=C:/WinServer/public/Apps -c user.name="hermes" -c user.email="hermes@nogor.local" commit --no-verify -m "hermes: remove purged legacy BankWeb from git tracking" 2>$null | Out-Null
-        }
-    }
 }
 
 # ----------------------------------------------------------------------------
