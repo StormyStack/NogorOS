@@ -1,4 +1,4 @@
-﻿# ============================================================================
+# ============================================================================
 # NogorOS — Windows Server 2025 Datacenter Desktop Experience Bootstrap
 # Agents normally use OpenSSH/PowerShell; optional interactive RDP is available on container port 3389.
 # Enables OpenSSH Server, owner RDP, WinRM/PowerShell Remoting & C:\WinServer\ structure.
@@ -16,7 +16,7 @@ $dirs = @(
     "C:\WinServer\public\Apps",
     "C:\WinServer\public\Logs",
     "C:\WinServer\public\bin",
-    "C:\WinServer\Hermes",
+    "C:\WinServer\Guardian",
     "C:\WinServer\Logs",
     "C:\WinServer\Scripts",
     "C:\WinServer\Backups",

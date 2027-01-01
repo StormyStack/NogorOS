@@ -133,14 +133,14 @@ class TelemetrySnapshot:
         os_info = self.drives.get("windows_server_lab") or {}
         if not os_info:
             return "disabled"
-        hermes_tag = (
-            f", Hermes Senior Staff/CI-CD :{os_info.get('hermes_gateway_port', 8642)} ON"
-            if os_info.get("hermes_copilot_enabled")
+        guardian_tag = (
+            f", Guardian Senior Staff/CI-CD :{os_info.get('guardian_gateway_port', 8642)} ON"
+            if os_info.get("guardian_copilot_enabled")
             else ""
         )
         return (
             f"{os_info.get('hostname', 'winserver')} "
-            f"({os_info.get('used_mb', 0)} MB / {os_info.get('quota_gb', 80)} GB, Desktop Experience; agents SSH-first, RDP optional{hermes_tag})"
+            f"({os_info.get('used_mb', 0)} MB / {os_info.get('quota_gb', 80)} GB, Desktop Experience; agents SSH-first, RDP optional{guardian_tag})"
         )
 
     def windows_lab_participation(self) -> str:

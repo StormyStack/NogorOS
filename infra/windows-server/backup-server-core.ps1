@@ -1,4 +1,4 @@
-﻿# ============================================================================
+# ============================================================================
 # NogorOS — Windows Server 2025 Application- & VSS-Consistent Backup
 # Runs via OpenSSH / WinRM pre-backup hook before tar/R2 sync.
 # Captures: AD DS/GPO, IIS config, SQL Express .bak, Windows service inventory,
@@ -126,11 +126,11 @@ foreach ($kv in $logMap.GetEnumerator()) {
     wevtutil epl $kv.Key $outFile /ow:true 2>$null
 }
 
-# 6. C:\WinServer Workspace Files (includes hidden Apps\.git history + Hermes learned skills/memories while excluding Hermes runtime binaries & raw .env secrets)
+# 6. C:\WinServer Workspace Files (includes hidden Apps\.git history + Guardian learned skills/memories while excluding Guardian runtime binaries & raw .env secrets)
 if (Test-Path "C:\WinServer") {
     $skipExts = @(".msi", ".zip", ".iso", ".cab", ".tmp", ".img", ".vhdx", ".qcow2", ".nupkg", ".pdb")
     $skipBuildDirs = @("bin", "obj", "node_modules", ".vs", "__pycache__")
-    Get-ChildItem -Path "C:\WinServer" -Force -Exclude @("Backups", "Hermes") | ForEach-Object {
+    Get-ChildItem -Path "C:\WinServer" -Force -Exclude @("Backups", "Guardian") | ForEach-Object {
         $srcRoot = $_.FullName
         $dstRoot = Join-Path (Join-Path $BackupRoot "06_WinServer_Workspace") $_.Name
         if ($_.PSIsContainer) {
@@ -164,15 +164,15 @@ if (Test-Path "C:\WinServer") {
         }
     }
 
-    # 6B. Backup Hermes learned skills, memories, SOUL.md & config.yaml ONLY (strictly skip app\ runtime bloat & raw .env / token secrets)
-    $hermesStateSrc = "C:\WinServer\Hermes\.hermes"
-    if (Test-Path $hermesStateSrc) {
-        $hermesStateDst = Join-Path $BackupRoot "06_WinServer_Workspace\Hermes\.hermes"
-        New-Item -ItemType Directory -Path $hermesStateDst -Force -ErrorAction SilentlyContinue | Out-Null
+    # 6B. Backup Guardian learned skills, memories, SOUL.md & config.yaml ONLY (strictly skip app\ runtime bloat & raw .env / token secrets)
+    $guardianStateSrc = "C:\WinServer\Guardian\.guardian"
+    if (Test-Path $guardianStateSrc) {
+        $guardianStateDst = Join-Path $BackupRoot "06_WinServer_Workspace\Guardian\.guardian"
+        New-Item -ItemType Directory -Path $guardianStateDst -Force -ErrorAction SilentlyContinue | Out-Null
         foreach ($safeItem in @("SOUL.md", "MEMORY.md", "USER.md", "config.yaml", "memories", "skills")) {
-            $cand = Join-Path $hermesStateSrc $safeItem
+            $cand = Join-Path $guardianStateSrc $safeItem
             if (Test-Path $cand) {
-                Copy-Item -Path $cand -Destination (Join-Path $hermesStateDst $safeItem) -Recurse -Force -ErrorAction SilentlyContinue
+                Copy-Item -Path $cand -Destination (Join-Path $guardianStateDst $safeItem) -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
     }
@@ -184,7 +184,7 @@ $manifest = @{
     edition = "Windows Server 2025 Datacenter Desktop Experience (Evaluation)"
     staging_path = $BackupRoot
     includes_apps_git = (Test-Path "C:\WinServer\public\Apps\.git")
-    includes_hermes_skills = (Test-Path "C:\WinServer\Hermes\.hermes")
+    includes_guardian_skills = (Test-Path "C:\WinServer\Guardian\.guardian")
 }
 $manifest | ConvertTo-Json -Depth 3 | Out-File (Join-Path $BackupRoot "export_manifest.json") -Encoding utf8
 if (Test-Path "C:\OEM\restore-server-core.ps1") {
@@ -196,8 +196,8 @@ if (Test-Path "C:\OEM\provision-server.ps1") {
 if (Test-Path "C:\OEM\isolate-ad-and-public.ps1") {
     Copy-Item -Path "C:\OEM\isolate-ad-and-public.ps1" -Destination $BackupRoot -Force -ErrorAction SilentlyContinue
 }
-if (Test-Path "C:\OEM\setup-hermes-agent.ps1") {
-    Copy-Item -Path "C:\OEM\setup-hermes-agent.ps1" -Destination $BackupRoot -Force -ErrorAction SilentlyContinue
+if (Test-Path "C:\OEM\setup-guardian-agent.ps1") {
+    Copy-Item -Path "C:\OEM\setup-guardian-agent.ps1" -Destination $BackupRoot -Force -ErrorAction SilentlyContinue
 }
 $ZipOut = "C:\WinServer\Backups\win2025_staging.zip"
 if (Test-Path $ZipOut) { Remove-Item -Path $ZipOut -Force -ErrorAction SilentlyContinue }

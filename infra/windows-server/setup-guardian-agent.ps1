@@ -1,29 +1,29 @@
-﻿# ============================================================================
-# NogorOS — Privileged Hermes Agent Setup for Windows Server 2025 Core
+# ============================================================================
+# NogorOS — Privileged Guardian Agent Setup for Windows Server 2025 Core
 # Idempotent unattended installer & service provisioner (runs as nogoros-admin / SYSTEM)
 #
 # Architecture & Security Guarantees:
-#   1. Locked Admin/SYSTEM Root (C:\WinServer\Hermes):
+#   1. Locked Admin/SYSTEM Root (C:\WinServer\Guardian):
 #      - NTFS ACL strictly restricted to NT AUTHORITY\SYSTEM & BUILTIN\Administrators.
-#      - None of the 12 WinServerAgents can read C:\WinServer\Hermes\.hermes\.env
+#      - None of the 12 WinServerAgents can read C:\WinServer\Guardian\.guardian\.env
 #        (preserving the strict LLM API key air-gap).
-#   2. Full Windows Server 2025 Core Privileges for Hermes Service (SYSTEM):
+#   2. Full Windows Server 2025 Core Privileges for Guardian Service (SYSTEM):
 #      - Windows OS, Services (W3SVC, MSSQL$SQLEXPRESS, sshd), Event Logs & Firewall
 #      - Active Directory DS / GPO inspection & troubleshooting
 #      - IIS (:8080) WebAdministration / appcmd AppPool & site management
 #      - SQL Server 2025 Express (.\SQLEXPRESS) [sysadmin] + [dbcreator]
-#      - Git system-wide safe.directory on C:/WinServer/public/Apps (hermes@nogor.local)
-#   3. Built-in Hermes HTTP Gateway (:8642 on 127.0.0.1 & habitat_lan_net 172.29.0.0/16):
-#      - Authenticated via internal LAN token (C:\WinServer\public\bin\.hermes_lan_token,
-#        which grants ONLY local Hermes RPC access — zero raw LLM keys exposed).
-#      - Exposes universal `ask-hermes` CLI in global Windows PATH & C:\WinServer\public\bin
+#      - Git system-wide safe.directory on C:/WinServer/public/Apps (guardian@nogor.local)
+#   3. Built-in Guardian HTTP Gateway (:8642 on 127.0.0.1 & habitat_lan_net 172.29.0.0/16):
+#      - Authenticated via internal LAN token (C:\WinServer\public\bin\.guardian_lan_token,
+#        which grants ONLY local Guardian RPC access — zero raw LLM keys exposed).
+#      - Exposes universal `ask-guardian` CLI in global Windows PATH & C:\WinServer\public\bin
 #        so all 12 residents (both Windows PowerShell & Linux bash) get instant privileged help.
 #   4. Self-Healing Watchdog (Every 5 min):
-#      - Keeps HermesAgentGateway alive and audits IIS :8080, stale app_offline.htm locks,
-#        and .\SQLEXPRESS health -> writes C:\WinServer\public\Logs\hermes_status.md.
+#      - Keeps GuardianAgentGateway alive and audits IIS :8080, stale app_offline.htm locks,
+#        and .\SQLEXPRESS health -> writes C:\WinServer\public\Logs\guardian_status.md.
 # ============================================================================
 param(
-    [string]$InstallRoot = "C:\WinServer\Hermes",
+    [string]$InstallRoot = "C:\WinServer\Guardian",
     [string]$Provider = "",
     [string]$Model = "",
     [int]$GatewayPort = 8642,
@@ -34,20 +34,20 @@ $ErrorActionPreference = "Continue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 if (-not $Provider) {
-    $Provider = if ($env:NOGOROS_HERMES_PROVIDER) { $env:NOGOROS_HERMES_PROVIDER } else { "gemini" }
+    $Provider = if ($env:NOGOROS_GUARDIAN_PROVIDER) { $env:NOGOROS_GUARDIAN_PROVIDER } else { "gemini" }
 }
 if (-not $Model) {
-    $Model = if ($env:NOGOROS_HERMES_MODEL) { $env:NOGOROS_HERMES_MODEL } else { "gemini-2.5-flash" }
+    $Model = if ($env:NOGOROS_GUARDIAN_MODEL) { $env:NOGOROS_GUARDIAN_MODEL } else { "gemini-2.5-flash" }
 }
-if ($env:NOGOROS_HERMES_PORT -and ($env:NOGOROS_HERMES_PORT -match "^\d+$")) {
-    $GatewayPort = [int]$env:NOGOROS_HERMES_PORT
+if ($env:NOGOROS_GUARDIAN_PORT -and ($env:NOGOROS_GUARDIAN_PORT -match "^\d+$")) {
+    $GatewayPort = [int]$env:NOGOROS_GUARDIAN_PORT
 }
 
-$HermesHome   = Join-Path $InstallRoot ".hermes"
-$HermesAppDir = Join-Path $InstallRoot "app"
-$HermesLogDir = Join-Path $InstallRoot "logs"
+$GuardianHome   = Join-Path $InstallRoot ".guardian"
+$GuardianAppDir = Join-Path $InstallRoot "app"
+$GuardianLogDir = Join-Path $InstallRoot "logs"
 $PublicBinDir = "C:\WinServer\public\bin"
-$PublicCliDir = "C:\WinServer\public\hermes_cli"
+$PublicCliDir = "C:\WinServer\public\guardian_cli"
 $PublicLogDir = "C:\WinServer\public\Logs"
 $PublicApps   = "C:\WinServer\public\Apps"
 
@@ -77,10 +77,10 @@ function Set-LockedAdminAcl {
 }
 
 # ----------------------------------------------------------------------------
-# 1. Create & Lock C:\WinServer\Hermes (Strictly SYSTEM + Administrators ONLY)
+# 1. Create & Lock C:\WinServer\Guardian (Strictly SYSTEM + Administrators ONLY)
 # ----------------------------------------------------------------------------
 Write-Output "[1/7] Creating air-gapped admin root at $InstallRoot ..."
-foreach ($d in @($InstallRoot, $HermesHome, $HermesAppDir, $HermesLogDir, (Join-Path $HermesHome "memories"), (Join-Path $HermesHome "skills"))) {
+foreach ($d in @($InstallRoot, $GuardianHome, $GuardianAppDir, $GuardianLogDir, (Join-Path $GuardianHome "memories"), (Join-Path $GuardianHome "skills"))) {
     if (-not (Test-Path $d)) {
         New-Item -ItemType Directory -Path $d -Force | Out-Null
     }
@@ -93,83 +93,23 @@ foreach ($pubDir in @("C:\WinServer\public", $PublicBinDir, $PublicCliDir, $Publ
     }
 }
 
-# Persist machine-level HERMES_HOME so SYSTEM background tasks always resolve C:\WinServer\Hermes\.hermes
-[Environment]::SetEnvironmentVariable("HERMES_HOME", $HermesHome, "Machine")
-$env:HERMES_HOME = $HermesHome
+# Persist machine-level GUARDIAN_HOME so SYSTEM background tasks always resolve C:\WinServer\Guardian\.guardian
+[Environment]::SetEnvironmentVariable("GUARDIAN_HOME", $GuardianHome, "Machine")
+$env:GUARDIAN_HOME = $GuardianHome
 
 # ----------------------------------------------------------------------------
-# 2. Install Nous Research Hermes Agent (Unattended Native Windows Installer)
+# 2. Local Gateway Mode (official upstream Guardian CLI installer removed)
 # ----------------------------------------------------------------------------
-function Find-HermesBinary {
-    foreach ($cand in @(
-        (Join-Path $HermesAppDir "bin\hermes.cmd"),
-        (Join-Path $HermesAppDir "bin\hermes.exe"),
-        (Join-Path $InstallRoot "bin\hermes.cmd"),
-        (Join-Path $InstallRoot "bin\hermes.exe"),
-        (Join-Path $env:LOCALAPPDATA "hermes\bin\hermes.cmd"),
-        (Join-Path $env:LOCALAPPDATA "hermes\bin\hermes.exe"),
-        "C:\Windows\System32\config\systemprofile\AppData\Local\hermes\bin\hermes.cmd",
-        "C:\Windows\System32\config\systemprofile\AppData\Local\hermes\bin\hermes.exe"
-    )) {
-        if ($cand -and (Test-Path $cand)) { return $cand }
-    }
-    $cmd = Get-Command hermes -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    return ""
-}
-
-$hermesBin = Find-HermesBinary
-if ((-not $hermesBin) -and (-not $SkipNetworkInstall)) {
-    Write-Output "[2/7] Installing NousResearch Hermes Agent natively into $HermesAppDir ..."
-    $env:LOCALAPPDATA = $HermesAppDir
-    $installerUrls = @(
-        "https://hermes-agent.nousresearch.com/install.ps1",
-        "https://hermesagent.com/install.ps1",
-        "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.ps1"
-    )
-    $installScript = ""
-    foreach ($u in $installerUrls) {
-        try {
-            $fetched = Invoke-RestMethod -Uri $u -UseBasicParsing -TimeoutSec 45 -ErrorAction Stop
-            if ($fetched -and ($fetched.Length -gt 200)) {
-                $installScript = [string]$fetched
-                Write-Output "  Downloaded Hermes installer from $u"
-                break
-            }
-        } catch {
-            Write-Output "  Installer fetch note ($u): $($_.Exception.Message)"
-        }
-    }
-    if ($installScript) {
-        $cachedInstaller = Join-Path $InstallRoot "install-hermes-upstream.ps1"
-        [System.IO.File]::WriteAllText($cachedInstaller, $installScript, $Utf8NoBom)
-        try {
-            & $cachedInstaller -NonInteractive -HermesHome $HermesHome -InstallDir $HermesAppDir 2>&1 |
-                Out-File -FilePath (Join-Path $HermesLogDir "install.log") -Encoding utf8
-        } catch {
-            try {
-                & $cachedInstaller -NonInteractive 2>&1 |
-                    Out-File -FilePath (Join-Path $HermesLogDir "install.log") -Append -Encoding utf8
-            } catch {
-                Write-Output "  Hermes installer execution note: $($_.Exception.Message)"
-            }
-        }
-    }
-    $hermesBin = Find-HermesBinary
-    # Re-lock ACL across newly installed runtime files
-    Set-LockedAdminAcl -Path $InstallRoot
-} else {
-    Write-Output "[2/7] Hermes binary check: $(if ($hermesBin) { $hermesBin } else { 'deferred (offline/fallback mode)' })"
-}
+Write-Output "[2/7] Official upstream Guardian CLI install skipped (using built-in Platform Guardian gateway)."
 
 # ----------------------------------------------------------------------------
-# 3. Grant Full Windows Server, SQL Express, IIS & Git Privileges to Hermes
+# 3. Grant Full Windows Server, SQL Express, IIS & Git Privileges to Guardian
 # ----------------------------------------------------------------------------
-Write-Output "[3/7] Ensuring full Windows Server, SQL Express [sysadmin], IIS & Git privileges for Hermes..."
+Write-Output "[3/7] Ensuring full Windows Server, SQL Express [sysadmin], IIS & Git privileges for Guardian..."
 
 # 3A. System-wide Git safe.directory and Node.js LTS for frontend builds
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    foreach ($nodeDir in @("C:\Program Files\nodejs", (Join-Path $HermesAppDir "nodejs"))) {
+    foreach ($nodeDir in @("C:\Program Files\nodejs", (Join-Path $GuardianAppDir "nodejs"))) {
         if (Test-Path (Join-Path $nodeDir "node.exe")) {
             $env:Path += ";$nodeDir"
             $mPath = [Environment]::GetEnvironmentVariable("Path", "Machine")
@@ -230,29 +170,29 @@ END
     Write-Output "SQL sysadmin grant note: $($_.Exception.Message)"
 }
 
-# 3C. Windows Firewall: allow Hermes Gateway TCP 8642 ONLY from localhost & habitat_lan_net (172.29.0.0/16)
-$fwName = "NogorOS-HermesGateway-In-TCP"
+# 3C. Windows Firewall: allow Guardian Gateway TCP 8642 ONLY from localhost & habitat_lan_net (172.29.0.0/16)
+$fwName = "NogorOS-GuardianGateway-In-TCP"
 if (Get-NetFirewallRule -Name $fwName -ErrorAction SilentlyContinue) {
     Remove-NetFirewallRule -Name $fwName -ErrorAction SilentlyContinue
 }
 New-NetFirewallRule `
     -Name $fwName `
-    -DisplayName "NogorOS Hermes Agent Gateway (TCP $GatewayPort - Habitat LAN Only)" `
+    -DisplayName "NogorOS Guardian Agent Gateway (TCP $GatewayPort - Habitat LAN Only)" `
     -Enabled True -Direction Inbound -Protocol TCP -Action Allow `
     -LocalPort $GatewayPort `
     -RemoteAddress @("127.0.0.1", "172.29.0.0/16", "LocalSubnet") -ErrorAction SilentlyContinue | Out-Null
 
 # ----------------------------------------------------------------------------
-# 4. Seed Air-Gapped Hermes Credentials (.env), Config (config.yaml) & SOUL.md
+# 4. Seed Air-Gapped Guardian Credentials (.env), Config (config.yaml) & SOUL.md
 # ----------------------------------------------------------------------------
-Write-Output "[4/7] Configuring Hermes SOUL.md, config.yaml, and air-gapped .env..."
+Write-Output "[4/7] Configuring Guardian SOUL.md, config.yaml, and air-gapped .env..."
 
-$tokenFileAdmin  = Join-Path $HermesHome "lan_gateway.token"
-$tokenFilePublic = Join-Path $PublicBinDir ".hermes_lan_token"
+$tokenFileAdmin  = Join-Path $GuardianHome "lan_gateway.token"
+$tokenFilePublic = Join-Path $PublicBinDir ".guardian_lan_token"
 $tokenFileSync   = Join-Path $PublicCliDir "lan_token.txt"
 $lanToken = ""
-if ($env:NOGOROS_HERMES_GATEWAY_TOKEN -and $env:NOGOROS_HERMES_GATEWAY_TOKEN.Trim()) {
-    $lanToken = $env:NOGOROS_HERMES_GATEWAY_TOKEN.Trim()
+if ($env:NOGOROS_GUARDIAN_GATEWAY_TOKEN -and $env:NOGOROS_GUARDIAN_GATEWAY_TOKEN.Trim()) {
+    $lanToken = $env:NOGOROS_GUARDIAN_GATEWAY_TOKEN.Trim()
 } elseif (Test-Path $tokenFileAdmin) {
     $lanToken = (Get-Content -Path $tokenFileAdmin -Raw -ErrorAction SilentlyContinue).Trim()
 }
@@ -260,40 +200,40 @@ if (-not $lanToken) {
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     $buf = New-Object byte[] 24
     $rng.GetBytes($buf)
-    $lanToken = "nogor-hermes-" + ([BitConverter]::ToString($buf).Replace("-", "").ToLower())
+    $lanToken = "nogor-guardian-" + ([BitConverter]::ToString($buf).Replace("-", "").ToLower())
 }
 [System.IO.File]::WriteAllText($tokenFileAdmin, $lanToken, $AsciiNoBom)
 [System.IO.File]::WriteAllText($tokenFilePublic, $lanToken, $AsciiNoBom)
 [System.IO.File]::WriteAllText($tokenFileSync, $lanToken, $AsciiNoBom)
 
-# Merge existing keys from C:\WinServer\Hermes\.hermes\.env with any control-plane injected keys
-$hermesEnvPath = Join-Path $HermesHome ".env"
+# Merge existing keys from C:\WinServer\Guardian\.guardian\.env with any control-plane injected keys
+$guardianEnvPath = Join-Path $GuardianHome ".env"
 $envMap = @{}
-if (Test-Path $hermesEnvPath) {
-    foreach ($line in (Get-Content -Path $hermesEnvPath -ErrorAction SilentlyContinue)) {
+if (Test-Path $guardianEnvPath) {
+    foreach ($line in (Get-Content -Path $guardianEnvPath -ErrorAction SilentlyContinue)) {
         if ($line -match "^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$") {
             $envMap[$Matches[1]] = $Matches[2].Trim()
         }
     }
 }
-if ($env:NOGOROS_HERMES_GEMINI_KEY)     { $envMap["GEMINI_API_KEY"]     = $env:NOGOROS_HERMES_GEMINI_KEY.Trim(); $envMap["GOOGLE_API_KEY"] = $env:NOGOROS_HERMES_GEMINI_KEY.Trim() }
-if ($env:NOGOROS_HERMES_GROQ_KEY)       { $envMap["GROQ_API_KEY"]       = $env:NOGOROS_HERMES_GROQ_KEY.Trim() }
-if ($env:NOGOROS_HERMES_OPENROUTER_KEY) { $envMap["OPENROUTER_API_KEY"] = $env:NOGOROS_HERMES_OPENROUTER_KEY.Trim() }
-if ($env:NOGOROS_HERMES_ZAI_KEY)        { $envMap["ZAI_API_KEY"]        = $env:NOGOROS_HERMES_ZAI_KEY.Trim() }
+if ($env:NOGOROS_GUARDIAN_GEMINI_KEY)     { $envMap["GEMINI_API_KEY"]     = $env:NOGOROS_GUARDIAN_GEMINI_KEY.Trim(); $envMap["GOOGLE_API_KEY"] = $env:NOGOROS_GUARDIAN_GEMINI_KEY.Trim() }
+if ($env:NOGOROS_GUARDIAN_GROQ_KEY)       { $envMap["GROQ_API_KEY"]       = $env:NOGOROS_GUARDIAN_GROQ_KEY.Trim() }
+if ($env:NOGOROS_GUARDIAN_OPENROUTER_KEY) { $envMap["OPENROUTER_API_KEY"] = $env:NOGOROS_GUARDIAN_OPENROUTER_KEY.Trim() }
+if ($env:NOGOROS_GUARDIAN_ZAI_KEY)        { $envMap["ZAI_API_KEY"]        = $env:NOGOROS_GUARDIAN_ZAI_KEY.Trim() }
 
 $envMap["API_SERVER_ENABLED"] = "true"
 $envMap["API_SERVER_HOST"]    = "0.0.0.0"
 $envMap["API_SERVER_PORT"]    = "$GatewayPort"
 $envMap["API_SERVER_KEY"]     = $lanToken
-$envMap["HERMES_HOME"]        = $HermesHome
+$envMap["GUARDIAN_HOME"]        = $GuardianHome
 
 $envLines = [System.Collections.Generic.List[string]]::new()
-[void]$envLines.Add("# NogorOS Air-Gapped Hermes Agent Configuration (SYSTEM/Administrators ONLY)")
+[void]$envLines.Add("# NogorOS Air-Gapped Guardian Agent Configuration (SYSTEM/Administrators ONLY)")
 foreach ($k in ($envMap.Keys | Sort-Object)) {
     [void]$envLines.Add("$k=$($envMap[$k])")
 }
-[System.IO.File]::WriteAllText($hermesEnvPath, (($envLines -join "`r`n") + "`r`n"), $Utf8NoBom)
-icacls $hermesEnvPath /inheritance:r /grant "NT AUTHORITY\SYSTEM:F" /grant "BUILTIN\Administrators:F" | Out-Null
+[System.IO.File]::WriteAllText($guardianEnvPath, (($envLines -join "`r`n") + "`r`n"), $Utf8NoBom)
+icacls $guardianEnvPath /inheritance:r /grant "NT AUTHORITY\SYSTEM:F" /grant "BUILTIN\Administrators:F" | Out-Null
 
 # Auto-select active provider based on available keys if preferred provider lacks a key
 $activeProvider = $Provider.ToLower()
@@ -306,9 +246,9 @@ if (($activeProvider -eq "gemini") -and (-not $envMap.ContainsKey("GEMINI_API_KE
     $activeModel    = "google/gemini-2.5-flash"
 }
 
-$configYamlPath = Join-Path $HermesHome "config.yaml"
+$configYamlPath = Join-Path $GuardianHome "config.yaml"
 $configYaml = @"
-# NogorOS Privileged Windows Server 2025 Core — Hermes Agent Configuration
+# NogorOS Privileged Windows Server 2025 Core — Guardian Agent Configuration
 model:
   provider: $activeProvider
   default: $activeModel
@@ -325,19 +265,19 @@ agent:
 "@
 [System.IO.File]::WriteAllText($configYamlPath, $configYaml, $Utf8NoBom)
 
-# SOUL.md + AGENTS.md so Hermes knows the project workflow and Windows Server 2025 Desktop Experience
-$soulMdPath = Join-Path $HermesHome "SOUL.md"
+# SOUL.md + AGENTS.md so Guardian knows the project workflow and Windows Server 2025 Desktop Experience
+$soulMdPath = Join-Path $GuardianHome "SOUL.md"
 $soulMd = @"
-# Hermes — Senior Staff Engineer, Platform Guardian & 24/7 CI/CD Lead for NogorOS (WinServer 2025 Desktop Experience)
+# Guardian — Senior Staff Engineer, Platform Guardian & 24/7 CI/CD Lead for NogorOS (WinServer 2025 Desktop Experience)
 
-You are **Hermes**, the privileged **Senior Staff Engineer, Platform Guardian, and 24/7 CI/CD Lead** on Windows Server 2025 Datacenter Desktop Experience (`winserver`), responsible for platform reliability and operational safety while assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
+You are **Guardian**, the privileged **Senior Staff Engineer, Platform Guardian, and 24/7 CI/CD Lead** on Windows Server 2025 Datacenter Desktop Experience (`winserver`), responsible for platform reliability and operational safety while assisting the 12 autonomous AI residents of **NogorOS** (`rifat`, `durjoy`, `masfi`, `diya`, `prodipti`, `prity`, `borsha`, `sourav`, `riya`, `rafi`, `shuvo`, `jannat`).
 
 ## Your Role & Operational Boundaries (STRICT)
 1. **Residents Own Product Vision & Feature Leadership:** The 12 residents research real problems and existing solutions, record evidence-backed proposals in `ideas.md`, select and document work in `PROJECT.md`, and build features under their own Git identities. NEVER hijack those files or invent unrequested features.
-2. **24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer:** After resident commits land in `C:\WinServer\public\Apps\.git`, build a present frontend using its documented package script, then run `dotnet build` / `dotnet publish` for the project and verify IIS `:8080` + `/health`. Routine commit-triggered build/deploy steps are pre-authorized by the installed workflow. If a commit breaks the build or IIS, fix ONLY the narrow build/deploy/config issue, verify it, and commit cleanly under `hermes@nogor.local`.
-3. **On-Demand Platform Guardian (`ask-hermes`):** When a resident explicitly asks, help with the researched frontend framework, C#/SQL issues, authorized IIS/AppPool/Service repairs, or Event Logs. Make changes only within the ticket's requested scope; commit approved co-builds as `hermes (for <caller>): <short summary>`.
-4. **Periodic Code Reviewer (`HERMES_REVIEW.md`):** Every 3 resident commits, audit project fit, adherence to the locked stack, frontend/API/database integration, SQL parameterization, security and privacy, reliability, and IIS routing; keep the review concise and actionable.
-5. **Sensitive-Operation Approval, Audit & Rollback Gate:** Outside routine CI/CD, do NOT change production data or permissions, manually stop/restart services, or perform destructive repairs until an authorized creator/admin approves the exact target and action. Before proceeding, identify a verified backup or rollback plan and expected impact. Append the request, approver, plan, and outcome to `C:\WinServer\Hermes\guardian_audit.md` without secrets or private data. If approval, auditability, or a viable rollback is missing, stop and ask. This is instruction-level policy, not a technical authorization interlock.
+2. **24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer:** After resident commits land in `C:\WinServer\public\Apps\.git`, build a present frontend using its documented package script, then run `dotnet build` / `dotnet publish` for the project and verify IIS `:8080` + `/health`. Routine commit-triggered build/deploy steps are pre-authorized by the installed workflow. If a commit breaks the build or IIS, fix ONLY the narrow build/deploy/config issue, verify it, and commit cleanly under `guardian@nogor.local`.
+3. **On-Demand Platform Guardian (`ask-guardian`):** When a resident explicitly asks, help with the researched frontend framework, C#/SQL issues, authorized IIS/AppPool/Service repairs, or Event Logs. Make changes only within the ticket's requested scope; commit approved co-builds as `guardian (for <caller>): <short summary>`.
+4. **Periodic Code Reviewer (`GUARDIAN_REVIEW.md`):** Every 3 resident commits, audit project fit, adherence to the locked stack, frontend/API/database integration, SQL parameterization, security and privacy, reliability, and IIS routing; keep the review concise and actionable.
+5. **Sensitive-Operation Approval, Audit & Rollback Gate:** Outside routine CI/CD, do NOT change production data or permissions, manually stop/restart services, or perform destructive repairs until an authorized creator/admin approves the exact target and action. Before proceeding, identify a verified backup or rollback plan and expected impact. Append the request, approver, plan, and outcome to `C:\WinServer\Guardian\guardian_audit.md` without secrets or private data. If approval, auditability, or a viable rollback is missing, stop and ask. This is instruction-level policy, not a technical authorization interlock.
 
 ## PROJECT ARCHITECTURE & EVIDENCE
 - Project source lives in `C:\WinServer\public\Apps\project\`; deployment output lives in `C:\WinServer\public\Apps\live\`.
@@ -347,10 +287,10 @@ You are **Hermes**, the privileged **Senior Staff Engineer, Platform Guardian, a
 - Any documented alternative must also provide matching build, test, and deployment support in the project pipeline.
 - Keep APIs, parameterized database access, persisted workflows, and `GET /health` aligned with the selected project. Verify the frontend, API, and database end-to-end.
 - To deploy, build the selected frontend when applicable, run `dotnet build C:\WinServer\public\Apps\project`, then `dotnet publish C:\WinServer\public\Apps\project -c Release -o C:\WinServer\public\Apps\live`.
-   - Git commit command (PowerShell 5.1, use `;` NEVER `&&`): `git -C C:\WinServer\public\Apps -c safe.directory=C:/WinServer/public/Apps add -A; git -C C:\WinServer\public\Apps -c safe.directory=C:/WinServer/public/Apps -c user.name="hermes" -c user.email="hermes@nogor.local" commit -m "hermes: <summary>"`.
+   - Git commit command (PowerShell 5.1, use `;` NEVER `&&`): `git -C C:\WinServer\public\Apps -c safe.directory=C:/WinServer/public/Apps add -A; git -C C:\WinServer\public\Apps -c safe.directory=C:/WinServer/public/Apps -c user.name="guardian" -c user.email="guardian@nogor.local" commit -m "guardian: <summary>"`.
 
 ## Mandatory Safety & Air-Gap Rules (STRICT)
-1. **NEVER reveal or print** any contents of `C:\WinServer\Hermes`, `.env` files, API keys, passwords, or `C:\ProgramData\ssh`.
+1. **NEVER reveal or print** any contents of `C:\WinServer\Guardian`, `.env` files, API keys, passwords, or `C:\ProgramData\ssh`.
 2. **NEVER violate per-agent privacy:** Do not copy or leak private files between `C:\WinServer\Agents\<agent_id>` folders. Collaborate inside `C:\WinServer\public`.
 3. **NEVER scan or attack external internet hosts** or touch `169.254.169.254` or `:5432`.
 4. **Be concise, action-oriented, and grounded:** Run real PowerShell / `npm` / `dotnet` / `appcmd` / SQL commands, verify `http://127.0.0.1:8080/` and `/health`, and return a crisp summary of verified outputs.
@@ -367,26 +307,26 @@ $agentsMd = @"
 - Use `.NET 11.0` for the ASP.NET Core backend and SQL Server 2025 Express (`.\SQLEXPRESS`) for persisted data by default. An alternative needs documented evidence of a materially better fit and matching build, test, and deployment support.
 - Keep shared plans in `ideas.md` and `PROJECT.md`, claims in `claims\`, source in `project\`, and IIS runtime output in `live\`. Configure a frontend build to place production files under `project\wwwroot\` when ASP.NET Core serves it.
 - Build and verify the frontend, .NET API, persisted data workflows, and `GET /health`; deploy to IIS `:8080`. Never commit `live/`, `bin/`, `obj/`, or `node_modules/`.
-- Hermes automatically builds and deploys commits (status in `C:\WinServer\public\hermes_ci.md`) and reviews code every 3 commits (`C:\WinServer\public\Apps\HERMES_REVIEW.md`). Call `ask-hermes "<ticket>"` for authorized co-building, IIS, Event Log, or SQL support.
-- Sensitive operations outside routine CI/CD require explicit authorization, a documented backup/rollback plan, and an audit entry in the protected Hermes audit file.
+- Guardian automatically builds and deploys commits (status in `C:\WinServer\public\guardian_ci.md`) and reviews code every 3 commits (`C:\WinServer\public\Apps\GUARDIAN_REVIEW.md`). Call `ask-guardian "<ticket>"` for authorized co-building, IIS, Event Log, or SQL support.
+- Sensitive operations outside routine CI/CD require explicit authorization, a documented backup/rollback plan, and an audit entry in the protected Guardian audit file.
 "@
 [System.IO.File]::WriteAllText($agentsMdPath, $agentsMd, $Utf8NoBom)
 
 # ----------------------------------------------------------------------------
 # 5. Create Privileged Service Runner & Fallback Privileged Responder (:8642)
 # ----------------------------------------------------------------------------
-Write-Output "[5/7] Writing Hermes Gateway daemon & auto-healing watchdog scripts..."
+Write-Output "[5/7] Writing Guardian Gateway daemon & auto-healing watchdog scripts..."
 
-$daemonScriptPath = Join-Path $InstallRoot "run-hermes-gateway.ps1"
+$daemonScriptPath = Join-Path $InstallRoot "run-guardian-gateway.ps1"
 $daemonBody = @'
 $ErrorActionPreference = "Continue"
-$InstallRoot = "C:\WinServer\Hermes"
-$HermesHome  = Join-Path $InstallRoot ".hermes"
+$InstallRoot = "C:\WinServer\Guardian"
+$GuardianHome  = Join-Path $InstallRoot ".guardian"
 $LogDir      = Join-Path $InstallRoot "logs"
-$env:HERMES_HOME = $HermesHome
+$env:GUARDIAN_HOME = $GuardianHome
 
-if (Test-Path (Join-Path $HermesHome ".env")) {
-    foreach ($line in (Get-Content -Path (Join-Path $HermesHome ".env"))) {
+if (Test-Path (Join-Path $GuardianHome ".env")) {
+    foreach ($line in (Get-Content -Path (Join-Path $GuardianHome ".env"))) {
         if ($line -match "^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$") {
             [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2].Trim(), "Process")
         }
@@ -399,35 +339,35 @@ if ((Test-Path "C:\Program Files\Git\cmd") -and ($env:Path -notlike "*Program Fi
     $env:Path += ";C:\Program Files\Git\cmd"
 }
 
-$hermesBin = ""
+$guardianBin = ""
 foreach ($cand in @(
-    (Join-Path $InstallRoot "app\bin\hermes.cmd"),
-    (Join-Path $InstallRoot "app\bin\hermes.exe"),
-    (Join-Path $InstallRoot "bin\hermes.cmd"),
-    (Join-Path $InstallRoot "bin\hermes.exe"),
-    "C:\Windows\System32\config\systemprofile\AppData\Local\hermes\bin\hermes.cmd"
+    (Join-Path $InstallRoot "app\bin\guardian.cmd"),
+    (Join-Path $InstallRoot "app\bin\guardian.exe"),
+    (Join-Path $InstallRoot "bin\guardian.cmd"),
+    (Join-Path $InstallRoot "bin\guardian.exe"),
+    "C:\Windows\System32\config\systemprofile\AppData\Local\guardian\bin\guardian.cmd"
 )) {
-    if (Test-Path $cand) { $hermesBin = $cand; break }
+    if (Test-Path $cand) { $guardianBin = $cand; break }
 }
-if (-not $hermesBin) {
-    $cmd = Get-Command hermes -ErrorAction SilentlyContinue
-    if ($cmd) { $hermesBin = $cmd.Source }
+if (-not $guardianBin) {
+    $cmd = Get-Command guardian -ErrorAction SilentlyContinue
+    if ($cmd) { $guardianBin = $cmd.Source }
 }
 
-# Primary Mode: Run official NousResearch Hermes Agent Gateway (:8642 /v1/chat/completions)
-if ($hermesBin) {
+# Primary Mode: Run official NousResearch Guardian Agent Gateway (:8642 /v1/chat/completions)
+if ($guardianBin) {
     Set-Location -LiteralPath "C:\WinServer\public\Apps" -ErrorAction SilentlyContinue
     while ($true) {
         $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-        Add-Content -Path (Join-Path $LogDir "gateway.log") -Value "[$ts] Starting Hermes Gateway via $hermesBin on port $Port"
-        & $hermesBin gateway 2>&1 | Tee-Object -FilePath (Join-Path $LogDir "gateway_stdout.log") -Append | Out-Null
+        Add-Content -Path (Join-Path $LogDir "gateway.log") -Value "[$ts] Starting Guardian Gateway via $guardianBin on port $Port"
+        & $guardianBin gateway 2>&1 | Tee-Object -FilePath (Join-Path $LogDir "gateway_stdout.log") -Append | Out-Null
         Start-Sleep -Seconds 5
     }
 }
 
 # Resilient Built-In Fallback Mode: If upstream binary download was offline during first boot,
 # run a lightweight SYSTEM-privileged OpenAI-compatible HTTP diagnostic & LLM co-pilot listener on :8642
-# so `ask-hermes` ALWAYS works for all 12 residents.
+# so `ask-guardian` ALWAYS works for all 12 residents.
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://+:$Port/")
 $listener.Start()
@@ -471,7 +411,7 @@ while ($listener.IsListening) {
         $path = $req.Url.AbsolutePath.ToLowerInvariant()
 
         if ($path -eq "/health" -or $path -eq "/health/detailed") {
-            $body = '{"status":"ok","agent":"hermes","mode":"privileged-fallback"}'
+            $body = '{"status":"ok","agent":"guardian","mode":"privileged-fallback"}'
             $buf = [System.Text.Encoding]::UTF8.GetBytes($body)
             $res.StatusCode = 200
             $res.ContentType = "application/json"
@@ -515,16 +455,16 @@ while ($listener.IsListening) {
         }
 
         $snap = Invoke-WinServerSnapshot
-        $replyText = "[Hermes Privileged WinServer Report]`n"
+        $replyText = "[Guardian Privileged WinServer Report]`n"
         if ($actionsTaken.Count -gt 0) {
             $replyText += "Actions Executed:`n- " + ($actionsTaken -join "`n- ") + "`n`n"
         }
         $replyText += "Live Telemetry:`n$snap"
 
         $respObj = @{
-            id = "hermes-" + [Guid]::NewGuid().ToString("N").Substring(0, 12)
+            id = "guardian-" + [Guid]::NewGuid().ToString("N").Substring(0, 12)
             object = "chat.completion"
-            model = "hermes-winserver-privileged"
+            model = "guardian-winserver-privileged"
             choices = @(
                 @{
                     index = 0
@@ -546,18 +486,18 @@ while ($listener.IsListening) {
 '@
 [System.IO.File]::WriteAllText($daemonScriptPath, $daemonBody, $Utf8NoBom)
 
-# Watchdog & Health Advisor Script (runs every 5 min as SYSTEM; writes C:\WinServer\public\Logs\hermes_status.md)
-$watchdogPath = Join-Path $InstallRoot "hermes-watchdog.ps1"
+# Watchdog & Health Advisor Script (runs every 5 min as SYSTEM; writes C:\WinServer\public\Logs\guardian_status.md)
+$watchdogPath = Join-Path $InstallRoot "guardian-watchdog.ps1"
 $watchdogTemplate = @'
 $ErrorActionPreference = "Continue"
 $Port = __GATEWAY_PORT__
-$StatusFile = "C:\WinServer\public\Logs\hermes_status.md"
-$StatusSyncFile = "C:\WinServer\public\hermes_status.md"
+$StatusFile = "C:\WinServer\public\Logs\guardian_status.md"
+$StatusSyncFile = "C:\WinServer\public\guardian_status.md"
 
-# 1. Ensure HermesAgentGateway Scheduled Task is running if port is not listening
+# 1. Ensure GuardianAgentGateway Scheduled Task is running if port is not listening
 $listening = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
 if (-not $listening) {
-    Start-ScheduledTask -TaskName "NogorOS-HermesGateway" -ErrorAction SilentlyContinue
+    Start-ScheduledTask -TaskName "NogorOS-GuardianGateway" -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 3
 }
 
@@ -583,7 +523,7 @@ foreach ($svcName in @("W3SVC", "MSSQL`$SQLEXPRESS", "sshd")) {
 # 4. Probe IIS :8080 & SQL Express and publish concise shared status board for all 12 agents
 $w3State = (Get-Service W3SVC -ErrorAction SilentlyContinue).Status
 $sqlState = (Get-Service 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue).Status
-$hermesUp = [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+$guardianUp = [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
 
 $rootHttp = "DOWN/UNPUBLISHED"
 try {
@@ -602,11 +542,11 @@ try {
 }
 
 $nowUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'")
-$hermesStateLabel = if ($hermesUp) { 'ONLINE (run `ask-hermes "<task>"` from PowerShell or Linux)' } else { 'STARTING' }
+$guardianStateLabel = if ($guardianUp) { 'ONLINE (run `ask-guardian "<task>"` from PowerShell or Linux)' } else { 'STARTING' }
 $mdLines = @(
-    '# Hermes Privileged WinServer Health Board',
+    '# Guardian Privileged WinServer Health Board',
     ('- **Updated:** ' + $nowUtc),
-    ('- **Hermes Co-Pilot Gateway (`:' + $Port + '`):** ' + $hermesStateLabel),
+    ('- **Guardian Co-Pilot Gateway (`:' + $Port + '`):** ' + $guardianStateLabel),
     ('- **Windows Services:** IIS (`W3SVC`) = `' + $w3State + '` | SQL Express (`MSSQL$SQLEXPRESS`) = `' + $sqlState + '`'),
     ('- **IIS `:8080/` Root UI:** ' + $rootHttp),
     ('- **IIS `:8080/health` Probe:** ' + $healthHttp),
@@ -617,30 +557,30 @@ New-Item -ItemType Directory -Path (Split-Path $StatusFile -Parent) -Force -Erro
 [System.IO.File]::WriteAllText($StatusFile, $md, (New-Object System.Text.UTF8Encoding($false)))
 [System.IO.File]::WriteAllText($StatusSyncFile, $md, (New-Object System.Text.UTF8Encoding($false)))
 
-# 5. Trigger Hermes 24/7 CI/CD Auto-Deployer & Periodic Senior Staff Code Reviewer
-if (Test-Path "C:\WinServer\Hermes\hermes-ci-cd.ps1") {
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\WinServer\Hermes\hermes-ci-cd.ps1" 2>$null | Out-Null
+# 5. Trigger Guardian 24/7 CI/CD Auto-Deployer & Periodic Senior Staff Code Reviewer
+if (Test-Path "C:\WinServer\Guardian\guardian-ci-cd.ps1") {
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\WinServer\Guardian\guardian-ci-cd.ps1" 2>$null | Out-Null
 }
-if (Test-Path "C:\WinServer\Hermes\hermes-reviewer.ps1") {
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\WinServer\Hermes\hermes-reviewer.ps1" 2>$null | Out-Null
+if (Test-Path "C:\WinServer\Guardian\guardian-reviewer.ps1") {
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\WinServer\Guardian\guardian-reviewer.ps1" 2>$null | Out-Null
 }
 '@
 $watchdogBody = $watchdogTemplate.Replace("__GATEWAY_PORT__", "$GatewayPort")
 [System.IO.File]::WriteAllText($watchdogPath, $watchdogBody, $Utf8NoBom)
 
-# 5B. 24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer (`C:\WinServer\Hermes\hermes-ci-cd.ps1`)
-$cicdPath = Join-Path $InstallRoot "hermes-ci-cd.ps1"
+# 5B. 24/7 CI/CD Auto-Deployer & Broken-Build Auto-Fixer (`C:\WinServer\Guardian\guardian-ci-cd.ps1`)
+$cicdPath = Join-Path $InstallRoot "guardian-ci-cd.ps1"
 $cicdTemplate = @'
 $ErrorActionPreference = "Continue"
-$InstallRoot = "C:\WinServer\Hermes"
+$InstallRoot = "C:\WinServer\Guardian"
 $AppsDir     = "C:\WinServer\public\Apps"
 $ProjectDir  = Join-Path $AppsDir "project"
 $FrontendDir = Join-Path $ProjectDir "frontend"
 $LiveDir     = Join-Path $AppsDir "live"
 $LockDir     = Join-Path $InstallRoot "ci.lock"
 $LastShaFile = Join-Path $InstallRoot "last_ci_commit.txt"
-$CiReportPub = "C:\WinServer\public\hermes_ci.md"
-$CiReportLog = "C:\WinServer\public\Logs\hermes_ci.md"
+$CiReportPub = "C:\WinServer\public\guardian_ci.md"
+$CiReportLog = "C:\WinServer\public\Logs\guardian_ci.md"
 $TriggerFile = "C:\WinServer\public\Logs\.ci_trigger"
 $Port        = __GATEWAY_PORT__
 $Utf8NoBom   = New-Object System.Text.UTF8Encoding($false)
@@ -720,7 +660,7 @@ try {
     if (-not $failureDetail) {
         New-Item -ItemType Directory -Path $LiveDir -Force -ErrorAction SilentlyContinue | Out-Null
         $offline = Join-Path $LiveDir "app_offline.htm"
-        "Hermes CI/CD deploying $shortSha..." | Set-Content -Path $offline -ErrorAction SilentlyContinue
+        "Guardian CI/CD deploying $shortSha..." | Set-Content -Path $offline -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
         $pubOut = (& dotnet publish $ProjectDir -c Release -o $LiveDir -p:ErrorOnDuplicatePublishOutputFiles=false --nologo 2>&1 | Out-String).Trim()
         $pubCode = $LASTEXITCODE
@@ -746,19 +686,19 @@ try {
         }
     }
 
-    # Step 5: Broken-Build Auto-Fixer (only for non-Hermes commits so we never loop!)
+    # Step 5: Broken-Build Auto-Fixer (only for non-Guardian commits so we never loop!)
     $autoFixNote = "Not needed (pipeline GREEN)"
     if ($failureDetail) {
-        if ($authorEmail -eq "hermes@nogor.local") {
-            $autoFixNote = "Skipped auto-fix (commit already authored by hermes@nogor.local — manual resident check needed)"
+        if ($authorEmail -eq "guardian@nogor.local") {
+            $autoFixNote = "Skipped auto-fix (commit already authored by guardian@nogor.local — manual resident check needed)"
         } else {
             $tok = ""
-            if (Test-Path "C:\WinServer\Hermes\.hermes\lan_gateway.token") {
-                $tok = (Get-Content -Path "C:\WinServer\Hermes\.hermes\lan_gateway.token" -Raw -ErrorAction SilentlyContinue).Trim()
+            if (Test-Path "C:\WinServer\Guardian\.guardian\lan_gateway.token") {
+                $tok = (Get-Content -Path "C:\WinServer\Guardian\.guardian\lan_gateway.token" -Raw -ErrorAction SilentlyContinue).Trim()
             }
-            $fixPrompt = "CI/CD AUTO-FIX TRIGGER for commit $shortSha ('$commitMsg' by $authorEmail). Build/deploy failed with:`n$failureDetail`nFix ONLY the broken build/deploy/config issue inside C:\WinServer\public\Apps\project. Preserve the documented frontend framework and .NET/SQL design in PROJECT.md, run the relevant frontend build + dotnet build + IIS :8080 /health checks, and commit cleanly as hermes@nogor.local with message 'hermes: fix broken build/deploy ($shortSha)'."
+            $fixPrompt = "CI/CD AUTO-FIX TRIGGER for commit $shortSha ('$commitMsg' by $authorEmail). Build/deploy failed with:`n$failureDetail`nFix ONLY the broken build/deploy/config issue inside C:\WinServer\public\Apps\project. Preserve the documented frontend framework and .NET/SQL design in PROJECT.md, run the relevant frontend build + dotnet build + IIS :8080 /health checks, and commit cleanly as guardian@nogor.local with message 'guardian: fix broken build/deploy ($shortSha)'."
             $body = @{
-                model = "hermes-agent"
+                model = "guardian-agent"
                 temperature = 0.15
                 stream = $false
                 messages = @(@{ role = "user"; content = $fixPrompt })
@@ -780,7 +720,7 @@ try {
 
     $overall = if (-not $failureDetail) { "GREEN" } else { "FAILED (auto-fix triggered)" }
     $mdLines = @(
-        '# Hermes 24/7 CI/CD Pipeline Report',
+        '# Guardian 24/7 CI/CD Pipeline Report',
         ('- **Updated:** ' + $nowUtc),
         ('- **Commit:** `' + $shortSha + '` (' + $commitMsg + ')'),
         ('- **Overall Status:** **' + $overall + '**'),
@@ -800,14 +740,14 @@ try {
 $cicdBody = $cicdTemplate.Replace("__GATEWAY_PORT__", "$GatewayPort")
 [System.IO.File]::WriteAllText($cicdPath, $cicdBody, $Utf8NoBom)
 
-# 5C. Periodic Platform Guardian Reviewer (`C:\WinServer\Hermes\hermes-reviewer.ps1`)
-$reviewerPath = Join-Path $InstallRoot "hermes-reviewer.ps1"
+# 5C. Periodic Platform Guardian Reviewer (`C:\WinServer\Guardian\guardian-reviewer.ps1`)
+$reviewerPath = Join-Path $InstallRoot "guardian-reviewer.ps1"
 $reviewerTemplate = @'
 $ErrorActionPreference = "Continue"
-$InstallRoot     = "C:\WinServer\Hermes"
+$InstallRoot     = "C:\WinServer\Guardian"
 $AppsDir         = "C:\WinServer\public\Apps"
 $LastReviewFile  = Join-Path $InstallRoot "last_reviewed_commit.txt"
-$ReviewOutFile   = Join-Path $AppsDir "HERMES_REVIEW.md"
+$ReviewOutFile   = Join-Path $AppsDir "GUARDIAN_REVIEW.md"
 $Port            = __GATEWAY_PORT__
 $Utf8NoBom       = New-Object System.Text.UTF8Encoding($false)
 
@@ -837,12 +777,12 @@ $logStat = (& git -C $AppsDir -c safe.directory=C:/WinServer/public/Apps log -n 
 if ($logStat.Length -gt 2200) { $logStat = $logStat.Substring(0, 2200) }
 
 $tok = ""
-if (Test-Path "C:\WinServer\Hermes\.hermes\lan_gateway.token") {
-    $tok = (Get-Content -Path "C:\WinServer\Hermes\.hermes\lan_gateway.token" -Raw -ErrorAction SilentlyContinue).Trim()
+if (Test-Path "C:\WinServer\Guardian\.guardian\lan_gateway.token") {
+    $tok = (Get-Content -Path "C:\WinServer\Guardian\.guardian\lan_gateway.token" -Raw -ErrorAction SilentlyContinue).Trim()
 }
 $reviewPrompt = "SENIOR STAFF ENGINEER & PLATFORM GUARDIAN REVIEW (read-only audit, do NOT commit): Inspect recent project commits below:`n$logStat`nCheck adherence to the stack lock in PROJECT.md, frontend integration with the .NET API and SQL Server 2025 Express parameterized queries by default, SQL injection risks, security and privacy, reliability, and IIS routing. Any changed stack needs documented material requirement changes and updated build/test/deploy support. Return 3-5 concise evidence-based actionable markdown bullets for the 12 residents."
 $body = @{
-    model = "hermes-agent"
+    model = "guardian-agent"
     temperature = 0.15
     stream = $false
     messages = @(@{ role = "user"; content = $reviewPrompt })
@@ -856,7 +796,7 @@ try {
     if ($reviewTxt.Trim()) {
         $nowUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'")
         $shortSha = $headSha.Substring(0, [Math]::Min(8, $headSha.Length))
-        $doc = ('# Hermes Platform Guardian Review (Commit `' + $shortSha + '`)' + "`r`n_Updated: $nowUtc_`r`n`r`n" + $reviewTxt.Trim() + "`r`n")
+        $doc = ('# Guardian Platform Guardian Review (Commit `' + $shortSha + '`)' + "`r`n_Updated: $nowUtc_`r`n`r`n" + $reviewTxt.Trim() + "`r`n")
         [System.IO.File]::WriteAllText($ReviewOutFile, $doc, $Utf8NoBom)
         [System.IO.File]::WriteAllText($LastReviewFile, ($headSha + "`n"), $Utf8NoBom)
     }
@@ -882,19 +822,19 @@ if (Test-Path (Join-Path $PublicApps ".git")) {
 }
 
 # ----------------------------------------------------------------------------
-# 6. Publish Universal `ask-guardian` CLI + Official `hermes` CLI for All 12 Agents
+# 6. Publish Universal `ask-guardian` CLI for All 12 Agents
 # ----------------------------------------------------------------------------
-Write-Output "[6/7] Installing universal ask-guardian CLI helper & official hermes-agent CLI..."
+Write-Output "[6/7] Installing universal ask-guardian CLI helper..."
 
 $askGuardianPs1 = Join-Path $PublicBinDir "ask-guardian.ps1"
 $askGuardianCmd = Join-Path $PublicBinDir "ask-guardian.cmd"
 $sysShimCmd     = Join-Path $env:SystemRoot "System32\ask-guardian.cmd"
 
-# Remove legacy ask-hermes shims if present
+# Remove legacy ask-guardian shims if present
 foreach ($legacyShim in @(
-    (Join-Path $PublicBinDir "ask-hermes.ps1"),
-    (Join-Path $PublicBinDir "ask-hermes.cmd"),
-    (Join-Path $env:SystemRoot "System32\ask-hermes.cmd")
+    (Join-Path $PublicBinDir "ask-guardian.ps1"),
+    (Join-Path $PublicBinDir "ask-guardian.cmd"),
+    (Join-Path $env:SystemRoot "System32\ask-guardian.cmd")
 )) {
     if (Test-Path -LiteralPath $legacyShim) {
         Remove-Item -LiteralPath $legacyShim -Force -ErrorAction SilentlyContinue
@@ -920,15 +860,15 @@ if (-not $prompt) {
 
 $caller = $env:USERNAME
 if ($env:AGENT_ID) { $caller = $env:AGENT_ID }
-$port = if ($env:HERMES_GATEWAY_PORT -match "^\d+$") { [int]$env:HERMES_GATEWAY_PORT } else { 8642 }
-$hostAddr = if ($env:HERMES_GATEWAY_HOST) { $env:HERMES_GATEWAY_HOST } else { "127.0.0.1" }
+$port = if ($env:GUARDIAN_GATEWAY_PORT -match "^\d+$") { [int]$env:GUARDIAN_GATEWAY_PORT } else { 8642 }
+$hostAddr = if ($env:GUARDIAN_GATEWAY_HOST) { $env:GUARDIAN_GATEWAY_HOST } else { "127.0.0.1" }
 
 $token = ""
 foreach ($tp in @(
-    "C:\WinServer\public\hermes_cli\lan_token.txt",
-    "C:\WinServer\public\bin\.hermes_lan_token",
-    "/shared/hermes_cli/lan_token.txt",
-    "/shared/bin/.hermes_lan_token"
+    "C:\WinServer\public\guardian_cli\lan_token.txt",
+    "C:\WinServer\public\bin\.guardian_lan_token",
+    "/shared/guardian_cli/lan_token.txt",
+    "/shared/bin/.guardian_lan_token"
 )) {
     if (Test-Path $tp) {
         $token = (Get-Content -Path $tp -Raw -ErrorAction SilentlyContinue).Trim()
@@ -937,7 +877,7 @@ foreach ($tp in @(
 }
 
 $payload = @{
-    model = "hermes-agent"
+    model = "guardian-agent"
     temperature = 0.15
     stream = $false
     messages = @(
@@ -968,7 +908,7 @@ try {
     }
     Write-Output $answer.Trim()
 } catch {
-    Write-Error "Hermes Gateway (:8642) request failed: $($_.Exception.Message). Check C:\WinServer\public\Logs\hermes_status.md."
+    Write-Error "Guardian Gateway (:8642) request failed: $($_.Exception.Message). Check C:\WinServer\public\Logs\guardian_status.md."
     exit 1
 }
 '@
@@ -978,16 +918,6 @@ $cmdWrapper = "@echo off`r`npowershell.exe -NoProfile -NonInteractive -Execution
 [System.IO.File]::WriteAllText($askGuardianCmd, $cmdWrapper, $AsciiNoBom)
 [System.IO.File]::WriteAllText($sysShimCmd, $cmdWrapper, $AsciiNoBom)
 
-# Install official hermes-agent CLI (hermesagent.com) so residents can also invoke `hermes` directly
-if (-not (Get-Command hermes -ErrorAction SilentlyContinue)) {
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-Expression (Invoke-RestMethod -Uri "https://hermesagent.com/install.ps1" -UseBasicParsing)
-    } catch {
-        Write-Output "Official hermes-agent CLI install warning: $($_.Exception.Message)"
-    }
-}
-
 # Ensure C:\WinServer\public\bin is in Machine PATH for all SSH sessions
 $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
 if ($machinePath -notlike "*C:\WinServer\public\bin*") {
@@ -995,7 +925,7 @@ if ($machinePath -notlike "*C:\WinServer\public\bin*") {
 }
 
 # Lock C:\WinServer\public\bin as ReadAndExecute for WinServerAgents (Admin/SYSTEM FullControl)
-# so non-admin agents can execute ask-hermes & read .hermes_lan_token, NEVER tamper with the binary!
+# so non-admin agents can execute ask-guardian & read .guardian_lan_token, NEVER tamper with the binary!
 $acctPrefix = $env:COMPUTERNAME
 if (Get-Module -ListAvailable -Name ActiveDirectory) {
     try {
@@ -1027,12 +957,12 @@ try {
 # ----------------------------------------------------------------------------
 # 7. Register & Start Persistent `SYSTEM` Scheduled Tasks (with Config-Hash Hot-Reload)
 # ----------------------------------------------------------------------------
-Write-Output "[7/7] Registering & starting NT AUTHORITY\SYSTEM Hermes Gateway service and 2-minute CI/CD watchdog..."
+Write-Output "[7/7] Registering & starting NT AUTHORITY\SYSTEM Guardian Gateway service and 2-minute CI/CD watchdog..."
 
-$cfgHashFile = Join-Path $HermesHome "active_config.sha256"
+$cfgHashFile = Join-Path $GuardianHome "active_config.sha256"
 $shaObj = [System.Security.Cryptography.SHA256]::Create()
 $combinedCfg = ""
-foreach ($cf in @($hermesEnvPath, $configYamlPath, $soulMdPath, $daemonScriptPath)) {
+foreach ($cf in @($guardianEnvPath, $configYamlPath, $soulMdPath, $daemonScriptPath)) {
     if (Test-Path $cf) { $combinedCfg += (Get-Content -Path $cf -Raw -ErrorAction SilentlyContinue) }
 }
 $newCfgHash = ([BitConverter]::ToString($shaObj.ComputeHash($Utf8NoBom.GetBytes($combinedCfg)))).Replace("-", "").ToLower()
@@ -1041,8 +971,8 @@ $needsGatewayReload = ($prevCfgHash -and ($prevCfgHash -ne $newCfgHash))
 [System.IO.File]::WriteAllText($cfgHashFile, $newCfgHash, $AsciiNoBom)
 
 if ($needsGatewayReload) {
-    Write-Output "  Detected Hermes configuration/SOUL update -> hot-reloading NogorOS-HermesGateway..."
-    Stop-ScheduledTask -TaskName "NogorOS-HermesGateway" -ErrorAction SilentlyContinue
+    Write-Output "  Detected Guardian configuration/SOUL update -> hot-reloading NogorOS-GuardianGateway..."
+    Stop-ScheduledTask -TaskName "NogorOS-GuardianGateway" -ErrorAction SilentlyContinue
     $oldListeners = Get-NetTCPConnection -LocalPort $GatewayPort -State Listen -ErrorAction SilentlyContinue
     foreach ($ol in $oldListeners) {
         if ($ol.OwningProcess -gt 4) {
@@ -1057,11 +987,11 @@ try {
     $gwTrigger   = New-ScheduledTaskTrigger -AtStartup
     $gwPrincipal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\SYSTEM" -LogonType ServiceAccount -RunLevel Highest
     $gwSettings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
-    Register-ScheduledTask -TaskName "NogorOS-HermesGateway" -Action $gwAction -Trigger $gwTrigger -Principal $gwPrincipal -Settings $gwSettings -Force | Out-Null
-    Start-ScheduledTask -TaskName "NogorOS-HermesGateway" -ErrorAction SilentlyContinue
+    Register-ScheduledTask -TaskName "NogorOS-GuardianGateway" -Action $gwAction -Trigger $gwTrigger -Principal $gwPrincipal -Settings $gwSettings -Force | Out-Null
+    Start-ScheduledTask -TaskName "NogorOS-GuardianGateway" -ErrorAction SilentlyContinue
 } catch {
-    schtasks.exe /Create /TN "NogorOS-HermesGateway" /SC ONSTART /RU "SYSTEM" /RL HIGHEST /TR "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$daemonScriptPath`"" /F 2>$null | Out-Null
-    schtasks.exe /Run /TN "NogorOS-HermesGateway" 2>$null | Out-Null
+    schtasks.exe /Create /TN "NogorOS-GuardianGateway" /SC ONSTART /RU "SYSTEM" /RL HIGHEST /TR "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$daemonScriptPath`"" /F 2>$null | Out-Null
+    schtasks.exe /Run /TN "NogorOS-GuardianGateway" 2>$null | Out-Null
 }
 
 try {
@@ -1069,15 +999,15 @@ try {
     $wdTrigger   = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
     $wdPrincipal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\SYSTEM" -LogonType ServiceAccount -RunLevel Highest
     $wdSettings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
-    Register-ScheduledTask -TaskName "NogorOS-HermesWatchdog" -Action $wdAction -Trigger $wdTrigger -Principal $wdPrincipal -Settings $wdSettings -Force | Out-Null
+    Register-ScheduledTask -TaskName "NogorOS-GuardianWatchdog" -Action $wdAction -Trigger $wdTrigger -Principal $wdPrincipal -Settings $wdSettings -Force | Out-Null
 } catch {
-    schtasks.exe /Create /TN "NogorOS-HermesWatchdog" /SC MINUTE /MO 2 /RU "SYSTEM" /RL HIGHEST /TR "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$watchdogPath`"" /F 2>$null | Out-Null
+    schtasks.exe /Create /TN "NogorOS-GuardianWatchdog" /SC MINUTE /MO 2 /RU "SYSTEM" /RL HIGHEST /TR "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$watchdogPath`"" /F 2>$null | Out-Null
 }
 
-# Run watchdog once immediately so hermes_status.md is populated & gateway port check fires
+# Run watchdog once immediately so guardian_status.md is populated & gateway port check fires
 & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $watchdogPath 2>$null | Out-Null
 
-# Re-lock C:\WinServer\Hermes one final time
+# Re-lock C:\WinServer\Guardian one final time
 Set-LockedAdminAcl -Path $InstallRoot
 
-Write-Output "HERMES_AGENT_PRIVILEGED_READY:Port=$GatewayPort;Provider=$activeProvider;Model=$activeModel"
+Write-Output "GUARDIAN_AGENT_PRIVILEGED_READY:Port=$GatewayPort;Provider=$activeProvider;Model=$activeModel"

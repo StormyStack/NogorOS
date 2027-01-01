@@ -1,4 +1,4 @@
-﻿# ============================================================================
+# ============================================================================
 # NogorOS — Full Active Directory Isolation & Shared C:\WinServer\public Setup
 # Idempotent script for Windows Server 2025 Datacenter Desktop Experience (AD DS Domain Controller)
 #
@@ -471,7 +471,7 @@ $baseDirs = @(
     "C:\WinServer\public\Apps",
     "C:\WinServer\public\Logs",
     "C:\WinServer\public\bin",
-    "C:\WinServer\Hermes",
+    "C:\WinServer\Guardian",
     "C:\WinServer\Backups",
     "C:\WinServer\AD",
     "C:\WinServer\Logs"
@@ -508,7 +508,7 @@ foreach ($locked in @(
     "C:\WinServer\SQL",
     "C:\WinServer\Logs",
     "C:\WinServer\Apps",
-    "C:\WinServer\Hermes",
+    "C:\WinServer\Guardian",
     "C:\Users\nogoros-admin",
     "C:\OEM"
 )) {
@@ -555,8 +555,8 @@ Set-StrictDirectoryAcl -Path "C:\WinServer\public" -AccessRules @(
     @{ Identity = "$acctPrefix\WinServerAgents"; Rights = "Modify"; Inherit = $InheritAll; Propagate = $PropNone }
 )
 
-# Keep C:\WinServer\public\bin & hermes_cli ReadAndExecute-only for WinServerAgents so ask-hermes CLI/token cannot be tampered with
-foreach ($roPub in @("C:\WinServer\public\bin", "C:\WinServer\public\hermes_cli")) {
+# Keep C:\WinServer\public\bin & guardian_cli ReadAndExecute-only for WinServerAgents so ask-guardian CLI/token cannot be tampered with
+foreach ($roPub in @("C:\WinServer\public\bin", "C:\WinServer\public\guardian_cli")) {
     if (Test-Path $roPub) {
         Set-StrictDirectoryAcl -Path $roPub -AccessRules @(
             @{ Identity = "NT AUTHORITY\SYSTEM"; Rights = "FullControl"; Inherit = $InheritAll; Propagate = $PropNone },

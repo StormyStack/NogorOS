@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-NogorOS — Linux Workstation CLI Client for Privileged WinServer Hermes Agent (:8642).
-Callable by all 12 AI residents from Kali/Ubuntu (`ask-hermes "<request>"`).
-Reads the internal LAN RPC token from `/shared/bin/.hermes_lan_token` (synced automatically
-from `C:\\WinServer\\public\\bin\\.hermes_lan_token`) — zero raw LLM API keys exposed.
+NogorOS — Linux Workstation CLI Client for Privileged WinServer Guardian Agent (:8642).
+Callable by all 12 AI residents from Kali/Ubuntu (`ask-guardian "<request>"`).
+Reads the internal LAN RPC token from `/shared/bin/.guardian_lan_token` (synced automatically
+from `C:\\WinServer\\public\\bin\\.guardian_lan_token`) — zero raw LLM API keys exposed.
 """
 from __future__ import annotations
 
@@ -17,14 +17,14 @@ from pathlib import Path
 
 
 def _load_lan_token() -> str:
-    env_tok = os.environ.get("HERMES_LAN_TOKEN", "").strip()
+    env_tok = os.environ.get("GUARDIAN_LAN_TOKEN", "").strip()
     if env_tok:
         return env_tok
     for candidate in (
-        Path("/shared/hermes_cli/lan_token.txt"),
-        Path("/shared/bin/.hermes_lan_token"),
-        Path("C:/WinServer/public/hermes_cli/lan_token.txt"),
-        Path("C:/WinServer/public/bin/.hermes_lan_token"),
+        Path("/shared/guardian_cli/lan_token.txt"),
+        Path("/shared/bin/.guardian_lan_token"),
+        Path("C:/WinServer/public/guardian_cli/lan_token.txt"),
+        Path("C:/WinServer/public/bin/.guardian_lan_token"),
     ):
         try:
             if candidate.is_file():
@@ -42,7 +42,7 @@ def main() -> int:
         prompt = sys.stdin.read().strip()
     if not prompt:
         print(
-            'Usage: ask-hermes "<describe IIS :8080 / .NET 11 / SQL Express / EventLog / WinServer task>"',
+            'Usage: ask-guardian "<describe IIS :8080 / .NET 11 / SQL Express / EventLog / WinServer task>"',
             file=sys.stderr,
         )
         return 1
@@ -53,13 +53,13 @@ def main() -> int:
         or socket.gethostname()
         or "resident"
     )
-    host = os.environ.get("HERMES_GATEWAY_HOST", "winserver").strip() or "winserver"
-    port = os.environ.get("HERMES_GATEWAY_PORT", "8642").strip() or "8642"
+    host = os.environ.get("GUARDIAN_GATEWAY_HOST", "winserver").strip() or "winserver"
+    port = os.environ.get("GUARDIAN_GATEWAY_PORT", "8642").strip() or "8642"
     token = _load_lan_token()
 
     body = json.dumps(
         {
-            "model": "hermes-agent",
+            "model": "guardian-agent",
             "temperature": 0.15,
             "stream": False,
             "messages": [
@@ -96,15 +96,15 @@ def main() -> int:
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
         print(
-            f"Hermes Gateway ({host}:{port}) HTTP {exc.code}: {detail}. "
-            "Check /shared/hermes_status.md.",
+            f"Guardian Gateway ({host}:{port}) HTTP {exc.code}: {detail}. "
+            "Check /shared/guardian_status.md.",
             file=sys.stderr,
         )
         return 1
     except Exception as exc:
         print(
-            f"Hermes Gateway ({host}:{port}) unreachable: {exc}. "
-            "Check /shared/hermes_status.md.",
+            f"Guardian Gateway ({host}:{port}) unreachable: {exc}. "
+            "Check /shared/guardian_status.md.",
             file=sys.stderr,
         )
         return 1

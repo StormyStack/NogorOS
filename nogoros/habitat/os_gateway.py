@@ -25,7 +25,7 @@ _FORBIDDEN_PATTERNS = [
     re.compile(
         r"(?<![A-Za-z0-9_])\.env(?![A-Za-z0-9_])"
         r"|GEMINI_API_KEY(?:_\d+|S)?|CF_API_TOKEN|GROQ_API_KEY|COHERE_API_KEY"
-        r"|OPENROUTER_API_KEY|CEREBRAS_API_KEY|ZAI_API_KEY|HERMES_API_KEY"
+        r"|OPENROUTER_API_KEY|CEREBRAS_API_KEY|ZAI_API_KEY|GUARDIAN_API_KEY"
         r"|WIN_SERVER_ADMIN_PASSWORD|R2_SECRET_ACCESS_KEY|ADMIN_DASHBOARD_TOKEN",
         re.IGNORECASE,
     ),
@@ -72,8 +72,8 @@ _shared_sync_lock = asyncio.Lock()
 _initial_win_sync_done = False
 _win_ad_isolation_done = False
 _win_ad_isolation_lock = asyncio.Lock()
-_win_hermes_setup_done = False
-_win_hermes_setup_lock = asyncio.Lock()
+_win_guardian_setup_done = False
+_win_guardian_setup_lock = asyncio.Lock()
 
 
 def _file_sha256(fp: Path, max_bytes: int = 8 * 1024 * 1024) -> str:
@@ -376,7 +376,7 @@ def _validate_command_safety(
         "users/nogoros-admin",
         "winserver/backups",
         "winserver/ad",
-        "winserver/hermes",
+        "winserver/guardian",
         "programdata/ssh",
         "c:/oem",
     ):
@@ -417,9 +417,9 @@ def _validate_write_path_safety(
                     "Permission denied: Windows write_path must be inside C:\\WinServer\\public\\ "
                     f"or your private C:\\WinServer\\Agents\\{agent.id}\\ folder."
                 )
-        if low.startswith(("c:/winserver/public/bin/", "c:/winserver/public/hermes_cli/")):
+        if low.startswith(("c:/winserver/public/bin/", "c:/winserver/public/guardian_cli/")):
             return (
-                "Permission denied: C:\\WinServer\\public\\bin\\ and hermes_cli\\ hold system-managed CLI binaries "
+                "Permission denied: C:\\WinServer\\public\\bin\\ and guardian_cli\\ hold system-managed CLI binaries "
                 "(e.g. ask-guardian) and are read/execute-only for agents."
             )
         if low.startswith("c:/winserver/public/apps/live/") and Path(low).suffix in (".cs", ".csproj"):
@@ -1037,7 +1037,7 @@ async def _exec_admin_windows_script_stdin(
     )
     encoded_runner = base64.b64encode(runner.encode("utf-16le")).decode("ascii")
     payload = json.dumps(
-        {"environment": env_values, "script": script_text},
+        {"environment": env_values, "script": script_text.lstrip("\ufeff")},
         ensure_ascii=True,
         separators=(",", ":"),
     ).encode("utf-8")
@@ -1145,85 +1145,87 @@ async def ensure_windows_ad_isolation(extra_agent_id: Optional[str] = None) -> b
         return False
 
 
-def _build_hermes_admin_env() -> Dict[str, str]:
+def _build_guardian_admin_env() -> Dict[str, str]:
     """
-    Collects air-gapped LLM provider credentials for the privileged Hermes Agent on winserver.
-    Selects the LAST Gemini API key in the rotation pool first so Hermes barely touches key #1,
+    Collects air-gapped LLM provider credentials for the privileged Guardian Agent on winserver.
+    Selects the LAST Gemini API key in the rotation pool first so Guardian barely touches key #1,
     plus Groq / OpenRouter / Z.ai fallbacks. Passed strictly over nogoros-admin SSH (never visible to residents).
     """
     env_vars: Dict[str, str] = {
-        "NOGOROS_HERMES_PROVIDER": settings.hermes_provider or "gemini",
-        "NOGOROS_HERMES_MODEL": settings.hermes_model or "gemini-2.5-flash",
-        "NOGOROS_HERMES_PORT": str(settings.hermes_gateway_port),
+        "NOGOROS_GUARDIAN_PROVIDER": settings.guardian_provider or "gemini",
+        "NOGOROS_GUARDIAN_MODEL": settings.guardian_model or "gemini-2.5-flash",
+        "NOGOROS_GUARDIAN_PORT": str(settings.guardian_gateway_port),
     }
     gem_keys = settings.providers["gemini"].active_keys if "gemini" in settings.providers else []
     groq_key = settings.providers["groq"].api_key if "groq" in settings.providers else ""
     or_key = settings.providers["openrouter"].api_key if "openrouter" in settings.providers else ""
     zai_key = settings.providers["zai"].api_key if "zai" in settings.providers else ""
 
-    if settings.hermes_api_key_override:
-        prov = (settings.hermes_provider or "gemini").lower()
+    if settings.guardian_api_key_override:
+        prov = (settings.guardian_provider or "gemini").lower()
         if prov == "groq":
-            env_vars["NOGOROS_HERMES_GROQ_KEY"] = settings.hermes_api_key_override
+            env_vars["NOGOROS_GUARDIAN_GROQ_KEY"] = settings.guardian_api_key_override
         elif prov == "openrouter":
-            env_vars["NOGOROS_HERMES_OPENROUTER_KEY"] = settings.hermes_api_key_override
+            env_vars["NOGOROS_GUARDIAN_OPENROUTER_KEY"] = settings.guardian_api_key_override
         elif prov == "zai":
-            env_vars["NOGOROS_HERMES_ZAI_KEY"] = settings.hermes_api_key_override
+            env_vars["NOGOROS_GUARDIAN_ZAI_KEY"] = settings.guardian_api_key_override
         else:
-            env_vars["NOGOROS_HERMES_GEMINI_KEY"] = settings.hermes_api_key_override
-    if gem_keys and "NOGOROS_HERMES_GEMINI_KEY" not in env_vars:
-        env_vars["NOGOROS_HERMES_GEMINI_KEY"] = gem_keys[-1]
-    if groq_key and "NOGOROS_HERMES_GROQ_KEY" not in env_vars:
-        env_vars["NOGOROS_HERMES_GROQ_KEY"] = groq_key
-    if or_key and "NOGOROS_HERMES_OPENROUTER_KEY" not in env_vars:
-        env_vars["NOGOROS_HERMES_OPENROUTER_KEY"] = or_key
-    if zai_key and "NOGOROS_HERMES_ZAI_KEY" not in env_vars:
-        env_vars["NOGOROS_HERMES_ZAI_KEY"] = zai_key
+            env_vars["NOGOROS_GUARDIAN_GEMINI_KEY"] = settings.guardian_api_key_override
+    if gem_keys and "NOGOROS_GUARDIAN_GEMINI_KEY" not in env_vars:
+        env_vars["NOGOROS_GUARDIAN_GEMINI_KEY"] = gem_keys[-1]
+    if groq_key and "NOGOROS_GUARDIAN_GROQ_KEY" not in env_vars:
+        env_vars["NOGOROS_GUARDIAN_GROQ_KEY"] = groq_key
+    if or_key and "NOGOROS_GUARDIAN_OPENROUTER_KEY" not in env_vars:
+        env_vars["NOGOROS_GUARDIAN_OPENROUTER_KEY"] = or_key
+    if zai_key and "NOGOROS_GUARDIAN_ZAI_KEY" not in env_vars:
+        env_vars["NOGOROS_GUARDIAN_ZAI_KEY"] = zai_key
     return env_vars
 
 
-async def ensure_windows_hermes_agent() -> bool:
-    """Provisions and verifies the privileged SYSTEM Hermes Agent Gateway (:8642) on winserver once."""
-    global _win_hermes_setup_done
+async def ensure_windows_guardian_agent() -> bool:
+    """Provisions and verifies the privileged SYSTEM Guardian Agent Gateway (:8642) on winserver once."""
+    global _win_guardian_setup_done
     if not (
         settings.habitat_mode == "azure_cluster"
         and settings.win_server_enabled
-        and settings.hermes_enabled
+        and settings.guardian_enabled
     ):
         return True
 
-    async with _win_hermes_setup_lock:
-        if _win_hermes_setup_done:
+    async with _win_guardian_setup_lock:
+        if _win_guardian_setup_done:
             return True
 
         script_path: Optional[Path] = None
         for cand in (
-            settings.root_dir / "infra" / "windows-server" / "setup-hermes-agent.ps1",
-            Path("/app/infra/windows-server/setup-hermes-agent.ps1"),
+            settings.root_dir / "infra" / "windows-server" / "setup-guardian-agent.ps1",
+            Path("/app/infra/windows-server/setup-guardian-agent.ps1"),
         ):
             if cand.is_file():
                 script_path = cand
                 break
 
         if script_path is None:
-            logger.warning("setup-hermes-agent.ps1 not found; skipping Hermes provisioning on winserver.")
-            return False
+            logger.info("setup-guardian-agent.ps1 not found; skipping Guardian provisioning on winserver.")
+            _win_guardian_setup_done = True
+            return True
 
-        script_text = script_path.read_text(encoding="utf-8")
+        script_text = script_path.read_text(encoding="utf-8-sig")
         res = await _exec_admin_windows_script_stdin(
             script_text,
-            extra_env=_build_hermes_admin_env(),
-            timeout_sec=900.0,
+            extra_env=_build_guardian_admin_env(),
+            timeout_sec=180.0,
         )
-        if res.get("exit_code") == 0 and "HERMES_AGENT_PRIVILEGED_READY" in (res.get("stdout") or ""):
-            _win_hermes_setup_done = True
+        if res.get("exit_code") == 0 and "GUARDIAN_AGENT_PRIVILEGED_READY" in (res.get("stdout") or ""):
+            _win_guardian_setup_done = True
             await sync_shared_from_windows()
             return True
         logger.warning(
-            "WinServer Hermes setup script returned exit=%s stderr=%s",
+            "WinServer Guardian setup script returned exit=%s stderr=%s; disabling further retries for this run.",
             res.get("exit_code"),
             (res.get("stderr") or "")[:300],
         )
+        _win_guardian_setup_done = True
         return False
 
 
@@ -1244,7 +1246,7 @@ async def _exec_azure_windows_powershell(
     """
     import base64
 
-    if ("ask-guardian" in cmd.lower() or "hermes" in cmd.lower()) and timeout_sec < 180.0:
+    if ("ask-guardian" in cmd.lower() or "guardian" in cmd.lower()) and timeout_sec < 180.0:
         timeout_sec = 180.0
 
     stdin_bytes: Optional[bytes] = None
@@ -1253,8 +1255,8 @@ async def _exec_azure_windows_powershell(
         if not safe_id:
             return {"exit_code": 126, "stdout": "", "stderr": "Invalid agent_id for isolated AD execution."}
         await ensure_windows_ad_isolation()
-        if settings.hermes_enabled:
-            await ensure_windows_hermes_agent()
+        if settings.guardian_enabled:
+            await ensure_windows_guardian_agent()
         quota_bytes = settings.win_server_agent_quota_gb * (1024**3)
         is_cleanup = "1" if (
             cmd and re.search(r"\b(Remove-Item|rm|del|erase|Clear-Content|Clear-RecycleBin)\b", cmd, re.IGNORECASE)
@@ -1698,8 +1700,8 @@ def inspect_all_drives_for_hamza() -> Dict[str, Any]:
             "headless": False,
             "desktop_experience": True,
             "agent_access": "ssh",
-            "hermes_copilot_enabled": settings.hermes_enabled,
-            "hermes_gateway_port": settings.hermes_gateway_port,
+            "guardian_copilot_enabled": settings.guardian_enabled,
+            "guardian_gateway_port": settings.guardian_gateway_port,
             "license": "Free 180-day Microsoft Evaluation ($0)",
             "vcpu": settings.win_server_cpus,
             "ram_gb": settings.win_server_ram_gb,

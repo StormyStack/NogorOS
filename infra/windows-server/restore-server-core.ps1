@@ -1,4 +1,4 @@
-﻿# ============================================================================
+# ============================================================================
 # NogorOS — Universal One-Command Restore for Windows Server (GUI & Core)
 # Works identically on Windows Server Desktop Experience (GUI) AND Server Core.
 # Restores C:\WinServer\, AD DS (OUs/Users), IIS configs, and SQL Express .bak dumps.
@@ -154,7 +154,7 @@ if (Test-Path $sqlSrc) {
 
 Remove-Item -Path $StageDir -Recurse -Force -ErrorAction SilentlyContinue
 
-# Re-apply strict AD isolation, C:\WinServer\public permissions, and privileged Hermes Agent co-pilot after restore
+# Re-apply strict AD isolation, C:\WinServer\public permissions, and privileged Guardian Agent co-pilot after restore
 $provisionScript = Join-Path $PSScriptRoot "provision-server.ps1"
 if (-not (Test-Path $provisionScript)) {
     $provisionScript = "C:\OEM\provision-server.ps1"
@@ -171,12 +171,12 @@ foreach ($isoScript in @(
         break
     }
 }
-foreach ($hermesScript in @(
-    (Join-Path $PSScriptRoot "setup-hermes-agent.ps1"),
-    "C:\OEM\setup-hermes-agent.ps1"
+foreach ($guardianScript in @(
+    (Join-Path $PSScriptRoot "setup-guardian-agent.ps1"),
+    "C:\OEM\setup-guardian-agent.ps1"
 )) {
-    if (Test-Path $hermesScript) {
-        & $hermesScript
+    if (Test-Path $guardianScript) {
+        & $guardianScript
         break
     }
 }

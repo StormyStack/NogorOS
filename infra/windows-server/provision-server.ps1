@@ -361,7 +361,7 @@ try {
     Start-Service -Name 'MSSQL$SQLEXPRESS' -ErrorAction Stop
     Ensure-IisSite
 
-    foreach ($scriptName in @("isolate-ad-and-public.ps1", "setup-hermes-agent.ps1")) {
+    foreach ($scriptName in @("isolate-ad-and-public.ps1", "setup-guardian-agent.ps1")) {
         $scriptPath = Join-Path "C:\OEM" $scriptName
         if (Test-Path -LiteralPath $scriptPath) {
             Write-Output "Running post-install configuration: $scriptName"
